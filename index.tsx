@@ -146,6 +146,8 @@ const mount = async () => {
         const [splashDone, setSplashDone] = useState(false);
         const [revealed, setRevealed] = useState(false);
         const [phase, setPhase] = useState<'unlock' | 'clock'>('unlock');
+        const handleReveal = React.useCallback(() => setRevealed(true), []);
+        const handleDone = React.useCallback(() => setSplashDone(true), []);
 
         const finish = async (key: string) => {
             await initSecureStoreWithKey(key);
@@ -160,14 +162,14 @@ const mount = async () => {
                 {!splashDone && (
                     <SplashScreen
                         mode={mode}
-                        onReveal={() => setRevealed(true)}
-                        onDone={() => setSplashDone(true)}
+                        onReveal={handleReveal}
+                        onDone={handleDone}
                     />
                 )}
                 <div
                     style={{
-                        opacity: revealed ? 1 : 0,
-                        transition: 'opacity 320ms cubic-bezier(0.2, 0, 0, 1)',
+                        transform: revealed ? 'none' : 'scale(0.985)',
+                        transition: 'transform 450ms cubic-bezier(0.2, 0, 0, 1)',
                     }}
                 >
                     {phase === 'clock'

@@ -31,8 +31,8 @@ mkdirSync(drawable, { recursive: true });
 // showed a black system splash and a black window behind the WebView before the page
 // (correctly light) painted — reported as "先黑再闪白再黑". These two values match the
 // app's own `--color-m3-surface` for each theme.
-const colorsLight = `<resources>\n    <color name="window_surface">#FBFBFC</color>\n</resources>\n`;
-const colorsDark = `<resources>\n    <color name="window_surface">#0D0D12</color>\n</resources>\n`;
+const colorsLight = `<resources>\n    <color name="window_surface">#FFF8F8</color>\n</resources>\n`;
+const colorsDark = `<resources>\n    <color name="window_surface">#16121A</color>\n</resources>\n`;
 // `windowLightStatusBar` flips the status-bar icon tint: dark icons for the light
 // surface, light icons for the dark one. `enableEdgeToEdge(SystemBarStyle.auto(...))`
 // also derives the tint from the system setting at runtime, so this is the

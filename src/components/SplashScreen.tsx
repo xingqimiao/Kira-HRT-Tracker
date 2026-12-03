@@ -1,22 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import BloodVial from './BloodVial';
 import { vialLevelForFill, type VialMode } from '../utils/vialLevel';
 
 const TARGET_FILL = 0.98;
-/**
- * How long the full tube is held before the splash leaves.
- *
- * The fill itself is driven by the vial's own clock and the hand-off waits for that to
- * *actually* finish (see `onFillDone`), so this is a deliberate beat, not a stand-in for
- * the animation's length. Without it the screen changed the instant the last pixel of
- * liquid landed, which read as the splash being cut off mid-motion.
- */
 const HOLD_MS = 350;
-const EXIT_MS = 320;
+const EXIT_MS = 450;
 
 interface SplashScreenProps {
     mode: VialMode;
-    /** Fired when the splash starts fading out so the screen underneath can fade in simultaneously. */
+    /** Fired when the splash starts fading out so the screen underneath can animate simultaneously. */
     onReveal?: () => void;
     /** Fired after the fade-out finishes so the overlay can unmount. */
     onDone: () => void;
@@ -25,46 +17,56 @@ interface SplashScreenProps {
 /**
  * Short Android launch screen: the same illustrative vial used by onboarding.
  *
- * An overlay, not a gate — the app mounts underneath while the fill plays (see
- * App.tsx), and when the fill settles both cross-fade smoothly into the live
- * screen without snapping to an empty background frame.
+ * Replaces `#boot-splash` seamlessly on mount (same surface colour and vial geometry)
+ * and fades out over the live app underneath so there is neither a cold-start flash
+ * nor a hard cut at handover.
  */
 const SplashScreen: React.FC<SplashScreenProps> = ({ mode, onReveal, onDone }) => {
-    // BloodVial owns the easing; passing an already eased value would animate twice.
     const level = vialLevelForFill(TARGET_FILL, mode);
     const [fillDone, setFillDone] = useState(false);
     const [leaving, setLeaving] = useState(false);
     const handleFillDone = React.useCallback(() => setFillDone(true), []);
+
+    // Keep callback refs so parent re-renders never cancel the hold/exit timers.
+    const onRevealRef = useRef(onReveal);
+    onRevealRef.current = onReveal;
+    const onDoneRef = useRef(onDone);
+    onDoneRef.current = onDone;
+
+    // Drop the static HTML pre-boot vial only once this live overlay has mounted above it.
+    useLayoutEffect(() => {
+        document.getElementById('boot-splash')?.remove();
+    }, []);
 
     useEffect(() => {
         if (!fillDone) return;
         const reduced = typeof window !== 'undefined'
             && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (reduced) {
-            onReveal?.();
-            onDone();
+            onRevealRef.current?.();
+            onDoneRef.current();
             return;
         }
         const holdTimer = window.setTimeout(() => {
             setLeaving(true);
-            onReveal?.();
+            onRevealRef.current?.();
         }, HOLD_MS);
         return () => window.clearTimeout(holdTimer);
-    }, [fillDone, onReveal, onDone]);
+    }, [fillDone]);
 
     useEffect(() => {
         if (!leaving) return;
-        const exitTimer = window.setTimeout(onDone, EXIT_MS);
+        const exitTimer = window.setTimeout(() => onDoneRef.current(), EXIT_MS);
         return () => window.clearTimeout(exitTimer);
-    }, [leaving, onDone]);
+    }, [leaving]);
 
     return (
         <div
             className="fixed inset-0 z-[100] flex items-center justify-center"
             style={{
-                backgroundColor: 'var(--color-m3-surface)',
+                backgroundColor: 'var(--bg, var(--color-m3-surface))',
                 opacity: leaving ? 0 : 1,
-                transform: leaving ? 'scale(0.985)' : 'scale(1)',
+                transform: leaving ? 'scale(1.02)' : 'scale(1)',
                 pointerEvents: leaving ? 'none' : 'auto',
                 transition: `opacity ${EXIT_MS}ms cubic-bezier(0.2, 0, 0, 1), transform ${EXIT_MS}ms cubic-bezier(0.2, 0, 0, 1)`,
                 willChange: 'opacity, transform',

@@ -183,6 +183,10 @@ const AppContent = () => {
     const [appRevealed, setAppRevealed] = useState(splashDone);
     const [settingsResetTick, setSettingsResetTick] = useState(0);
 
+    useEffect(() => {
+        if (splashDone) document.getElementById('boot-splash')?.remove();
+    }, [splashDone]);
+
     // The medication-plan notifier reads today's doses through a getter, not a
     // captured array: the interval registered here must see every re-render's
     // events, so a ref carries the live value across its 60-second ticks.
@@ -938,17 +942,22 @@ const AppContent = () => {
     // itself out (see SplashScreen). Fading both at once cross-fades two things and
     // reads as the vial ghosting away rather than as the app arriving. On web there is
     // no splash (`splashDone` starts true), so the reveal is a no-op there.
+    const handleSplashReveal = useCallback(() => setAppRevealed(true), []);
+    const handleSplashDone = useCallback(() => setSplashDone(true), []);
+
     const splash = !splashDone ? (
         <SplashScreen
             mode={mode}
-            onReveal={() => setAppRevealed(true)}
-            onDone={() => setSplashDone(true)}
+            onReveal={handleSplashReveal}
+            onDone={handleSplashDone}
         />
     ) : null;
+    // Keep the live app opaque beneath SplashScreen so SplashScreen's 450ms dissolve
+    // cross-fades straight into the UI without dipping through an empty background.
     const revealStyle: React.CSSProperties = isNativeApp()
         ? {
-            opacity: appRevealed ? 1 : 0,
-            transition: 'opacity 320ms var(--md-sys-motion-easing-emphasized-decelerate, cubic-bezier(0.2,0,0,1))',
+            transform: appRevealed ? 'none' : 'scale(0.985)',
+            transition: 'transform 450ms var(--md-sys-motion-easing-emphasized-decelerate, cubic-bezier(0.2,0,0,1))',
         }
         : {};
 
