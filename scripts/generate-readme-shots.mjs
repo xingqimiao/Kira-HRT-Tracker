@@ -23,15 +23,18 @@ import sharp from 'sharp';
 const SOURCE_ROOT = 'fastlane/metadata/android';
 const OUT_DIR = 'docs/screenshots';
 
-/** `public/about/index.html` — `:root[data-theme="dark"]`. */
+/** `src/m3e.css` dark tonal palette + brand accents. */
 const C = {
-    bg: '#000000',
-    surface: '#0a0a0a',
-    surfaceHigh: '#141414',
+    bg: '#16121a',
+    bgDeep: '#110e14',
+    surface: '#211c25',
+    surfaceHigh: '#2c2630',
     primary: '#ffb1c8',
+    blue: '#9fd4ee',
     primaryContainer: '#7a2c4a',
     onPrimaryContainer: '#ffd9e3',
     onSurface: '#f0e6ec',
+    outline: 'rgba(255, 255, 255, 0.09)',
 };
 
 const REALM = "'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', sans-serif";
@@ -137,56 +140,131 @@ function stage(width, height) {
 </svg>`;
 }
 
-/** The gallery card: a rounded solid black panel, the phone, and its name. */
+/** The gallery card: an M3E rounded tonal stage, ambient glow, soft shadow, and label. */
 async function card(buf, label, width, height) {
-    const screenW = Math.round(width * 0.66);
+    const screenW = Math.round(width * 0.65);
     const frame = await phone(buf, screenW);
     const fw = frame.width;
     const fh = frame.height;
-    const panelX = Math.round(width * 0.07);
-    const panelW = width - panelX * 2;
-    const panelY = Math.round(height * 0.035);
-    const panelH = height - panelY * 2;
-    const labelY = panelY + panelH - Math.round(height * 0.05);
+    const r = Math.round(width * 0.085);
+    const labelY = height - Math.round(height * 0.055);
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-  <rect width="${width}" height="${height}" fill="${C.bg}"/>
-  <rect x="${panelX}" y="${panelY}" width="${panelW}" height="${panelH}" rx="${Math.round(width * 0.115)}" fill="${C.bg}"/>
-  <rect x="${panelX + 1}" y="${panelY + 1}" width="${panelW - 2}" height="${panelH - 2}" rx="${Math.round(width * 0.115) - 1}" fill="none" stroke="#222222" stroke-width="2"/>
-  <text x="${width / 2}" y="${labelY}" text-anchor="middle" font-family="${REALM}" font-size="${Math.round(width * 0.052)}" font-weight="800" letter-spacing="-0.5" fill="${C.onSurface}">${label}</text>
+  <defs>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d1722"/>
+      <stop offset="100%" stop-color="#130f17"/>
+    </linearGradient>
+    <radialGradient id="glowPink" cx="25%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="${C.primary}" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="${C.primary}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBlue" cx="80%" cy="78%" r="60%">
+      <stop offset="0%" stop-color="${C.blue}" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="${C.blue}" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="cardClip"><rect x="0" y="0" width="${width}" height="${height}" rx="${r}"/></clipPath>
+  </defs>
+  <g clip-path="url(#cardClip)">
+    <rect width="${width}" height="${height}" fill="url(#cardBg)"/>
+    <rect width="${width}" height="${height}" fill="url(#glowPink)"/>
+    <rect width="${width}" height="${height}" fill="url(#glowBlue)"/>
+    ${cookie(Math.round(width * 0.12), Math.round(height * 0.11), Math.round(width * 0.42), Math.round(width * 0.12), C.primary, 0.05)}
+    ${cookie(Math.round(width * 0.88), Math.round(height * 0.86), Math.round(width * 0.48), Math.round(width * 0.14), C.blue, 0.05)}
+  </g>
+  <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="${r - 1}" fill="none" stroke="${C.outline}" stroke-width="2"/>
+  <text x="${width / 2}" y="${labelY}" text-anchor="middle" font-family="${REALM}" font-size="${Math.round(width * 0.052)}" font-weight="800" letter-spacing="-0.3" fill="${C.onSurface}">${label}</text>
 </svg>`;
 
-    // The phone is composited as its own layer at the panel's centre, a little
-    // above the label, so the caption never sits on top of the capture.
-    const phoneTop = Math.round(panelY + (panelH - fh) * 0.40) - Math.round(height * 0.02);
+    const phoneLeft = Math.round((width - fw) / 2);
+    const phoneTop = Math.round((height - Math.round(height * 0.10) - fh) / 2);
+    const shadowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+  <defs>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <rect x="${phoneLeft + 6}" y="${phoneTop + 6}" width="${fw - 12}" height="${fh - 12}" rx="${Math.round(screenW * OUTER_R)}" fill="#000000" filter="url(#sh)"/>
+</svg>`;
+
     const frameBuf = await sharp(Buffer.from(frame.svg)).png().toBuffer();
+    const shadowBuf = await sharp(Buffer.from(shadowSvg)).png().toBuffer();
 
     return sharp(Buffer.from(svg))
-        .composite([{ input: frameBuf, left: Math.round((width - fw) / 2), top: phoneTop }])
+        .composite([
+            { input: shadowBuf, left: 0, top: 0 },
+            { input: frameBuf, left: phoneLeft, top: phoneTop },
+        ])
         .png()
         .toBuffer();
 }
 
-/** The hero: three phones on one stage, the middle one raised. */
+/** The hero: three phones on an M3E rounded tonal stage with ambient glow and depth. */
 async function hero(frames, width, height) {
     const phoneH = frames[0].height;
     const phoneW = frames[0].width;
     const gap = Math.round(phoneW * 0.14);
     const total = phoneW * frames.length + gap * (frames.length - 1);
     const startX = Math.round((width - total) / 2);
-    const baseY = Math.round((height - phoneH) / 2);
+    const baseY = Math.round((height - phoneH) / 2) + Math.round(phoneH * 0.015);
+    const stageR = 36;
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-  <rect width="${width}" height="${height}" fill="${C.bg}"/>
+  <defs>
+    <linearGradient id="heroBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e1824"/>
+      <stop offset="50%" stop-color="#16121a"/>
+      <stop offset="100%" stop-color="#141821"/>
+    </linearGradient>
+    <radialGradient id="heroPink" cx="22%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="${C.primary}" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="${C.primary}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="heroBlue" cx="78%" cy="62%" r="55%">
+      <stop offset="0%" stop-color="${C.blue}" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="${C.blue}" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="heroClip"><rect x="0" y="0" width="${width}" height="${height}" rx="${stageR}"/></clipPath>
+  </defs>
+  <g clip-path="url(#heroClip)">
+    <rect width="${width}" height="${height}" fill="url(#heroBg)"/>
+    <rect width="${width}" height="${height}" fill="url(#heroPink)"/>
+    <rect width="${width}" height="${height}" fill="url(#heroBlue)"/>
+    ${cookie(Math.round(width * 0.08), Math.round(height * 0.18), 260, 74, C.primary, 0.055)}
+    ${cookie(Math.round(width * 0.92), Math.round(height * 0.80), 300, 84, C.blue, 0.055)}
+  </g>
+  <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="${stageR - 1}" fill="none" stroke="${C.outline}" stroke-width="2"/>
 </svg>`;
 
-    const layers = frames.map((frame, i) => ({
-        input: frame.buffer,
+    const placements = frames.map((frame, i) => ({
+        frame,
         left: startX + i * (phoneW + gap),
-        // The middle phone sits a little higher: the eye reads it first, which is
-        // how a three-up hero picks a subject without a caption saying so.
         top: baseY - (i === 1 ? Math.round(phoneH * 0.045) : 0),
+        isCenter: i === 1,
     }));
+
+    const shadowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+  <defs>
+    <filter id="shSide" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.52"/>
+    </filter>
+    <filter id="shCenter" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+  ${placements.map((p) => `<rect x="${p.left + 8}" y="${p.top + 8}" width="${phoneW - 16}" height="${phoneH - 16}" rx="${Math.round(300 * OUTER_R)}" fill="#000000" filter="url(#${p.isCenter ? 'shCenter' : 'shSide'})"/>`).join('\n  ')}
+</svg>`;
+
+    const shadowBuf = await sharp(Buffer.from(shadowSvg)).png().toBuffer();
+
+    const layers = [
+        { input: shadowBuf, left: 0, top: 0 },
+        ...placements.map((p) => ({
+            input: p.frame.buffer,
+            left: p.left,
+            top: p.top,
+        })),
+    ];
 
     return sharp(Buffer.from(svg))
         .composite(layers)
