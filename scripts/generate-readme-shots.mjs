@@ -155,21 +155,21 @@ function stage(width, height) {
 
 /** The gallery card: clean `#f5f5f7` parchment canvas, signature drop-shadow, and `#1d1d1f` label. */
 async function card(buf, label, width, height) {
-    const screenW = Math.round(width * 0.65);
+    const screenW = Math.round(width * 0.73);
     const frame = await phone(buf, screenW);
     const fw = frame.width;
     const fh = frame.height;
     const r = 24;
-    const labelY = height - Math.round(height * 0.055);
+    const labelY = height - Math.round(height * 0.042);
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <rect width="${width}" height="${height}" rx="${r}" fill="${C.canvas}"/>
   <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${r - 0.5}" fill="none" stroke="${C.hairline}" stroke-width="1"/>
-  <text x="${width / 2}" y="${labelY}" text-anchor="middle" font-family="${REALM}" font-size="${Math.round(width * 0.05)}" font-weight="600" letter-spacing="-0.3" fill="${C.ink}">${label}</text>
+  <text x="${width / 2}" y="${labelY}" text-anchor="middle" font-family="${REALM}" font-size="${Math.round(width * 0.054)}" font-weight="600" letter-spacing="-0.3" fill="${C.ink}">${label}</text>
 </svg>`;
 
     const phoneLeft = Math.round((width - fw) / 2);
-    const phoneTop = Math.round((height - Math.round(height * 0.10) - fh) / 2);
+    const phoneTop = Math.round((height - Math.round(height * 0.085) - fh) / 2);
     const shadowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <defs>
     <filter id="sh" x="-25%" y="-25%" width="150%" height="150%">
@@ -199,11 +199,11 @@ async function hero(frames, width, height, localeOut) {
     const phoneH = frame.height;
     const stageR = 18;
 
-    const phoneLeft = Math.round(width * 0.12);
+    const phoneLeft = Math.round(width * 0.08);
     const phoneTop = Math.round((height - phoneH) / 2);
-    const copyX = phoneLeft + phoneW + Math.round(width * 0.075);
+    const copyX = phoneLeft + phoneW + Math.round(width * 0.065);
     const isZh = localeOut === 'zh';
-    const copyY = Math.round(height * (isZh ? 0.41 : 0.37));
+    const copyY = Math.round(height * (isZh ? 0.39 : 0.35));
 
     const eyebrow = 'Kira HRT Tracker';
     const title1 = isZh ? '记录，一目了然。' : 'Track. Model.';
@@ -212,19 +212,19 @@ async function hero(frames, width, height, localeOut) {
     const sub2 = isZh ? '个体化血检校准 · 多端加密同步 · MCP 接入' : 'Personalized lab calibration · Encrypted sync · MCP';
 
     const eyebrowEl = STYLE === 'spotify'
-        ? `<rect x="${copyX}" y="${copyY - 26}" width="174" height="32" rx="16" fill="${C.primary}"/>
-  <text x="${copyX + 87}" y="${copyY - 5}" text-anchor="middle" font-family="${REALM}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${C.onPrimary}">KIRA HRT TRACKER</text>`
-        : `<text x="${copyX}" y="${copyY}" font-family="${REALM}" font-size="16" font-weight="600" letter-spacing="0.2" fill="${C.primary}">${eyebrow}</text>`;
+        ? `<rect x="${copyX}" y="${copyY - 28}" width="184" height="34" rx="17" fill="${C.primary}"/>
+  <text x="${copyX + 92}" y="${copyY - 6}" text-anchor="middle" font-family="${REALM}" font-size="13.5" font-weight="700" letter-spacing="1.2" fill="${C.onPrimary}">KIRA HRT TRACKER</text>`
+        : `<text x="${copyX}" y="${copyY}" font-family="${REALM}" font-size="18" font-weight="600" letter-spacing="0.2" fill="${C.primary}">${eyebrow}</text>`;
 
-    const subOffset = title2 ? 162 : 108;
+    const subOffset = title2 ? 174 : 116;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <rect width="${width}" height="${height}" rx="${stageR}" fill="${C.canvas}"/>
   <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${stageR - 0.5}" fill="none" stroke="${C.hairline}" stroke-width="1"/>
   ${eyebrowEl}
-  <text x="${copyX}" y="${copyY + 56}" font-family="${REALM}" font-size="48" font-weight="${STYLE === 'spotify' ? 700 : 600}" letter-spacing="-0.3" fill="${C.ink}">${title1}</text>
-  ${title2 ? `<text x="${copyX}" y="${copyY + 114}" font-family="${REALM}" font-size="48" font-weight="${STYLE === 'spotify' ? 700 : 600}" letter-spacing="-0.3" fill="${C.ink}">${title2}</text>` : ''}
-  <text x="${copyX}" y="${copyY + subOffset}" font-family="${REALM}" font-size="20" font-weight="400" letter-spacing="-0.2" fill="${C.muted}">${sub1}</text>
-  <text x="${copyX}" y="${copyY + subOffset + 32}" font-family="${REALM}" font-size="20" font-weight="400" letter-spacing="-0.2" fill="${C.muted}">${sub2}</text>
+  <text x="${copyX}" y="${copyY + 62}" font-family="${REALM}" font-size="54" font-weight="${STYLE === 'spotify' ? 700 : 600}" letter-spacing="-0.4" fill="${C.ink}">${title1}</text>
+  ${title2 ? `<text x="${copyX}" y="${copyY + 124}" font-family="${REALM}" font-size="54" font-weight="${STYLE === 'spotify' ? 700 : 600}" letter-spacing="-0.4" fill="${C.ink}">${title2}</text>` : ''}
+  <text x="${copyX}" y="${copyY + subOffset}" font-family="${REALM}" font-size="22" font-weight="400" letter-spacing="-0.2" fill="${C.muted}">${sub1}</text>
+  <text x="${copyX}" y="${copyY + subOffset + 34}" font-family="${REALM}" font-size="22" font-weight="400" letter-spacing="-0.2" fill="${C.muted}">${sub2}</text>
 </svg>`;
 
     const shadowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
@@ -234,7 +234,7 @@ async function hero(frames, width, height, localeOut) {
       <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="${C.shadowOpacity2}"/>
     </filter>
   </defs>
-  <rect x="${phoneLeft + 8}" y="${phoneTop + 8}" width="${phoneW - 16}" height="${phoneH - 16}" rx="${Math.round(300 * OUTER_R)}" fill="#000000" filter="url(#shHero)"/>
+  <rect x="${phoneLeft + 8}" y="${phoneTop + 8}" width="${phoneW - 16}" height="${phoneH - 16}" rx="${Math.round(frame.screenW * OUTER_R)}" fill="#000000" filter="url(#shHero)"/>
 </svg>`;
 
     const shadowBuf = await sharp(Buffer.from(shadowSvg)).png().toBuffer();
@@ -275,11 +275,13 @@ async function main() {
         for (const key of HERO_KEYS[locale.out]) {
             const src = `${SOURCE_ROOT}/${locale.dir}/images/phoneScreenshots/${key}.jpg`;
             try {
-                const frame = await phone(await sharp(src).toBuffer(), 300);
+                const screenW = 360;
+                const frame = await phone(await sharp(src).toBuffer(), screenW);
                 heroFrames.push({
                     buffer: await sharp(Buffer.from(frame.svg)).png().toBuffer(),
                     width: frame.width,
                     height: frame.height,
+                    screenW,
                 });
             } catch {
                 /* a locale without this capture just gets a shorter hero */
@@ -287,7 +289,7 @@ async function main() {
         }
         if (heroFrames.length) {
             const w = 1200;
-            const h = Math.round(heroFrames[0].height * 1.14);
+            const h = Math.round(heroFrames[0].height * 1.07);
             const png = await hero(heroFrames, w, h, locale.out);
             const out = `${OUT_DIR}/${locale.out}-hero.png`;
             writeFileSync(out, png);
