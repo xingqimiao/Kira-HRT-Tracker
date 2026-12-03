@@ -18,7 +18,7 @@ const ExportSettings: React.FC<ExportSettingsProps> = ({ events, labResults, wei
     const { t } = useTranslation();
 
     return (
-        <div className="pg on long" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+        <div className="pg on" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
             <HeaderBack title={t('export.title')} onBack={onBack} backLabel={t('core.back')} />
             <ExportSection
                 events={events}

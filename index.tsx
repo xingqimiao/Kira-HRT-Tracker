@@ -143,7 +143,9 @@ const mount = async () => {
     const mode: VialMode = localStorage.getItem('hrt-mode') === 'transmasc' ? 'transmasc' : 'transfem';
 
     const Bootstrap: React.FC = () => {
-        const [phase, setPhase] = useState<'splash' | 'unlock' | 'clock'>('splash');
+        const [splashDone, setSplashDone] = useState(false);
+        const [revealed, setRevealed] = useState(false);
+        const [phase, setPhase] = useState<'unlock' | 'clock'>('unlock');
 
         const finish = async (key: string) => {
             await initSecureStoreWithKey(key);
@@ -153,9 +155,27 @@ const mount = async () => {
             renderApp();
         };
 
-        if (phase === 'splash') return <SplashScreen mode={mode} onDone={() => setPhase('unlock')} />;
-        if (phase === 'clock') return <AppClockScreen onRetry={() => setPhase('unlock')} />;
-        return <AppUnlockScreen onUnlocked={key => void finish(key)} onLockout={() => setPhase('clock')} />;
+        return (
+            <>
+                {!splashDone && (
+                    <SplashScreen
+                        mode={mode}
+                        onReveal={() => setRevealed(true)}
+                        onDone={() => setSplashDone(true)}
+                    />
+                )}
+                <div
+                    style={{
+                        opacity: revealed ? 1 : 0,
+                        transition: 'opacity 320ms cubic-bezier(0.2, 0, 0, 1)',
+                    }}
+                >
+                    {phase === 'clock'
+                        ? <AppClockScreen onRetry={() => setPhase('unlock')} />
+                        : <AppUnlockScreen onUnlocked={key => void finish(key)} onLockout={() => setPhase('clock')} />}
+                </div>
+            </>
+        );
     };
 
     root.render(

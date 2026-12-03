@@ -16,7 +16,7 @@ const LanguageSettings: React.FC<LanguageSettingsProps> = ({ lang, setLang, lang
     const { t } = useTranslation();
 
     return (
-        <div className="pg on long" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+        <div className="pg on" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
             <HeaderBack title={t('drawer.lang')} onBack={onBack} backLabel={t('core.back')} />
             <SegmentedList label={t('drawer.lang')}>
                 {languageOptions.map(({ value, label }) => {

@@ -134,7 +134,7 @@ const CalibrationSettings: React.FC<CalibrationSettingsProps> = ({
         : [];
 
     return (
-        <div className="relative pb-32">
+        <div className="relative pb-4">
             <div className="sticky top-0 z-20 bg-[var(--color-m3-surface-dim)]  px-6 md:px-8 pt-8 pb-3">
                 <button
                     onClick={onBack}

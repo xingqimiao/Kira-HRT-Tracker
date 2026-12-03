@@ -44,7 +44,7 @@ const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
     ];
 
     return (
-        <div className="pg on long" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+        <div className="pg on" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
             <HeaderBack title={t('settings.theme')} onBack={onBack} backLabel={t('core.back')} />
 
             <SegmentedList label={t('settings.theme')}>

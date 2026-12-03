@@ -18,7 +18,7 @@ const SupportersList: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     const { supporters, loaded } = useSupporters();
 
     return (
-        <div className="pg on long supporters-page">
+        <div className="pg on supporters-page">
             <div className="lic-head">
                 <HeaderBack title={t('donate.supporters_title')} onBack={onBack} backLabel={t('core.back')} />
             </div>

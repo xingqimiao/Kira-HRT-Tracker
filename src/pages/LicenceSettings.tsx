@@ -37,7 +37,7 @@ const LicenceSettings: React.FC<LicenceSettingsProps> = ({ onBack, appVersion })
 
     return (
         <>
-            <div className="pg on long licence-page">
+            <div className="pg on licence-page">
                 {/* The header is an opaque strip, not a translucent one. A transparent
                     sticky header let the rows show through the status-bar band while
                     scrolling, which read as a rendering leak. */}

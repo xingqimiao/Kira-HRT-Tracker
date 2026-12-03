@@ -37,7 +37,7 @@ const ImportSettings: React.FC<ImportSettingsProps> = ({
     const { t } = useTranslation();
 
     return (
-        <div className="pg on long" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+        <div className="pg on" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
             <HeaderBack title={t('import.title')} onBack={onBack} backLabel={t('core.back')} />
             <ImportSection
                 onImportJson={onImportJson}

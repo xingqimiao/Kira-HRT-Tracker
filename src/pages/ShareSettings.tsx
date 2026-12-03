@@ -209,7 +209,7 @@ const ShareSettings: React.FC<ShareSettingsProps> = ({
     const expiryLabel = expiresAtInput ? formatStamp(new Date(expiresAtInput).getTime(), lang) : '—';
 
     return (
-        <div className="pg on long" style={{ maxWidth: 720, width: '100%', margin: '0 auto' }}>
+        <div className="pg on" style={{ maxWidth: 720, width: '100%', margin: '0 auto' }}>
             <button type="button" className="hback" onClick={onBack}>
                 <SpriteIcon id="chev" />
                 <span className="ht">{copy.modalTitle}</span>

@@ -43,7 +43,7 @@ import Home from './pages/Home';
 import History from './pages/History';
 import Lab from './pages/Lab';
 import CalibrationSettings from './pages/CalibrationSettings';
-import Settings from './pages/Settings';
+import Settings, { resetSettingsView } from './pages/Settings';
 import Account from './pages/Account';
 import CoreAccountSettings from './pages/CoreAccountSettings';
 import UpdateNotice from './components/UpdateNotice';
@@ -149,7 +149,6 @@ const AppContent = () => {
         pkEngine, setPkEngine,
         engineInUse,
         pendingMilestone,
-        showStreakNotice, dismissStreakNotice,
         calibration,
         calibrateFor,
         currentLevel,
@@ -181,6 +180,8 @@ const AppContent = () => {
     const [splashDone, setSplashDone] = useState(
         () => !isNativeApp() || Boolean((window as unknown as { __HRT_SPLASH_DONE__?: boolean }).__HRT_SPLASH_DONE__),
     );
+    const [appRevealed, setAppRevealed] = useState(splashDone);
+    const [settingsResetTick, setSettingsResetTick] = useState(0);
 
     // The medication-plan notifier reads today's doses through a getter, not a
     // captured array: the interval registered here must see every re-render's
@@ -497,17 +498,7 @@ const AppContent = () => {
      */
     const celebration = armMilestone(pendingMilestone);
 
-    /**
-     * The banner's notice: the milestone if this visit has one, otherwise the
-     * third-day streak note.
-     *
-     * The milestone wins when both are somehow set — a day can be both the third
-     * of a run and a round hundred, and the round hundred is the rarer thing.
-     * The streak note is a one-off from the data layer; once dismissed this
-     * visit it is gone for good, because the layer already stamped it in storage.
-     */
-    const notice: MilestoneNotice | null =
-        celebration?.milestone ?? (showStreakNotice ? 'streak3' : null);
+    const notice: MilestoneNotice | null = celebration?.milestone ?? null;
 
     /**
      * Cleared once the notice has shown itself, so a later mount in the same
@@ -516,8 +507,7 @@ const AppContent = () => {
      */
     const onMilestoneDone = useCallback(() => {
         clearArmedMilestone();
-        dismissStreakNotice();
-    }, [dismissStreakNotice]);
+    }, []);
 
     const coreSyncState = useCoreSync({
         token: coreSession.token,
@@ -949,12 +939,16 @@ const AppContent = () => {
     // reads as the vial ghosting away rather than as the app arriving. On web there is
     // no splash (`splashDone` starts true), so the reveal is a no-op there.
     const splash = !splashDone ? (
-        <SplashScreen mode={mode} onDone={() => setSplashDone(true)} />
+        <SplashScreen
+            mode={mode}
+            onReveal={() => setAppRevealed(true)}
+            onDone={() => setSplashDone(true)}
+        />
     ) : null;
     const revealStyle: React.CSSProperties = isNativeApp()
         ? {
-            opacity: splashDone ? 1 : 0,
-            transition: 'opacity 300ms var(--md-sys-motion-easing-emphasized-decelerate, cubic-bezier(0.2,0,0,1))',
+            opacity: appRevealed ? 1 : 0,
+            transition: 'opacity 320ms var(--md-sys-motion-easing-emphasized-decelerate, cubic-bezier(0.2,0,0,1))',
         }
         : {};
 
@@ -1076,7 +1070,11 @@ const AppContent = () => {
         <PrototypeShell
             items={navItems.map(item => ({ id: item.id, label: item.label }))}
             activeId={activeSection}
-            onNavigate={(v) => handleViewChange(v as ViewKey)}
+            onNavigate={(v) => {
+                resetSettingsView();
+                if (v === 'settings') setSettingsResetTick(t => t + 1);
+                handleViewChange(v as ViewKey);
+            }}
             scrollRef={mainScrollRef}
             fab={quickRecordOpen ? null : shellFab(currentView)}
         >
@@ -1107,7 +1105,7 @@ const AppContent = () => {
                         cap here would fight those per-page decisions, and the sticky
                         headers inside each page need to span the column they stick
                         within. */}
-                    <div className="w-full flex-1 flex flex-col pb-10">
+                    <div className="w-full flex-1 flex flex-col">
                     {currentView === 'home' && (
                         <Home
                             t={t}
@@ -1269,6 +1267,7 @@ const AppContent = () => {
                             setCalibrationHistoryMode={setCalibrationHistoryMode}
                             calibration={calibration}
                             doseTemplates={doseTemplates}
+                            resetSignal={settingsResetTick}
                         />
                     )}
 

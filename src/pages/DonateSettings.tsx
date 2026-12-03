@@ -199,7 +199,7 @@ const DonateSettings: React.FC<{ onBack: () => void; onOpenSupporters: () => voi
     };
 
     return (
-        <div className="pg on long donate-page">
+        <div className="pg on donate-page">
             <div className="lic-head">
                 <HeaderBack title={t('donate.title')} onBack={onBack} backLabel={t('core.back')} />
             </div>

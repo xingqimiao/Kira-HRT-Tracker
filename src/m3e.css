@@ -109,7 +109,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 /* Pages */
 .pg{display:none;flex-direction:column;gap:12px;min-height:calc(100% - 78px);padding-bottom:10px}
 .pg.on{display:flex;animation:in .35s cubic-bezier(.2,1,.3,1)}
-.pg.long{min-height:0;padding-bottom:170px}
+.pg.long{min-height:0;padding-bottom:96px}
 body.desktop .pg.long{padding-bottom:40px}
 #p4{flex:1;display:flex;flex-direction:column;min-height:0}
 #p4 .foot{margin-top:auto;padding-top:24px}
@@ -185,7 +185,7 @@ body.desktop .exam-text-desktop{display:flex;flex-direction:column;gap:12px}
 
 /* Buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:96px;height:44px;border:0;border-radius:22px;background:var(--pri);color:var(--onpri);font:inherit;font-weight:700;font-size:14px;padding:0 18px;cursor:pointer;transition:filter .15s,background .2s,transform .25s var(--spring-settled)}
-.btn:hover{filter:brightness(1.06)}
+@media (hover: hover) and (pointer: fine) { .btn:hover{filter:brightness(1.06)} }
 .btn:active{transform:scale(.96)}
 .btn.t{background:var(--secc);color:var(--onsecc)}
 .btn.o{background:none;border:2px solid var(--out);color:var(--on)}
@@ -194,7 +194,7 @@ body.desktop .exam-text-desktop{display:flex;flex-direction:column;gap:12px}
 .btn svg.i{width:18px;height:18px}
 /* 长条危险按钮（清空校准） */
 .btn.danger-wide{width:100%;height:54px;border-radius:27px;background:var(--errc);color:var(--err);justify-content:flex-start;padding:0 20px;gap:12px;font-size:15px;margin-top:18px;min-width:0;border:0}
-.btn.danger-wide:hover{filter:brightness(1.08)}
+@media (hover: hover) and (pointer: fine) { .btn.danger-wide:hover{filter:brightness(1.08)} }
 .btn.danger-wide svg.i{width:22px;height:22px;stroke:var(--err)}
 
 /* FAB (Mobile bottom-right, Desktop top of Navigation Rail)
@@ -244,13 +244,13 @@ body.desktop .fab .fab-txt-wrap{display:none}
   transition:transform .28s var(--spring-settled),background .2s;
 }
 body.desktop .rail-logo.on{display:grid}
-.rail-logo:hover{transform:scale(1.06)}
+@media (hover: hover) and (pointer: fine) { .rail-logo:hover{transform:scale(1.06)} }
 .rail-logo:active{transform:scale(.92)}
 .rail-logo svg.i{width:29px;height:29px;stroke-width:1.7}
 
 /* Tiles */
 .tile{display:flex;flex-direction:column;justify-content:space-between;padding:16px 18px;cursor:pointer;min-width:0;transition:border-radius .5s var(--spring-settled),transform .35s var(--spring-settled),background .2s}
-.tile:hover{filter:brightness(1.02)}
+@media (hover: hover) and (pointer: fine) { .tile:hover{filter:brightness(1.02)} }
 .tile.mo{transform:scale(.96)}
 .tile .n{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.5px}
 /* The label wraps rather than clips: a compound name is as long as the
@@ -273,9 +273,12 @@ body.desktop .rail-logo.on{display:grid}
 /* M3E Segmented List */
 .list{display:grid;gap:3px}
 .li{display:flex;align-items:center;gap:14px;background:var(--sch);padding:12px 16px;border-radius:8px;cursor:pointer;min-height:64px;transition:background .18s,border-radius .25s var(--spring-settled),transform .3s var(--spring-settled)}
-.li:hover{background:var(--sch-h)}
-.li.no-hover:hover,.li.no-hover:active{background:var(--sch)}
-.li.no-hover .btn.x:hover{background:var(--errc)}
+.li.no-hover:active{background:var(--sch)}
+@media (hover: hover) and (pointer: fine) {
+  .li:hover{background:var(--sch-h)}
+  .li.no-hover:hover{background:var(--sch)}
+  .li.no-hover .btn.x:hover{background:var(--errc)}
+}
 .li:first-child{border-radius:26px 26px 8px 8px}
 .li:last-child{border-radius:8px 8px 26px 26px}
 .li:only-child{border-radius:26px}
@@ -321,7 +324,7 @@ body.desktop .li.active-nav .ic{background:rgba(255,255,255,.18);color:var(--onp
 .warn-badge{display:inline-flex;align-items:center;justify-content:center;color:var(--warn);font-size:14px}
 .warn-badge svg{width:17px;height:17px;stroke:var(--warn);fill: none;stroke-width:2.2}
 .icon-del{width:38px;height:38px;border-radius:50%;border:0;background:transparent;color:var(--var);display:grid;place-items:center;cursor:pointer;flex:none;transition: background .15s var(--spring-effects), color .15s var(--spring-effects)}
-.icon-del:hover{background:var(--errc);color:var(--err)}
+@media (hover: hover) and (pointer: fine) { .icon-del:hover{background:var(--errc);color:var(--err)} }
 .icon-del svg.i{width:19px;height:19px}
 
 /* M3E Number Stepper Pill Input (for Checkup Reminders) */
@@ -376,7 +379,7 @@ body.desktop .li.active-nav .ic{background:rgba(255,255,255,.18);color:var(--onp
 .cg.wrap{flex-wrap:wrap;gap:6px}
 .cg.wrap button{border-radius:20px!important}
 .cg button{border:0;background:var(--sch);color:var(--var);font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:6px;cursor:pointer;transition:border-radius .35s var(--spring-settled),background .2s,color .2s,transform .25s var(--spring-settled)}
-.cg button:hover{background:var(--sch-h)}
+@media (hover: hover) and (pointer: fine) { .cg button:hover{background:var(--sch-h)} }
 .cg button:active{transform:scale(.96)}
 .cg button:first-child{border-radius:20px 6px 6px 20px}
 .cg button:last-child{border-radius:6px 20px 20px 6px}
@@ -415,7 +418,7 @@ body.desktop .li.active-nav .ic{background:rgba(255,255,255,.18);color:var(--onp
 }
 .hback .ht{font-size:28px;font-weight:800;letter-spacing:-.5px;line-height:1.15;color:var(--on)}
 .hback:active svg.i{transform:rotate(180deg) translateX(4px)}
-.hback:hover svg.i{opacity:.75}
+@media (hover: hover) and (pointer: fine) { .hback:hover svg.i{opacity:.75} }
 /* The arrow's visibility is a prop (`HeaderBack showArrow`): the desktop
    master–detail pane omits it, while a standalone sub-page keeps it. A global
    desktop rule here hid the only way back from 语言/导出/… on wide screens. */
@@ -471,7 +474,7 @@ body.desktop .detail-pane{
 .lic-head .hback{margin-bottom:0}
 body.desktop .lic-head{position:static;margin:0;padding:0 0 4px;background:none}
 .lic-link{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:2px 0;color:var(--pri);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-align:left;transition: opacity .2s var(--spring-effects)}
-.lic-link:hover{opacity:.8;text-decoration:underline;text-underline-offset:2px}
+@media (hover: hover) and (pointer: fine) { .lic-link:hover{opacity:.8;text-decoration:underline;text-underline-offset:2px} }
 /* The lab editor's time page: a secondary page above the bottom sheet, not an
    inline disclosure. It slides in from the right and leaves the same way. */
 div.lab-time{position:fixed;inset:0;z-index:45;transform:translateX(100%);visibility:hidden;pointer-events:none;transition:transform .38s cubic-bezier(.2,.9,.2,1),visibility 0s linear .38s}
@@ -484,7 +487,7 @@ body.desktop .lab-time{inset:0}
 .lab-num:focus,.lab-num:focus-visible{outline:none;border:0;box-shadow:none;background:transparent}
 .lf-num:focus-visible{outline:none}
 .foot a{color:inherit;text-decoration:none;transition: color .2s var(--spring-effects)}
-.foot a:hover{color:var(--pri);text-decoration:underline;text-underline-offset:2px}
+@media (hover: hover) and (pointer: fine) { .foot a:hover{color:var(--pri);text-decoration:underline;text-underline-offset:2px} }
 .empty{text-align:center;color:var(--var);font-size:13px;padding:16px 0 8px}
 .empty svg{display:block;margin:0 auto 2px}
 

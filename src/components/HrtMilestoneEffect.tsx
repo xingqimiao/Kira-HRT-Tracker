@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
 /* reicon's own `cake`, re-exported under its own name by src/icons — the app's
    one place an icon is named. */
-import { Cake, X } from '../icons';
+import { Cake, Heart, X } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
 import { usePresence } from '../hooks/usePresence';
 import type { MilestoneNotice } from '../utils/hrtMilestone';
@@ -78,14 +78,11 @@ const CONFETTI_PIECES = 60;
  */
 const CONFETTI_MS = 4200;
 const CAKE_MS = 8000;
-/** The third-day note holds for five seconds — one short line, no cake to read. */
-const STREAK_MS = 5000;
 
 /** How long each notice stays up, in ms. */
 const NOTICE_MS: Record<MilestoneNotice, number> = {
     confetti: CONFETTI_MS,
     cake: CAKE_MS,
-    streak3: STREAK_MS,
 };
 
 /** The exit, in ms. `usePresence` unmounts after this; the CSS animates it. */
@@ -315,32 +312,22 @@ const HrtMilestoneEffect: React.FC<HrtMilestoneEffectProps> = ({ milestone, days
                   with no name of its own should not appear in the tree as
                   unlabelled content.
                 */}
-                {milestone === 'cake' && (
+                <div className="m3-milestone-bar__badge" aria-hidden="true">
                     <Icon
-                        icon={Cake}
-                        size={24}
+                        icon={milestone === 'cake' ? Cake : Heart}
+                        size={18}
                         weight="Filled"
                         className="m3-milestone-bar__cake"
-                        aria-hidden="true"
                     />
-                )}
+                </div>
                 <div className="m3-milestone-bar__text">
                     <p className="m3-milestone-bar__title">
                         {t(milestone === 'cake'
                             ? 'account.hrt_milestone.bar_title'
-                            : milestone === 'streak3'
-                                ? 'account.hrt_milestone.streak3'
-                                : 'account.hrt_milestone.confetti')
+                            : 'account.hrt_milestone.confetti')
                             .replace('{days}', String(days))
                             .replace('{n}', String(days))}
                     </p>
-                    {/* The anniversary copy is Chinese in every language: it is a
-                        message from the KiraEqual team, quoted rather than
-                        translated at the point of use, and each other language's
-                        bundle carries its own rendering of it. `pre-line` is what
-                        turns the stored \n\n into the paragraph break. It is the
-                        banner's second line, which the spec's structure allows —
-                        hence `body-small` rather than a second title. */}
                     {milestone === 'cake' && (
                         <p className="m3-milestone-bar__body">{t('account.hrt_milestone.bar_body')}</p>
                     )}

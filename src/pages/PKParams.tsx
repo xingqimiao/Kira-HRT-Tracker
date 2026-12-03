@@ -148,7 +148,7 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
     };
 
     return (
-        <div className="pg on long" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+        <div className="pg on" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
             <HeaderBack title={t('pk.title')} onBack={onBack} backLabel={t('core.back')} />
 
             {/* 2026 Literature standard baseline - sole authoritative foundation */}

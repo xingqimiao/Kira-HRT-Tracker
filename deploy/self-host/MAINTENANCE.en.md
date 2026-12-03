@@ -61,7 +61,7 @@ Keep the **whole set**, including the CA. Backup files have no additional encryp
 
 Running `sh hrt.sh status` or `sh hrt.sh check` checks for newer self-hosted releases and prints a reminder when an update is available, and the web app shows an update banner under Settings → About (set `HRT_UPDATE_CHECK=0` / `SELF_HOST_UPDATE_CHECK=0` to disable).
 
-Run `sh hrt.sh check-update` / `sh hrt.sh update` (Windows: `./hrt.ps1 check-update` / `./hrt.ps1 update`) to check or update to the latest self-hosted release, or run `sh hrt.sh upgrade 2.5.8` / `./hrt.ps1 upgrade 2.5.8` to pin an explicit version. The command pulls images, backs up current data, updates the version and waits for health checks. Only success prints `Upgrade healthy`.
+Run `sh hrt.sh check-update` / `sh hrt.sh update` (Windows: `./hrt.ps1 check-update` / `./hrt.ps1 update`) to check or update to the latest self-hosted release, or run `sh hrt.sh upgrade 2.5.9` / `./hrt.ps1 upgrade 2.5.9` to pin an explicit version. The command pulls images, backs up current data, updates the version and waits for health checks. Only success prints `Upgrade healthy`.
 
 No `latest` tracking or automatic PostgreSQL major upgrades. Preserve logs/backups on failure. Incompatible database changes require recovery from the pre-upgrade backup; changing back only the image is not guaranteed to work. Migrating an existing PostgreSQL 18 instance to PostgreSQL 19 cannot reuse the old data volume in-place; run `backup` on the old instance first, then run `restore` into a new empty deployment directory on PostgreSQL 19.
 

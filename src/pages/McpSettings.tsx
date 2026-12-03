@@ -422,7 +422,7 @@ const McpSettings: React.FC<McpSettingsProps> = ({ session, onBack, onSignIn }) 
     const installPrompt = buildMcpInstallPrompt(endpoint);
 
     return (
-        <div className="pg on long m3e-rise" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+        <div className="pg on m3e-rise" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
             <HeaderBack title={t('mcp.title')} onBack={onBack} backLabel={t('core.back')} />
 
             <div className="d-col" style={{ gap: 14 }}>

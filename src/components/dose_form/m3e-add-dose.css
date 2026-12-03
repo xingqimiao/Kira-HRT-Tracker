@@ -62,7 +62,7 @@ input[type=number] {
     background: var(--sch); color: var(--on);
     display: grid; place-items: center; flex: none;
 }
-.dose-panel .ic-btn:hover { background: var(--sch-h); }
+@media (hover: hover) and (pointer: fine) { .dose-panel .ic-btn:hover { background: var(--sch-h); } }
 .dose-panel .hdr-title {
     font-size: 22px; font-weight: 800; letter-spacing: -.4px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -273,7 +273,7 @@ input[type=number] {
 .dose-panel .list > .li:last-child { border-radius: 8px 8px 26px 26px; }
 .dose-panel .list > .li:only-child { border-radius: 26px; }
 .dose-panel .li.tap { cursor: pointer; }
-.dose-panel .li.tap:hover { background: var(--sch-h); }
+@media (hover: hover) and (pointer: fine) { .dose-panel .li.tap:hover { background: var(--sch-h); } }
 .dose-panel .li.tap:active { background: var(--secc); }
 .dose-panel .li.col-li { flex-direction: column; align-items: stretch; gap: 11px; }
 .dose-panel .li-row { display: flex; align-items: center; gap: 13px; width: 100%; }
@@ -407,7 +407,7 @@ input[type=number] {
     display: grid; place-items: center;
     transition: background .2s, transform .28s var(--spring-settled);
 }
-.dose-panel .cal-nav-btn:hover { background: var(--sch-h); }
+@media (hover: hover) and (pointer: fine) { .dose-panel .cal-nav-btn:hover { background: var(--sch-h); } }
 .dose-panel .cal-nav-btn:active { transform: scale(.9); }
 .dose-panel .cal-week {
     display: grid; grid-template-columns: repeat(7, 1fr);

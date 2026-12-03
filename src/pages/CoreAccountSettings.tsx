@@ -281,7 +281,7 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
   if (!loaded) return <AccountSkeleton />;
 
   return (
-    <div className="pg on long m3e-rise" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
+    <div className="pg on m3e-rise" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }}>
       <HeaderBack title={t('settings.security')} onBack={onBack} backLabel={t('core.back')} />
 
       <div className="d-col" style={{ gap: 14 }}>
@@ -548,7 +548,7 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
 };
 
 const AccountSkeleton: React.FC = () => (
-  <div className="pg on long m3e-rise" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }} aria-busy="true">
+  <div className="pg on m3e-rise" style={{ maxWidth: 720, marginInline: 'auto', width: '100%' }} aria-busy="true">
     <div className="d-col" style={{ gap: 12 }}>
       {[0, 1, 2].map((row) => (
         <div key={row} className="card" style={{ height: 80, opacity: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

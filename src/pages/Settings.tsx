@@ -150,6 +150,8 @@ interface SettingsProps {
     setCalibrationHistoryMode: (m: CalibrationHistoryMode) => void;
     /** The current fit, shown beside the choices as the live result. */
     calibration: CalibrationResult;
+    /** Bumped by the shell when the user taps a tab, resetting mobile drill-in to the hub. */
+    resetSignal?: number;
 }
 
 type SettingsCat = 'general' | 'algo' | 'plans' | 'reminders' | 'data' | 'about';
@@ -165,6 +167,11 @@ const HOURS_PER_RECHECK_MONTH = 30.44 * 24;
 
 let _savedCat: SettingsCat = 'general';
 let _savedMobileView: MobileView = 'list';
+
+/** Reset Settings back to its first-level menu (called on tab bar navigation). */
+export function resetSettingsView(): void {
+    _savedMobileView = 'list';
+}
 
 function RecheckIntervalRow({ label, value, onCommit }: {
     label: string;
@@ -232,6 +239,7 @@ const Settings: React.FC<SettingsProps> = ({
     calibrationHistoryMode, setCalibrationHistoryMode,
     calibration,
     doseTemplates, labResults,
+    resetSignal = 0,
 }) => {
     const { mode, setMode } = useHRTMode();
     // Anti-androgens are a transfem concept: masculinising regimens use them never,
@@ -246,6 +254,13 @@ const Settings: React.FC<SettingsProps> = ({
     const [cat, setCat] = useState<SettingsCat>(_savedCat);
     const [mobileView, setMobileView] = useState<MobileView>(_savedMobileView);
     const [sub, setSub] = useState<SubPanel | null>(null);
+
+    useEffect(() => {
+        if (resetSignal === 0) return;
+        _savedMobileView = 'list';
+        setMobileView('list');
+        setSub(null);
+    }, [resetSignal]);
     const [selfHostUpdate, setSelfHostUpdate] = useState<{ version: string; latest: string; releaseUrl: string | null } | null>(null);
     const [selfHostUpdateDismissed, setSelfHostUpdateDismissed] = useState(false);
 
@@ -1096,7 +1111,7 @@ const Settings: React.FC<SettingsProps> = ({
                             : renderAbout();
 
     return (
-        <div className="pg on long" id="p3">
+        <div className="pg on" id="p3">
             <div className="d-split">
                 <nav
                     id="hub"

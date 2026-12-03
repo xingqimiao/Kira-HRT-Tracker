@@ -1233,9 +1233,11 @@ html.app-viewport body {
 .btn-primary:active:not(:disabled) {
     transform: scale(0.97);
 }
-.btn-primary:hover:not(:disabled) {
-    background-color: var(--color-m3-primary-light);
-    box-shadow: var(--shadow-m3-1);
+@media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled) {
+        background-color: var(--color-m3-primary-light);
+        box-shadow: var(--shadow-m3-1);
+    }
 }
 /* MD3's disabled filled button is a *neutral* container with a dimmer label — not the
    primary colour at reduced opacity. Fading the fill keeps the call-to-action hue, so a
@@ -1276,13 +1278,15 @@ html.app-viewport body {
     color: var(--color-m3-dark-on-surface);
     border-color: var(--color-m3-dark-outline);
 }
-.btn-secondary:hover:not(:disabled) {
-    background-color: var(--color-m3-surface-container);
-    border-color: var(--color-m3-outline);
-}
-.dark .btn-secondary:hover:not(:disabled) {
-    background-color: var(--color-m3-dark-surface-container);
-    border-color: var(--color-m3-dark-outline);
+@media (hover: hover) and (pointer: fine) {
+    .btn-secondary:hover:not(:disabled) {
+        background-color: var(--color-m3-surface-container);
+        border-color: var(--color-m3-outline);
+    }
+    .dark .btn-secondary:hover:not(:disabled) {
+        background-color: var(--color-m3-dark-surface-container);
+        border-color: var(--color-m3-dark-outline);
+    }
 }
 
 /* The same shape with no outline at rest — for a row of equal-weight choices where a
@@ -1304,16 +1308,18 @@ html.app-viewport body {
     transition: background-color var(--duration-quick) var(--ease-standard),
                 color var(--duration-quick) var(--ease-standard);
 }
-.btn-ghost:hover:not(:disabled) {
-    color: var(--color-m3-on-surface);
-    background-color: var(--color-m3-fill-soft);
-}
 .dark .btn-ghost {
     color: var(--color-m3-dark-on-surface-variant);
 }
-.dark .btn-ghost:hover:not(:disabled) {
-    color: var(--color-m3-dark-on-surface);
-    background-color: var(--color-m3-fill-soft);
+@media (hover: hover) and (pointer: fine) {
+    .btn-ghost:hover:not(:disabled) {
+        color: var(--color-m3-on-surface);
+        background-color: var(--color-m3-fill-soft);
+    }
+    .dark .btn-ghost:hover:not(:disabled) {
+        color: var(--color-m3-dark-on-surface);
+        background-color: var(--color-m3-fill-soft);
+    }
 }
 
 /* Filled text fields: a rounded-rectangle box, one focus indicator. Every text
@@ -1529,9 +1535,11 @@ html.app-viewport body {
 .m3-card-interactive {
     cursor: pointer;
 }
-.m3-card-interactive:hover {
-    border-color: var(--color-m3-line-strong);
-    background-color: var(--color-m3-surface-container-low);
+@media (hover: hover) and (pointer: fine) {
+    .m3-card-interactive:hover {
+        border-color: var(--color-m3-line-strong);
+        background-color: var(--color-m3-surface-container-low);
+    }
 }
 
 /* The primary card in a column. */
@@ -1753,9 +1761,11 @@ html.app-viewport body {
     transition: background-color var(--duration-quick) var(--ease-standard),
                 color var(--duration-quick) var(--ease-standard);
 }
-.m3-icon-button:hover {
-    color: var(--color-m3-on-surface);
-    background-color: var(--color-m3-fill-soft);
+@media (hover: hover) and (pointer: fine) {
+    .m3-icon-button:hover {
+        color: var(--color-m3-on-surface);
+        background-color: var(--color-m3-fill-soft);
+    }
 }
 .m3-icon-button:disabled {
     opacity: 0.4;
@@ -1823,12 +1833,13 @@ html.app-viewport body {
     color: var(--color-m3-dark-on-surface);
 }
 
-.m3-menu-item:hover {
-    background-color: var(--color-m3-surface-container-high);
-}
-
-.dark .m3-menu-item:hover {
-    background-color: var(--color-m3-dark-surface-container-highest);
+@media (hover: hover) and (pointer: fine) {
+    .m3-menu-item:hover {
+        background-color: var(--color-m3-surface-container-high);
+    }
+    .dark .m3-menu-item:hover {
+        background-color: var(--color-m3-dark-surface-container-highest);
+    }
 }
 
 .m3-menu-item.selected {
@@ -1964,8 +1975,10 @@ select,
 
 /* The interaction state layer, as a soft ring under the knob. MD3 draws this
    over the whole track; a ring is the same idea without a second element. */
-.m3-switch:hover .m3-switch__thumb {
-    box-shadow: 0 0 0 4px var(--color-m3-fill-soft);
+@media (hover: hover) and (pointer: fine) {
+    .m3-switch:hover .m3-switch__thumb {
+        box-shadow: 0 0 0 4px var(--color-m3-fill-soft);
+    }
 }
 
 .m3-switch:focus-visible {
@@ -2990,10 +3003,15 @@ select,
     transform-origin: bottom center;
     transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
-.m3-tooltip-anchor:hover .m3-tooltip,
 .m3-tooltip-anchor:focus-within .m3-tooltip {
     opacity: 1;
     transform: translate(-50%, 0);
+}
+@media (hover: hover) and (pointer: fine) {
+    .m3-tooltip-anchor:hover .m3-tooltip {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
 }
 
 /* ── Progress ────────────────────────────────────────────────────────────────
@@ -3119,96 +3137,48 @@ select,
 .m3-milestone-shell {
     position: relative;
     pointer-events: none;
-    /* The strip the bar takes out of the layout, and the whole reason the page
-       does not jump when the bar arrives.
-
-       The bar is absolutely positioned against this box, so the box's height is
-       the space the bar needs and nothing else — the bar cannot cover a row of
-       the page, and the page cannot disagree with the bar about how tall it is.
-       That height is a *transition* rather than an arrival because it is
-       measured from the bar: 0 while the bar is closed, the bar's own
-       `offsetHeight` once it is open. See the effect in the component.
-
-       Animating it is the disclosure pattern three hundred lines up, not a
-       second way to do the same thing — `.disclosure` opens by growing a grid
-       row and this is the same idea with the measurement done for it. The
-       difference is the floor: a grid row cannot go below 0 and a height cannot
-       go below 0 either, so the two ends are the same two ends, and this one
-       carries a number the component already has. `height` is used rather than
-       `grid-template-rows: 0fr -> 1fr` because this box is *positioned from*
-       — the notch inset is read off it — and a grid container is a box model
-       the bar's absolute child would then resolve `inset-inline` against for
-       no gain. */
+    width: 100%;
     height: 0;
-    /* `--md-sys-motion-transition-enter` is a *composite* token (duration and
-       easing together). Appending a curve to it produced an invalid value and the
-       tween silently stopped happening — the page jumped instead of being pushed,
-       which `check-milestone-push.mjs` caught. The duration is taken from the
-       token's own duration half and the curve is the spring. */
-    transition: height var(--md-sys-motion-duration-medium4) var(--spring-settled);
+    margin-block-end: 0;
+    transition:
+        height var(--md-sys-motion-duration-medium4) var(--spring-settled),
+        margin-block-end var(--md-sys-motion-duration-medium4) var(--spring-settled);
 }
 
 .m3-milestone-shell[data-open="true"] {
     height: var(--m3-milestone-height, 0px);
+    margin-block-end: 12px;
 }
 
-/* The exit is the entrance mirrored: the same distance back, which is what makes
-   the page settle exactly where it started. */
 .m3-milestone-shell[data-state="closed"] {
-    transition: height var(--md-sys-motion-duration-short4) var(--spring-leaving);
+    transition:
+        height var(--md-sys-motion-duration-short4) var(--spring-leaving),
+        margin-block-end var(--md-sys-motion-duration-short4) var(--spring-leaving);
 }
 
-/* The bar. Square, full-width and pinned to the top of the window.
- *
- * `fixed`, not `absolute` inside the shell: the shell is a spacer inside the
- * scrolling column, which the prototype pads by 36px, so a bar positioned
- * against it started 36px down — the gap that made the strip look detached from
- * the top edge. The shell keeps its measured height (it is what pushes the page
- * down); the bar itself is pinned to the viewport and spans it edge to edge.
- *
- * No shadow. A tonal container is what separates a surface in this design, which
- * is the same reason the rail draws an edge rather than lifting off the page. */
+/* M3 Expressive rounded banner card sitting inside `.scroll`, aligned with the
+   page content across mobile, desktop rail, and `html.force-mobile` preview. */
 .m3-milestone-bar {
-    position: fixed;
-    inset-block-start: max(env(safe-area-inset-top, 0px), var(--app-safe-top, 0px));
+    position: absolute;
+    inset-block-start: 0;
     inset-inline: 0;
-    z-index: 50;
+    z-index: 30;
     pointer-events: auto;
     display: flex;
-    /* One centre line for the whole strip: the message and the close button sit
-       on it together. With the text block top-aligned the X floated lower than
-       the word it belongs to. */
     align-items: center;
-    /* The 8dp system: 8 between glyph and text, 8/14 of padding inside. Kept
-       tight on purpose — this is a one-line strip over the page, not a card. */
-    gap: var(--md-sys-space-2);
-    padding: 8px 10px 8px 16px;
+    gap: 12px;
+    padding: 12px 12px 12px 14px;
     background-color: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-primary-container);
-    border-radius: 0;
-    /* The entrance and the exit, from the sheet's own transition tokens: 400ms
-       emphasized-decelerate in, 200ms emphasized-accelerate out. Both are the
-       legacy easing set — M3 Expressive's springs are Compose-only and Material
-       Web, which is in maintenance, has none. Transform and opacity only, so no
-       frame of it touches layout. */
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent);
+    border-radius: 26px;
     animation: m3-milestone-bar-in var(--md-sys-motion-transition-enter) both;
-}
-
-/* The navigation rail owns the left 96px on a wide window; a banner that covered
-   it would hide the only way off the page for as long as it is up. */
-body.desktop .m3-milestone-bar {
-    inset-inline-start: 96px;
 }
 
 .m3-milestone-bar[data-state="closed"] {
     animation: m3-milestone-bar-out var(--md-sys-motion-transition-exit) both;
 }
 
-/* Both of these are set by the component. `max-height: 100%` resolves against
-   the shell's padding box — the bar's height — so on a narrow screen a long
-   anniversary message is clipped at the line rather than allowed to grow the bar
-   down over the page. The reading area under it stays reachable either way: it
-   is the page's own scrollbar. */
 .m3-milestone-bar__text {
     flex: 1 1 auto;
     min-width: 0;
@@ -3216,12 +3186,20 @@ body.desktop .m3-milestone-bar {
     overflow: hidden;
 }
 
-/* In the container's own foreground colour, so the ornament belongs to the pair
-   instead of borrowing a fourth role. Nudged onto the title's first line rather
-   than the top of its box, which is where a 24dp glyph against 20px type sits. */
+.m3-milestone-bar__badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+}
+
 .m3-milestone-bar__cake {
     flex: none;
-    color: var(--md-sys-color-on-primary-container);
+    color: inherit;
 }
 
 /* title-small for the line, body-small for the message under it: a banner is a
@@ -3265,25 +3243,27 @@ body.desktop .m3-milestone-bar {
     transition: background .18s var(--spring-effects), opacity .18s var(--spring-effects);
 }
 
-.m3-milestone-bar__close:hover {
-    background: rgba(255, 255, 255, .18);
-    opacity: 1;
-}
+@media (hover: hover) and (pointer: fine) {
+    .m3-milestone-bar__close:hover {
+        background: rgba(255, 255, 255, .18);
+        opacity: 1;
+    }
 
-:root[data-theme="light"] .m3-milestone-bar__close:hover {
-    background: rgba(0, 0, 0, .08);
+    :root[data-theme="light"] .m3-milestone-bar__close:hover {
+        background: rgba(0, 0, 0, .08);
+    }
 }
 
 /* The entrance travels the distance the bar itself occupies — it does not come
    in from off-screen, which would be a bigger move than the thing that moved
    deserves — and it leaves the way it arrived. */
 @keyframes m3-milestone-bar-in {
-    from { opacity: 0; transform: translateY(-100%); }
+    from { opacity: 0; transform: translateY(-16px) scale(0.98); }
     to   { opacity: 1; transform: none; }
 }
 @keyframes m3-milestone-bar-out {
     from { opacity: 1; transform: none; }
-    to   { opacity: 0; transform: translateY(-100%); }
+    to   { opacity: 0; transform: translateY(-16px) scale(0.98); }
 }
 
 /* ── The burst ────────────────────────────────────────────────────────────── */
@@ -3417,21 +3397,27 @@ body.desktop .m3-milestone-bar {
     cursor: pointer;
     transition: background .2s, color .2s, transform .25s var(--spring-settled);
 }
-.ic-btn:hover { background: var(--sch-h); }
+@media (hover: hover) and (pointer: fine) {
+    .ic-btn:hover { background: var(--sch-h); }
+}
 .ic-btn:active { transform: scale(.94); }
 .ic-btn:disabled { opacity: .4; cursor: default; }
 .ic-btn svg.i { width: 20px; height: 20px; }
 
 /* A destructive icon button keeps the container and only takes the error ink. */
 .ic-btn.danger { background: var(--errc); color: var(--err); }
-.ic-btn.danger:hover { background: var(--errc); filter: brightness(1.12); }
+@media (hover: hover) and (pointer: fine) {
+    .ic-btn.danger:hover { background: var(--errc); filter: brightness(1.12); }
+}
 
 .btn.x {
     background: var(--sch);
     color: var(--var);
     padding: 0 18px;
 }
-.btn.x:hover { background: var(--sch-h); filter: none; }
+@media (hover: hover) and (pointer: fine) {
+    .btn.x:hover { background: var(--sch-h); filter: none; }
+}
 .btn.x svg.i { width: 17px; height: 17px; }
 
 /* The chart's inline "cancel" sits inside a text line, not a dialog bar — it

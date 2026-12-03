@@ -94,11 +94,51 @@
         .site-about span + span::before {
             content: " · ";
         }
+
+        .boot-splash {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+            --boot-surface: #FBFBFC;
+            --boot-outline: #C7C9D1;
+            --boot-spec: #8A63C4;
+            --boot-sheen: #F0E9FA;
+            background-color: var(--boot-surface);
+        }
+
+        html.dark .boot-splash {
+            --boot-surface: #0D0D12;
+            --boot-outline: #3A3C45;
+            --boot-spec: #D9C8F2;
+            --boot-sheen: #C6AEE8;
+        }
+
+        html.native-boot .boot-splash {
+            display: flex;
+        }
     </style>
 </head>
 
 <body class="text-gray-900 dark:text-white transition-colors duration-300">
-    <div id="root"></div>
+    <div id="root">
+        <div class="boot-splash" aria-hidden="true">
+            <svg viewBox="0 0 18 42" width="140" height="327" shape-rendering="crispEdges">
+                <rect x="4" y="6" width="10" height="1" fill="var(--boot-outline)" />
+                <rect x="4" y="7" width="1" height="27" fill="var(--boot-outline)" />
+                <rect x="13" y="7" width="1" height="27" fill="var(--boot-outline)" />
+                <rect x="5" y="34" width="2" height="1" fill="var(--boot-outline)" />
+                <rect x="11" y="34" width="2" height="1" fill="var(--boot-outline)" />
+                <rect x="6" y="35" width="6" height="1" fill="var(--boot-outline)" />
+                <rect x="6" y="8" width="1" height="5" fill="var(--boot-spec)" />
+                <rect x="6" y="17" width="1" height="9" fill="var(--boot-sheen)" opacity="0.55" />
+                <rect x="6" y="29" width="1" height="3" fill="var(--boot-sheen)" opacity="0.35" />
+                <rect x="4" y="6" width="4" height="1" fill="var(--boot-spec)" opacity="0.6" />
+            </svg>
+        </div>
+    </div>
     <!-- Outside #root: index.tsx replaces #root's children on mount, so anything that
          must survive into the rendered DOM (this footer, for crawlers) has to live
          here, as a sibling. See the head comment above. -->

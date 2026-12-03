@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "kira-hrt"
-version = "2.5.8"
+version = "2.5.9"
 dependencies = [
  "serde",
  "serde_json",
