@@ -2,7 +2,7 @@
   "version": "2.5.9",
   "versionCode": 2005009,
   "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.5.9-release.apk",
-  "sha256": "CFD6D96C86F91135D4D34E666B433F7CAA34B4FCC3D03F0F0A45403EA26B1E3A",
+  "sha256": "FFE5AB774BABFD2963BAC9BF2B339595308EB78D3508A0E02A3AE4A0790FF1A9",
   "notes": [
     "里程碑横幅适配 M3 Expressive 圆角卡片与图标徽章，移除连续 3 天提示并精简 365 天周年文案。",
     "优化冷启动开屏动画：首帧直出预置试管界面消除黑屏等待，结束时双层同步交叉淡入淡出。",
