@@ -23,21 +23,34 @@ import sharp from 'sharp';
 const SOURCE_ROOT = 'fastlane/metadata/android';
 const OUT_DIR = 'docs/screenshots';
 
-/** `src/m3e.css` dark tonal palette + brand accents. */
-const C = {
-    bg: '#16121a',
-    bgDeep: '#110e14',
-    surface: '#211c25',
-    surfaceHigh: '#2c2630',
-    primary: '#ffb1c8',
-    blue: '#9fd4ee',
-    primaryContainer: '#7a2c4a',
-    onPrimaryContainer: '#ffd9e3',
-    onSurface: '#f0e6ec',
-    outline: 'rgba(255, 255, 255, 0.09)',
-};
+const STYLE = process.argv.includes('--style=spotify') ? 'spotify' : 'apple';
 
-const REALM = "'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', sans-serif";
+/** Apple (`#f5f5f7` gallery) vs Spotify (`#121212` dark theater) palette. */
+const C = STYLE === 'spotify'
+    ? {
+        canvas: '#121212',
+        surface: '#181818',
+        ink: '#ffffff',
+        muted: '#b3b3b3',
+        hairline: '#282828',
+        primary: '#1ed760',
+        onPrimary: '#121212',
+        shadowOpacity1: 0.55,
+        shadowOpacity2: 0.30,
+    }
+    : {
+        canvas: '#f5f5f7',
+        surface: '#fafafc',
+        ink: '#1d1d1f',
+        muted: '#7a7a7a',
+        hairline: '#e0e0e0',
+        primary: '#0066cc',
+        onPrimary: '#ffffff',
+        shadowOpacity1: 0.14,
+        shadowOpacity2: 0.06,
+    };
+
+const REALM = "'SF Pro Display', 'SF Pro Text', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif";
 
 /**
  * The capture set, in the order the gallery shows it. `key` is the file stem in
@@ -65,10 +78,10 @@ const LOCALES = [
     { dir: 'en-US', out: 'en' },
 ];
 
-/** The three the hero is built from: the reading, the loop, then the model. */
+/** The three the hero is built from — now focused on the single overview screen. */
 const HERO_KEYS = {
-    zh: ['1-overview', '2-add-dose', '7-calibration'],
-    en: ['1-overview', '2-add-dose', '4-history'],
+    zh: ['1-overview'],
+    en: ['1-overview'],
 };
 
 // --- geometry, in units of the screenshot's own width ------------------------
@@ -140,48 +153,28 @@ function stage(width, height) {
 </svg>`;
 }
 
-/** The gallery card: an M3E rounded tonal stage, ambient glow, soft shadow, and label. */
+/** The gallery card: clean `#f5f5f7` parchment canvas, signature drop-shadow, and `#1d1d1f` label. */
 async function card(buf, label, width, height) {
     const screenW = Math.round(width * 0.65);
     const frame = await phone(buf, screenW);
     const fw = frame.width;
     const fh = frame.height;
-    const r = Math.round(width * 0.085);
+    const r = 24;
     const labelY = height - Math.round(height * 0.055);
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-  <defs>
-    <linearGradient id="cardBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1d1722"/>
-      <stop offset="100%" stop-color="#130f17"/>
-    </linearGradient>
-    <radialGradient id="glowPink" cx="25%" cy="22%" r="65%">
-      <stop offset="0%" stop-color="${C.primary}" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="${C.primary}" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowBlue" cx="80%" cy="78%" r="60%">
-      <stop offset="0%" stop-color="${C.blue}" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="${C.blue}" stop-opacity="0"/>
-    </radialGradient>
-    <clipPath id="cardClip"><rect x="0" y="0" width="${width}" height="${height}" rx="${r}"/></clipPath>
-  </defs>
-  <g clip-path="url(#cardClip)">
-    <rect width="${width}" height="${height}" fill="url(#cardBg)"/>
-    <rect width="${width}" height="${height}" fill="url(#glowPink)"/>
-    <rect width="${width}" height="${height}" fill="url(#glowBlue)"/>
-    ${cookie(Math.round(width * 0.12), Math.round(height * 0.11), Math.round(width * 0.42), Math.round(width * 0.12), C.primary, 0.05)}
-    ${cookie(Math.round(width * 0.88), Math.round(height * 0.86), Math.round(width * 0.48), Math.round(width * 0.14), C.blue, 0.05)}
-  </g>
-  <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="${r - 1}" fill="none" stroke="${C.outline}" stroke-width="2"/>
-  <text x="${width / 2}" y="${labelY}" text-anchor="middle" font-family="${REALM}" font-size="${Math.round(width * 0.052)}" font-weight="800" letter-spacing="-0.3" fill="${C.onSurface}">${label}</text>
+  <rect width="${width}" height="${height}" rx="${r}" fill="${C.canvas}"/>
+  <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${r - 0.5}" fill="none" stroke="${C.hairline}" stroke-width="1"/>
+  <text x="${width / 2}" y="${labelY}" text-anchor="middle" font-family="${REALM}" font-size="${Math.round(width * 0.05)}" font-weight="600" letter-spacing="-0.3" fill="${C.ink}">${label}</text>
 </svg>`;
 
     const phoneLeft = Math.round((width - fw) / 2);
     const phoneTop = Math.round((height - Math.round(height * 0.10) - fh) / 2);
     const shadowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <defs>
-    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.55"/>
+    <filter id="sh" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000000" flood-opacity="${C.shadowOpacity1}"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="${C.shadowOpacity2}"/>
     </filter>
   </defs>
   <rect x="${phoneLeft + 6}" y="${phoneTop + 6}" width="${fw - 12}" height="${fh - 12}" rx="${Math.round(screenW * OUTER_R)}" fill="#000000" filter="url(#sh)"/>
@@ -199,75 +192,58 @@ async function card(buf, label, width, height) {
         .toBuffer();
 }
 
-/** The hero: three phones on an M3E rounded tonal stage with ambient glow and depth. */
-async function hero(frames, width, height) {
-    const phoneH = frames[0].height;
-    const phoneW = frames[0].width;
-    const gap = Math.round(phoneW * 0.14);
-    const total = phoneW * frames.length + gap * (frames.length - 1);
-    const startX = Math.round((width - total) / 2);
-    const baseY = Math.round((height - phoneH) / 2) + Math.round(phoneH * 0.015);
-    const stageR = 36;
+/** The hero: Apple gallery layout — single overview phone on `#f5f5f7` with crisp typography. */
+async function hero(frames, width, height, localeOut) {
+    const frame = frames[0];
+    const phoneW = frame.width;
+    const phoneH = frame.height;
+    const stageR = 18;
 
+    const phoneLeft = Math.round(width * 0.12);
+    const phoneTop = Math.round((height - phoneH) / 2);
+    const copyX = phoneLeft + phoneW + Math.round(width * 0.075);
+    const isZh = localeOut === 'zh';
+    const copyY = Math.round(height * (isZh ? 0.41 : 0.37));
+
+    const eyebrow = 'Kira HRT Tracker';
+    const title1 = isZh ? '记录，一目了然。' : 'Track. Model.';
+    const title2 = isZh ? '' : 'Calibrate.';
+    const sub1 = isZh ? '群体药代动力学激素曲线估算' : 'Population PK hormone curve estimation';
+    const sub2 = isZh ? '个体化血检校准 · 多端加密同步 · MCP 接入' : 'Personalized lab calibration · Encrypted sync · MCP';
+
+    const eyebrowEl = STYLE === 'spotify'
+        ? `<rect x="${copyX}" y="${copyY - 26}" width="174" height="32" rx="16" fill="${C.primary}"/>
+  <text x="${copyX + 87}" y="${copyY - 5}" text-anchor="middle" font-family="${REALM}" font-size="13" font-weight="700" letter-spacing="1.2" fill="${C.onPrimary}">KIRA HRT TRACKER</text>`
+        : `<text x="${copyX}" y="${copyY}" font-family="${REALM}" font-size="16" font-weight="600" letter-spacing="0.2" fill="${C.primary}">${eyebrow}</text>`;
+
+    const subOffset = title2 ? 162 : 108;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-  <defs>
-    <linearGradient id="heroBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1e1824"/>
-      <stop offset="50%" stop-color="#16121a"/>
-      <stop offset="100%" stop-color="#141821"/>
-    </linearGradient>
-    <radialGradient id="heroPink" cx="22%" cy="35%" r="55%">
-      <stop offset="0%" stop-color="${C.primary}" stop-opacity="0.20"/>
-      <stop offset="100%" stop-color="${C.primary}" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="heroBlue" cx="78%" cy="62%" r="55%">
-      <stop offset="0%" stop-color="${C.blue}" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="${C.blue}" stop-opacity="0"/>
-    </radialGradient>
-    <clipPath id="heroClip"><rect x="0" y="0" width="${width}" height="${height}" rx="${stageR}"/></clipPath>
-  </defs>
-  <g clip-path="url(#heroClip)">
-    <rect width="${width}" height="${height}" fill="url(#heroBg)"/>
-    <rect width="${width}" height="${height}" fill="url(#heroPink)"/>
-    <rect width="${width}" height="${height}" fill="url(#heroBlue)"/>
-    ${cookie(Math.round(width * 0.08), Math.round(height * 0.18), 260, 74, C.primary, 0.055)}
-    ${cookie(Math.round(width * 0.92), Math.round(height * 0.80), 300, 84, C.blue, 0.055)}
-  </g>
-  <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="${stageR - 1}" fill="none" stroke="${C.outline}" stroke-width="2"/>
+  <rect width="${width}" height="${height}" rx="${stageR}" fill="${C.canvas}"/>
+  <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${stageR - 0.5}" fill="none" stroke="${C.hairline}" stroke-width="1"/>
+  ${eyebrowEl}
+  <text x="${copyX}" y="${copyY + 56}" font-family="${REALM}" font-size="48" font-weight="${STYLE === 'spotify' ? 700 : 600}" letter-spacing="-0.3" fill="${C.ink}">${title1}</text>
+  ${title2 ? `<text x="${copyX}" y="${copyY + 114}" font-family="${REALM}" font-size="48" font-weight="${STYLE === 'spotify' ? 700 : 600}" letter-spacing="-0.3" fill="${C.ink}">${title2}</text>` : ''}
+  <text x="${copyX}" y="${copyY + subOffset}" font-family="${REALM}" font-size="20" font-weight="400" letter-spacing="-0.2" fill="${C.muted}">${sub1}</text>
+  <text x="${copyX}" y="${copyY + subOffset + 32}" font-family="${REALM}" font-size="20" font-weight="400" letter-spacing="-0.2" fill="${C.muted}">${sub2}</text>
 </svg>`;
-
-    const placements = frames.map((frame, i) => ({
-        frame,
-        left: startX + i * (phoneW + gap),
-        top: baseY - (i === 1 ? Math.round(phoneH * 0.045) : 0),
-        isCenter: i === 1,
-    }));
 
     const shadowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <defs>
-    <filter id="shSide" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.52"/>
-    </filter>
-    <filter id="shCenter" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#000000" flood-opacity="0.65"/>
+    <filter id="shHero" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="24" stdDeviation="22" flood-color="#000000" flood-opacity="${C.shadowOpacity1}"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="${C.shadowOpacity2}"/>
     </filter>
   </defs>
-  ${placements.map((p) => `<rect x="${p.left + 8}" y="${p.top + 8}" width="${phoneW - 16}" height="${phoneH - 16}" rx="${Math.round(300 * OUTER_R)}" fill="#000000" filter="url(#${p.isCenter ? 'shCenter' : 'shSide'})"/>`).join('\n  ')}
+  <rect x="${phoneLeft + 8}" y="${phoneTop + 8}" width="${phoneW - 16}" height="${phoneH - 16}" rx="${Math.round(300 * OUTER_R)}" fill="#000000" filter="url(#shHero)"/>
 </svg>`;
 
     const shadowBuf = await sharp(Buffer.from(shadowSvg)).png().toBuffer();
 
-    const layers = [
-        { input: shadowBuf, left: 0, top: 0 },
-        ...placements.map((p) => ({
-            input: p.frame.buffer,
-            left: p.left,
-            top: p.top,
-        })),
-    ];
-
     return sharp(Buffer.from(svg))
-        .composite(layers)
+        .composite([
+            { input: shadowBuf, left: 0, top: 0 },
+            { input: frame.buffer, left: phoneLeft, top: phoneTop },
+        ])
         .png({ compressionLevel: 9 })
         .toBuffer();
 }
@@ -310,9 +286,9 @@ async function main() {
             }
         }
         if (heroFrames.length) {
-            const w = heroFrames.length * heroFrames[0].width + Math.round(heroFrames[0].width * 0.14) * (heroFrames.length - 1) + 200;
+            const w = 1200;
             const h = Math.round(heroFrames[0].height * 1.14);
-            const png = await hero(heroFrames, w, h);
+            const png = await hero(heroFrames, w, h, locale.out);
             const out = `${OUT_DIR}/${locale.out}-hero.png`;
             writeFileSync(out, png);
             console.log(`${out}  ${(png.length / 1024).toFixed(0)} kB  ${w}x${h}`);
