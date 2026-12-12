@@ -1,5 +1,4 @@
 import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/secureStore';
-import { isNativeApp } from '../utils/platform';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import {
@@ -376,7 +375,6 @@ const Account: React.FC<AccountProps> = ({
                             <div style={{ minWidth: 0 }}>
                                 <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                     {username || t('core.acct.signed_in_as')}
-                                    <span className="chip ok" style={{ padding: '3px 8px' }}>{t('core.acct.active')}</span>
                                 </b>
                                 <span>{summary?.createdAt ? t('core.acct.created').replace('{date}', summary.createdAt.slice(0, 10)) : '\u00A0'}</span>
                             </div>
@@ -498,7 +496,6 @@ const Account: React.FC<AccountProps> = ({
                                 <span className="ic err"><Icon icon={Trash2} size={22} /></span>
                                 <div className="t">
                                     <b>{t('core.acct.sign_out_clear')}</b>
-                                    <span className="s">{t(isNativeApp() ? 'core.acct.sign_out_clear_hint_native' : 'core.acct.sign_out_clear_hint')}</span>
                                 </div>
                             </div>
                         </div>

@@ -110,7 +110,6 @@ const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div>
                     <b style={{ fontSize: 15 }}>{t('settings.chart_style')}</b>
-                    <p className="sub" style={{ margin: '3px 0 0', fontSize: 12 }}>{t('settings.chart_style_desc')}</p>
                 </div>
                 <ConnectedButtonGroup
                     options={CHART_STYLES.map(s => ({ value: s, label: t(`settings.chart_style.${s}`) }))}

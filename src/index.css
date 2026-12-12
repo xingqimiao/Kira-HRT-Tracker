@@ -2077,8 +2077,7 @@ select,
  * animating them from CSS is an SVG 2 feature older Safari ignores — there the
  * level would just snap. */
 .vial-fill {
-    transition: transform var(--md-sys-motion-duration-extra-long2, 800ms)
-                var(--md-sys-motion-easing-emphasized, cubic-bezier(0.2, 0, 0, 1));
+    will-change: transform;
 }
 
 /* Two sparkles flash when a new reading arrives. Scale and fade only — nothing
@@ -2162,7 +2161,6 @@ select,
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .vial-fill { transition: none; }
     /* Still shown — the glint says a reading landed and the badge says it went over;
        neither is decoration — just not animated. The splash is not rendered at all in
        this mode (see BloodVial), so it needs no rule here. */

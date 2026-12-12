@@ -304,7 +304,6 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
             <span className="ic p"><Icon icon={RefreshCw} size={18} /></span>
             <div className="t">
               <b>{t('core.acct.change_pw')}</b>
-              <span className="s">{t('core.acct.change_pw_sub')}</span>
             </div>
             <SpriteIcon id="chev" />
           </div>
@@ -320,7 +319,6 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
                   <span className="ic"><span style={{ fontWeight: 700, fontSize: 16 }}>𝕏</span></span>
                   <div className="t">
                     <b>{t('core.acct.connect').replace('{provider}', 'X')}</b>
-                    <span className="s">{t('core.acct.connect_sub')}</span>
                   </div>
                   <SpriteIcon id="chev" />
                 </div>
@@ -384,7 +382,6 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
                   </span>
                   <div className="t">
                     <b>{t('core.acct.connect').replace('{provider}', 'Google')}</b>
-                    <span className="s">{t('core.acct.connect_sub')}</span>
                   </div>
                   <SpriteIcon id="chev" />
                 </div>
@@ -457,7 +454,6 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
                 <span>{t('core.sessions.revoke_others')}</span>
               </button>
             )}
-            <p className="sub" style={{ margin: '4px 6px 0', fontSize: 12 }}>{t('core.sessions.note')}</p>
           </>
         )}
 
@@ -521,7 +517,7 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
           onSubmit={async () => {
             await run(async () => {
               await coreAuth.unlinkOAuth(token!, unlinkTarget);
-            }, t('core.acct.notice_unlinked'));
+            }, t('core.acct.notice_unlinked').replace('{provider}', PROVIDER_NAMES[unlinkTarget]));
             setDialog(null);
           }}
           describeError={describe}
@@ -791,8 +787,7 @@ const DeleteAccountScreen: React.FC<{
           <strong>{t('core.del.warning')}</strong>
           {summary && (
             <> {t('core.del.warning_counts').replace('{doses}', String(summary.doseCount)).replace('{labs}', String(summary.labCount))}</>
-          )}{' '}
-          {t('core.del.warning_key')}
+          )}
         </div>
 
         <form

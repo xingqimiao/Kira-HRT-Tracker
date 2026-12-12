@@ -235,8 +235,6 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
                 );
             })}
 
-            <p className="sub" style={{ margin: '0 6px', fontSize: 12, lineHeight: 1.55 }}>{disabled ? t('pk.unsupported.note') : t('pk.note')}</p>
-
             <button type="button" onClick={handleSave} disabled={disabled} className="btn" style={{ height: 52, opacity: disabled ? .4 : 1 }}>
                 <Icon icon={Check} size={18} />
                 {saved ? t('pk.saved') : t('btn.save')}

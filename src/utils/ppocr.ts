@@ -38,6 +38,7 @@
 import * as ort from 'onnxruntime-web/wasm'
 import type { OcrModelTier } from '../../logic'
 import { isNativeApp } from './platform'
+import { readNativeModelBytes, readNativeModelText } from './ocrModels'
 
 /**
  * Where the self-hosted assets live.
@@ -120,10 +121,10 @@ export interface OcrOptions {
 let loaded: Promise<{ det: ort.InferenceSession; rec: ort.InferenceSession; dict: string[] }> | null = null
 let loadedKey = ''
 
-async function loadModels(base: string, tier: OcrModelTier) {
+async function loadModels(base: string, tier: OcrModelTier, useNativeCache: boolean) {
     // The key includes the tier: switching tiers must load the other pair rather
     // than reuse the sessions already in hand.
-    const key = base + '|' + tier
+    const key = base + '|' + tier + (useNativeCache ? '|native' : '')
     if (loaded && loadedKey === key) return loaded
     loadedKey = key
     const files = TIER_FILES[tier]
@@ -139,19 +140,25 @@ async function loadModels(base: string, tier: OcrModelTier) {
         // 1 thread = no SharedArrayBuffer, so no COOP/COEP requirement on the host.
         ort.env.wasm.numThreads = 1
 
+        const detLocal = useNativeCache ? readNativeModelBytes(files.det) : null
+        const recLocal = useNativeCache ? readNativeModelBytes(files.rec) : null
+        const dictLocal = useNativeCache ? readNativeModelText(files.dict) : null
+
         const [det, rec, dictText] = await Promise.all([
-            ort.InferenceSession.create(base + files.det),
-            ort.InferenceSession.create(base + files.rec),
-            fetch(base + files.dict).then((r) => {
-                // A missing asset must fail here rather than be decoded as text. The
-                // deployed host answers an unknown path under a known prefix with the
-                // SPA shell and a 200, which is how tesseract.js once "loaded" a
-                // language model that was really an HTML page.
-                if (!r.ok || /text\/html/i.test(r.headers.get('content-type') ?? '')) {
-                    throw new Error('OCR dictionary missing at ' + base + files.dict)
-                }
-                return r.text()
-            }),
+            detLocal ? ort.InferenceSession.create(detLocal) : ort.InferenceSession.create(base + files.det),
+            recLocal ? ort.InferenceSession.create(recLocal) : ort.InferenceSession.create(base + files.rec),
+            dictLocal !== null
+                ? Promise.resolve(dictLocal)
+                : fetch(base + files.dict).then((r) => {
+                    // A missing asset must fail here rather than be decoded as text. The
+                    // deployed host answers an unknown path under a known prefix with the
+                    // SPA shell and a 200, which is how tesseract.js once "loaded" a
+                    // language model that was really an HTML page.
+                    if (!r.ok || /text\/html/i.test(r.headers.get('content-type') ?? '')) {
+                        throw new Error('OCR dictionary missing at ' + base + files.dict)
+                    }
+                    return r.text()
+                }),
         ])
 
         // One entry per class, index 0 is the CTC blank. Written that way by
@@ -276,19 +283,22 @@ function detTensor(rgba: Uint8ClampedArray, width: number, height: number): ort.
 /**
  * The recogniser's input tensor: NCHW float in [-1, 1], BGR, right-padded with 0.
  *
- * Width is per-crop and rounded up to a multiple of 8 because the recogniser's
- * convolutional stack downsamples the width by 8; a width that is not a multiple
- * of 8 makes the last timestep a half-covered column. (PaddleOCR's own code pads to
- * a fixed 320 instead; we let the graph run at the crop's real aspect ratio.)
+ * `rgba` holds the crop resized to its true aspect ratio (`validW × height`), and
+ * `width` (>= `validW`, multiple of 8, at least REC_MIN_WIDTH) is the padded
+ * tensor width. Columns x >= validW remain 0.0 (mid-grey padding), matching
+ * PaddleOCR's RecResizeImg instead of stretching short crops horizontally.
  */
-function recTensor(rgba: Uint8ClampedArray, width: number, height: number): ort.Tensor {
+function recTensor(rgba: Uint8ClampedArray, validW: number, width: number, height: number): ort.Tensor {
     const plane = width * height
     const data = new Float32Array(plane * 3)
-    for (let p = 0; p < plane; p++) {
-        const s = p * 4
-        data[p] = rgba[s + 2] / 127.5 - 1
-        data[plane + p] = rgba[s + 1] / 127.5 - 1
-        data[plane * 2 + p] = rgba[s] / 127.5 - 1
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < validW; x++) {
+            const s = (y * validW + x) * 4
+            const p = y * width + x
+            data[p] = rgba[s + 2] / 127.5 - 1
+            data[plane + p] = rgba[s + 1] / 127.5 - 1
+            data[plane * 2 + p] = rgba[s] / 127.5 - 1
+        }
     }
     return new ort.Tensor('float32', data, [1, 3, height, width])
 }
@@ -387,17 +397,165 @@ export function detectRegions(
         if (score < DET_BOX_THRESH) continue
 
         // The detector predicts text regions *smaller* than the text, so grow the
-        // box back out by the distance an area-preserving offset would use.
+        // box back out by the distance an area-preserving offset would use, keeping
+        // vertical growth tighter so adjacent dense table rows do not bleed together.
         const grow = (w * h * DET_UNCLIP_RATIO) / (2 * (w + h))
+        const growY = grow * 0.75
         regions.push({
             x0: Math.max(0, (x0 - grow) / scale),
-            y0: Math.max(0, (y0 - grow) / scale),
+            y0: Math.max(0, (y0 - growY) / scale),
             x1: (x1 + 1 + grow) / scale,
-            y1: (y1 + 1 + grow) / scale,
+            y1: (y1 + 1 + growY) / scale,
             score,
         })
     }
     return regions
+}
+
+/**
+ * Estimate dominant clockwise text-line skew in [-45, 45] degrees from a DB
+ * probability map using per-component 2x2 PCA moments.
+ */
+export function estimateSkewDegrees(
+    prob: Float32Array,
+    width: number,
+    height: number,
+): number {
+    const seen = new Uint8Array(width * height)
+    const stack: number[] = []
+    const samples: { deg: number; weight: number }[] = []
+
+    for (let start = 0; start < prob.length; start++) {
+        if (seen[start] || prob[start] <= DET_THRESH) continue
+        stack.length = 0
+        stack.push(start)
+        seen[start] = 1
+
+        let x0 = width
+        let y0 = height
+        let x1 = -1
+        let y1 = -1
+        let n = 0
+        let sumX = 0
+        let sumY = 0
+        let sumXX = 0
+        let sumYY = 0
+        let sumXY = 0
+
+        while (stack.length > 0) {
+            const p = stack.pop() as number
+            const x = p % width
+            const y = (p - x) / width
+            if (x < x0) x0 = x
+            if (x > x1) x1 = x
+            if (y < y0) y0 = y
+            if (y > y1) y1 = y
+            n++
+            sumX += x
+            sumY += y
+            sumXX += x * x
+            sumYY += y * y
+            sumXY += x * y
+
+            for (let dy = -1; dy <= 1; dy++) {
+                const ny = y + dy
+                if (ny < 0 || ny >= height) continue
+                for (let dx = -1; dx <= 1; dx++) {
+                    const nx = x + dx
+                    if (nx < 0 || nx >= width) continue
+                    const q = ny * width + nx
+                    if (!seen[q] && prob[q] > DET_THRESH) {
+                        seen[q] = 1
+                        stack.push(q)
+                    }
+                }
+            }
+        }
+
+        const w = x1 - x0 + 1
+        const h = y1 - y0 + 1
+        if (w < DET_MIN_SIZE || h < DET_MIN_SIZE || n < 16) continue
+
+        let boxSum = 0
+        for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) boxSum += prob[y * width + x]
+        }
+        if (boxSum / (w * h) < DET_BOX_THRESH) continue
+
+        const meanX = sumX / n
+        const meanY = sumY / n
+        const mu20 = sumXX / n - meanX * meanX
+        const mu02 = sumYY / n - meanY * meanY
+        const mu11 = sumXY / n - meanX * meanY
+        const trace = mu20 + mu02
+        const diff = mu20 - mu02
+        const disc = Math.sqrt(diff * diff + 4 * mu11 * mu11)
+        const lambda1 = 0.5 * (trace + disc)
+        const lambda2 = Math.max(1e-6, 0.5 * (trace - disc))
+        const aspect = Math.sqrt(lambda1 / lambda2)
+        if (aspect < 3.2 || Math.sqrt(lambda1) < 6) continue
+
+        const deg = 0.5 * Math.atan2(2 * mu11, diff) * (180 / Math.PI)
+        if (Math.abs(deg) <= 45) {
+            samples.push({ deg, weight: lambda1 * Math.min(aspect, 10) })
+        }
+    }
+
+    if (samples.length < 3) return 0
+    // 0.5-degree binned weighted mode with +-1.5 deg triangular smoothing so a dominant
+    // tilted document wins cleanly over background clutter (e.g. a horizontal keyboard).
+    const bins = new Float64Array(181)
+    for (const s of samples) {
+        const b = Math.min(180, Math.max(0, Math.round((s.deg + 45) * 2)))
+        bins[b] += s.weight
+    }
+    const kernel = [0.25, 0.5, 0.75, 1.0, 0.75, 0.5, 0.25]
+    let bestBin = 90
+    let bestScore = -1
+    for (let b = 0; b <= 180; b++) {
+        let score = 0
+        for (let k = -3; k <= 3; k++) {
+            const idx = b + k
+            if (idx >= 0 && idx <= 180) score += bins[idx] * kernel[k + 3]
+        }
+        if (score > bestScore) {
+            bestScore = score
+            bestBin = b
+        }
+    }
+    const peakDeg = bestBin / 2 - 45
+    let wSum = 0
+    let degSum = 0
+    for (const s of samples) {
+        if (Math.abs(s.deg - peakDeg) <= 2.5) {
+            wSum += s.weight
+            degSum += s.deg * s.weight
+        }
+    }
+    return wSum > 0 ? degSum / wSum : peakDeg
+}
+
+/** Run the cached DB detector and return dominant clockwise text skew in degrees. */
+export async function detectSkewDegrees(
+    rgba: Uint8ClampedArray | Uint8Array,
+    width: number,
+    height: number,
+    options: OcrOptions = {},
+): Promise<number> {
+    const base = options.base ?? DEFAULT_BASE
+    const tier: OcrModelTier = options.tier ?? 'small'
+    const { det } = await loadModels(base, tier, !options.base)
+
+    const scale = Math.min(1, DET_LIMIT_SIDE / Math.max(width, height))
+    const detW = Math.max(32, Math.round((width * scale) / 32) * 32)
+    const detH = Math.max(32, Math.round((height * scale) / 32) * 32)
+    const page = sampleRect(rgba, width, height, 0, 0, width, height, detW, detH)
+
+    const detOut = await det.run({ [det.inputNames[0]]: detTensor(page, detW, detH) })
+    const map = detOut[det.outputNames[0]]
+    const mapW = Number(map.dims[map.dims.length - 1])
+    const mapH = Number(map.dims[map.dims.length - 2])
+    return estimateSkewDegrees(map.data as Float32Array, mapW, mapH)
 }
 
 /**
@@ -417,23 +575,59 @@ export function detectRegions(
  * the failure the parser's bounded label window exists to catch.
  */
 export function rowsFromBoxes(regions: Region[]): Region[][] {
-    const byTop = [...regions].sort((a, b) => (a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2)
+    if (regions.length === 0) return []
+    const heights = regions.map((r) => r.y1 - r.y0).sort((a, b) => a - b)
+    const medianH = heights[Math.floor(heights.length / 2)] || 16
+
+    // Vertical strips (e.g. a column of row indices `1..6` merged by the detector)
+    // span multiple lines and must not bridge separate horizontal rows together.
+    const normal: Region[] = []
+    const tall: Region[] = []
+    for (const r of regions) {
+        const w = r.x1 - r.x0
+        const h = r.y1 - r.y0
+        if (h > medianH * 2.1 && h > w * 1.4) tall.push(r)
+        else normal.push(r)
+    }
+
+    // Chain left-to-right comparing each box against each row's rightmost box so
+    // slight page tilt across wide tables stays aligned per row.
+    const byLeft = [...normal].sort((a, b) => a.x0 - b.x0)
     const rows: Region[][] = []
-    for (const box of byTop) {
+    for (const box of byLeft) {
         const height = box.y1 - box.y0
         const centre = (box.y0 + box.y1) / 2
-        const row = rows.find((candidate) => {
-            const top = Math.min(...candidate.map((b) => b.y0))
-            const bottom = Math.max(...candidate.map((b) => b.y1))
-            const overlap = Math.min(bottom, box.y1) - Math.max(top, box.y0)
-            const rowHeight = bottom - top
-            return overlap > 0.5 * Math.min(height, rowHeight)
-                && Math.abs(centre - (top + bottom) / 2) < Math.max(height, rowHeight)
-        })
-        if (row) row.push(box)
+        let bestRow: Region[] | null = null
+        let bestDist = Infinity
+
+        for (const candidate of rows) {
+            const last = candidate[candidate.length - 1]
+            const lastH = last.y1 - last.y0
+            const lastCentre = (last.y0 + last.y1) / 2
+            const overlap = Math.min(last.y1, box.y1) - Math.max(last.y0, box.y0)
+            const minH = Math.min(height, lastH)
+            const dist = Math.abs(centre - lastCentre)
+
+            // Same horizontal column stacked vertically must not merge into one row.
+            const xOverlap = Math.min(last.x1, box.x1) - Math.max(last.x0, box.x0)
+            const minW = Math.min(last.x1 - last.x0, box.x1 - box.x0)
+            if (xOverlap > 0.5 * minW && dist > 0.4 * Math.max(height, lastH)) continue
+
+            if (overlap > 0.45 * minH && dist < Math.max(height, lastH) && dist < bestDist) {
+                bestDist = dist
+                bestRow = candidate
+            }
+        }
+        if (bestRow) bestRow.push(box)
         else rows.push([box])
     }
-    for (const row of rows) row.sort((a, b) => a.x0 - b.x0)
+
+    for (const r of tall) rows.push([r])
+    rows.sort((a, b) => {
+        const ay = a.reduce((s, r) => s + (r.y0 + r.y1) / 2, 0) / a.length
+        const by = b.reduce((s, r) => s + (r.y0 + r.y1) / 2, 0) / b.length
+        return ay - by
+    })
     return rows
 }
 
@@ -484,11 +678,11 @@ async function readBox(
     const cropW = Math.max(1, x1 - x0)
     const cropH = Math.max(1, y1 - y0)
 
-    const rawWidth = Math.max(REC_MIN_WIDTH, Math.ceil((REC_HEIGHT * cropW) / cropH))
-    const width = Math.ceil(rawWidth / 8) * 8
+    const validW = Math.max(1, Math.ceil((REC_HEIGHT * cropW) / cropH))
+    const width = Math.max(REC_MIN_WIDTH, Math.ceil(validW / 8) * 8)
 
-    const crop = sampleRect(rgba, srcW, srcH, x0, y0, cropW, cropH, width, REC_HEIGHT)
-    const result = await session.run({ [session.inputNames[0]]: recTensor(crop, width, REC_HEIGHT) })
+    const crop = sampleRect(rgba, srcW, srcH, x0, y0, cropW, cropH, validW, REC_HEIGHT)
+    const result = await session.run({ [session.inputNames[0]]: recTensor(crop, validW, width, REC_HEIGHT) })
     const output = result[session.outputNames[0]]
     const dims = output.dims
     return ctcDecode(
@@ -553,7 +747,7 @@ export async function recognizePage(
     const progress = options.onProgress ?? (() => {})
 
     progress(0)
-    const { det, rec, dict } = await loadModels(base, tier)
+    const { det, rec, dict } = await loadModels(base, tier, !options.base)
 
     // The detector sees the whole page scaled down to a bounded size. Bounded
     // rather than fixed: aspect ratio is preserved, and both sides are rounded to a

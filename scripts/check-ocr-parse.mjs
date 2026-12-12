@@ -495,6 +495,81 @@ check('real multi-item hospital report extracts all 5 analytes (E2, FSH, LH, T, 
     assert.equal(prl.unit, 'ng/ml')
 })
 
+check('table rows with leading index-* and arrow misread as 1 still parse all 5 analytes', () => {
+    const raw = [
+        '1 * 促卵泡刺激素 <0.300 1 1.50~12.40 mIU/ml 罗氏电化学发光法',
+        '2 * 促黄体生成素 <0.100 1 1.70~8.50 mIU/ml 罗氏电化学发光法',
+        '3 * 雌二醇 2868.00 1 41.40~159.00 pmol/L 罗氏电化学发光法',
+        '4 * 孕酮 1.560 1 0.159~0.474 nmol/L 罗氏电化学发光法',
+        '5 * 睾酮 0.74 1 8.64~29.00 nmol/L 罗氏电化学发光法',
+        '6 * 泌乳素 113.60 1 4.04~15.20 ng/ml 罗氏电化学发光法',
+    ].join('\n')
+
+    const found = findHormoneValues(raw)
+    assert.deepEqual(
+        found.map((c) => [c.analyte, c.value, c.unit]),
+        [
+            ['FSH', 0.3, 'iu/l'],
+            ['LH', 0.1, 'iu/l'],
+            ['E2', 2868, 'pmol/l'],
+            ['T', 0.74, 'nmol/l'],
+            ['PRL', 113.6, 'ng/ml'],
+        ],
+    )
+
+    // Safety check: two genuine non-arrow numbers before the range remain refused.
+    assert.deepEqual(findHormoneValues('雌二醇 45.2 88.1 12.4-233.0 pg/mL'), [])
+})
+
+check('full Chinese labels beat bare T misread from ↑ arrow and accept m1U/ml', () => {
+    const raw = [
+        '中 促卵泡刺激素 <0.300 ↓ 1.50~12.40 m1U/ml 罗氏电化学发光法',
+        '泌乳素 113.60 T 4.04~15.20 ng/ml 罗氏电化学发光法',
+    ].join('\n')
+
+    const found = findHormoneValues(raw)
+    assert.deepEqual(
+        found.map((c) => [c.analyte, c.value, c.unit]),
+        [
+            ['FSH', 0.3, 'iu/l'],
+            ['PRL', 113.6, 'ng/ml'],
+        ],
+    )
+})
+
+check('electronic lab card without unit column infers units from reference range', () => {
+    const raw = [
+        '雌二醇 2868.00 41.40~159.00',
+        '促卵泡刺激素 <0.300 1.50~12.40',
+        '促黄体生成素 <0.100 1.70~8.50',
+        '孕酮 1.560 0.159~0.474',
+        '泌乳素 113.60 4.04~15.20',
+        '睾酮 0.74 8.64~29.00',
+    ].join('\n')
+
+    const found = findHormoneValues(raw)
+    assert.deepEqual(
+        found.map((c) => [c.analyte, c.value, c.unit]),
+        [
+            ['E2', 2868, 'pmol/l'],
+            ['FSH', 0.3, 'iu/l'],
+            ['LH', 0.1, 'iu/l'],
+            ['PRL', 113.6, 'ng/ml'],
+            ['T', 0.74, 'nmol/l'],
+        ],
+    )
+
+    // Alternative units (pg/ml and ng/dl) inferred cleanly from conventional reference ranges.
+    const us = findHormoneValues('雌二醇 45.2 12.4-233.0\n睾酮 512 264-916')
+    assert.deepEqual(
+        us.map((c) => [c.analyte, c.value, c.unit]),
+        [
+            ['E2', 45.2, 'pg/ml'],
+            ['T', 512, 'ng/dl'],
+        ],
+    )
+})
+
 // --- report -----------------------------------------------------------------
 
 const failed = results.filter(([status]) => status === 'fail')

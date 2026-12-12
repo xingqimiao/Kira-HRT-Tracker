@@ -50,4 +50,7 @@ export function applyStoredTheme(): void {
     root.dataset.theme = isDark ? 'dark' : 'light';
 
     root.classList.toggle('key-blue', read('app-key-color') === 'blue');
+
+    const safeArea = (window as unknown as { HrtSafeArea?: { setTheme?: (t: string) => void } }).HrtSafeArea;
+    safeArea?.setTheme?.(theme);
 }

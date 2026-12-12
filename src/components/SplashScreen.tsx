@@ -1,13 +1,31 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import BloodVial from './BloodVial';
-import { vialLevelForFill, type VialMode } from '../utils/vialLevel';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+    CANVAS,
+    INTERIOR,
+    glassRects,
+    liquidBodyRect,
+    liquidFillOffset,
+    type VialMode,
+    type VialRect,
+} from '../utils/vialLevel';
 
 const TARGET_FILL = 0.98;
-const HOLD_MS = 350;
-const EXIT_MS = 450;
+const FILL_MS = 550;
+const HOLD_MS = 80;
+const EXIT_MS = 200;
+const VIAL_WIDTH_PX = 90;
+const VIAL_HEIGHT_PX = 210;
+
+const FILL: Record<VialRect['role'], string> = {
+    liquid: 'var(--color-m3-vial-liquid)',
+    surface: 'var(--color-m3-vial-liquid-surface)',
+    glass: 'var(--color-m3-outline)',
+    sheen: 'var(--color-m3-vial-sheen)',
+    spec: 'var(--color-m3-vial-spec)',
+};
 
 interface SplashScreenProps {
-    mode: VialMode;
+    mode?: VialMode;
     /** Fired when the splash starts fading out so the screen underneath can animate simultaneously. */
     onReveal?: () => void;
     /** Fired after the fade-out finishes so the overlay can unmount. */
@@ -15,17 +33,14 @@ interface SplashScreenProps {
 }
 
 /**
- * Short Android launch screen: the same illustrative vial used by onboarding.
- *
- * Replaces `#boot-splash` seamlessly on mount (same surface colour and vial geometry)
- * and fades out over the live app underneath so there is neither a cold-start flash
- * nor a hard cut at handover.
+ * Fallback WebView launch screen: matches the native splash geometry (90×210 px)
+ * and fills linearly over 550ms when the native `HrtSplashOverlay` is absent.
  */
-const SplashScreen: React.FC<SplashScreenProps> = ({ mode, onReveal, onDone }) => {
-    const level = vialLevelForFill(TARGET_FILL, mode);
+const SplashScreen: React.FC<SplashScreenProps> = ({ onReveal, onDone }) => {
+    const clipId = `splash-vial-${useId().replace(/:/g, '')}`;
+    const [fraction, setFraction] = useState(0);
     const [fillDone, setFillDone] = useState(false);
     const [leaving, setLeaving] = useState(false);
-    const handleFillDone = React.useCallback(() => setFillDone(true), []);
 
     // Keep callback refs so parent re-renders never cancel the hold/exit timers.
     const onRevealRef = useRef(onReveal);
@@ -39,14 +54,32 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ mode, onReveal, onDone }) =
     }, []);
 
     useEffect(() => {
-        if (!fillDone) return;
         const reduced = typeof window !== 'undefined'
             && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (reduced) {
+            setFraction(TARGET_FILL);
             onRevealRef.current?.();
             onDoneRef.current();
             return;
         }
+
+        const started = performance.now();
+        let raf = 0;
+        const tick = (now: number) => {
+            const t = Math.min(1, (now - started) / FILL_MS);
+            setFraction(TARGET_FILL * t);
+            if (t < 1) {
+                raf = requestAnimationFrame(tick);
+            } else {
+                setFillDone(true);
+            }
+        };
+        raf = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(raf);
+    }, []);
+
+    useEffect(() => {
+        if (!fillDone) return;
         const holdTimer = window.setTimeout(() => {
             setLeaving(true);
             onRevealRef.current?.();
@@ -60,6 +93,9 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ mode, onReveal, onDone }) =
         return () => window.clearTimeout(exitTimer);
     }, [leaving]);
 
+    const body = liquidBodyRect();
+    const offset = liquidFillOffset(fraction);
+
     return (
         <div
             className="fixed inset-0 z-[100] flex items-center justify-center"
@@ -72,7 +108,42 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ mode, onReveal, onDone }) =
                 willChange: 'opacity, transform',
             }}
         >
-            <BloodVial level={level} mode={mode} size={140} onFillDone={handleFillDone} />
+            <svg
+                viewBox={`0 0 ${CANVAS.W} ${CANVAS.H}`}
+                width={VIAL_WIDTH_PX}
+                height={VIAL_HEIGHT_PX}
+                shapeRendering="crispEdges"
+                role="img"
+                aria-hidden="true"
+                className="block"
+            >
+                <defs>
+                    <clipPath id={clipId}>
+                        {INTERIOR.map(([x, w], i) => (
+                            <rect
+                                key={i}
+                                x={x + CANVAS.TUBE_X}
+                                y={i + 1 + CANVAS.RIM_Y}
+                                width={w}
+                                height={1}
+                            />
+                        ))}
+                    </clipPath>
+                </defs>
+                <g clipPath={`url(#${clipId})`}>
+                    <g style={{ transform: `translateY(${offset}px)` }}>
+                        <rect x={body.x} y={body.y} width={body.w} height={body.h} fill={FILL.liquid} />
+                        <rect x={body.x} y={body.y} width={body.w} height={1} fill={FILL.surface} />
+                    </g>
+                </g>
+                {glassRects().map((r) => (
+                    <rect key={r.key} x={r.x} y={r.y} width={r.w} height={r.h} fill={FILL.glass} />
+                ))}
+                <rect x={CANVAS.TUBE_X + 2} y={CANVAS.RIM_Y + 2} width={1} height={5} fill={FILL.spec} />
+                <rect x={CANVAS.TUBE_X + 2} y={CANVAS.RIM_Y + 11} width={1} height={9} fill={FILL.sheen} opacity={0.55} />
+                <rect x={CANVAS.TUBE_X + 2} y={CANVAS.RIM_Y + 23} width={1} height={3} fill={FILL.sheen} opacity={0.35} />
+                <rect x={CANVAS.TUBE_X} y={CANVAS.RIM_Y} width={4} height={1} fill={FILL.spec} opacity={0.6} />
+            </svg>
         </div>
     );
 };

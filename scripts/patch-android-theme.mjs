@@ -31,14 +31,38 @@ mkdirSync(drawable, { recursive: true });
 // showed a black system splash and a black window behind the WebView before the page
 // (correctly light) painted — reported as "先黑再闪白再黑". These two values match the
 // app's own `--color-m3-surface` for each theme.
-const colorsLight = `<resources>\n    <color name="window_surface">#FFF8F8</color>\n</resources>\n`;
-const colorsDark = `<resources>\n    <color name="window_surface">#16121A</color>\n</resources>\n`;
+const colorsLight = `<resources>\n    <color name="window_surface">#FFF8F8</color>\n    <color name="vial_outline">#C7C9D1</color>\n    <color name="vial_spec">#8A63C4</color>\n    <color name="vial_sheen">#F0E9FA</color>\n</resources>\n`;
+const colorsDark = `<resources>\n    <color name="window_surface">#16121A</color>\n    <color name="vial_outline">#3A3C45</color>\n    <color name="vial_spec">#D9C8F2</color>\n    <color name="vial_sheen">#C6AEE8</color>\n</resources>\n`;
 // `windowLightStatusBar` flips the status-bar icon tint: dark icons for the light
 // surface, light icons for the dark one. `enableEdgeToEdge(SystemBarStyle.auto(...))`
 // also derives the tint from the system setting at runtime, so this is the
 // pre-edge-to-edge frame's value and the two agree by construction.
-const theme = (lightStatusBar) => `<resources>\n    <style name="Theme.kira_hrt" parent="Theme.Material3.DayNight.NoActionBar">\n        <item name="android:windowActionModeOverlay">true</item>\n        <item name="android:windowSplashScreenBackground">@color/window_surface</item>\n        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_splash_transparent</item>\n        <item name="android:windowSplashScreenIconBackgroundColor">@color/window_surface</item>\n        <item name="android:windowLightStatusBar">${lightStatusBar}</item>\n        <item name="android:statusBarColor">@color/window_surface</item>\n        <item name="android:navigationBarColor">@color/window_surface</item>\n        <item name="android:windowBackground">@color/window_surface</item>\n        <item name="android:fontFamily">sans</item>\n    </style>\n</resources>\n`;
-writeFileSync(resolve(drawable, 'launch_splash_transparent.xml'), '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="1dp" android:height="1dp" android:viewportWidth="1" android:viewportHeight="1"><path android:fillColor="@android:color/transparent" android:pathData="M0,0h1v1h-1z" /></vector>\n');
+const theme = (lightStatusBar) => `<resources>\n    <style name="Theme.kira_hrt" parent="Theme.Material3.DayNight.NoActionBar">\n        <item name="android:windowActionModeOverlay">true</item>\n        <item name="android:windowSplashScreenBackground">@color/window_surface</item>\n        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_splash_vial</item>\n        <item name="android:windowSplashScreenIconBackgroundColor">@color/window_surface</item>\n        <item name="android:windowLightStatusBar">${lightStatusBar}</item>\n        <item name="android:statusBarColor">@color/window_surface</item>\n        <item name="android:navigationBarColor">@color/window_surface</item>\n        <item name="android:windowBackground">@color/window_surface</item>\n        <item name="android:fontFamily">sans</item>\n    </style>\n</resources>\n`;
+// Android 12+ system splash icon: 288dp x 288dp viewport with the 18x42 pixel-art
+// vial scaled 5x (90dp x 210dp; glass tube 50dp x 150dp, corner radius 79.1dp < 80dp)
+// centered at (144, 144) so it aligns 1:1 with HrtSplashOverlay without circular clipping.
+writeFileSync(resolve(drawable, 'launch_splash_vial.xml'), `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group
+        android:translateX="99"
+        android:translateY="39"
+        android:scaleX="5"
+        android:scaleY="5">
+        <path android:fillColor="@color/vial_outline" android:pathData="M4,6h10v1h-10z" />
+        <path android:fillColor="@color/vial_outline" android:pathData="M4,7h1v27h-1z" />
+        <path android:fillColor="@color/vial_outline" android:pathData="M13,7h1v27h-1z" />
+        <path android:fillColor="@color/vial_outline" android:pathData="M5,34h2v1h-2z" />
+        <path android:fillColor="@color/vial_outline" android:pathData="M11,34h2v1h-2z" />
+        <path android:fillColor="@color/vial_outline" android:pathData="M6,35h6v1h-6z" />
+        <path android:fillColor="@color/vial_spec" android:pathData="M6,8h1v5h-1z" />
+        <path android:fillColor="@color/vial_sheen" android:fillAlpha="0.55" android:pathData="M6,17h1v9h-1z" />
+        <path android:fillColor="@color/vial_sheen" android:fillAlpha="0.35" android:pathData="M6,29h1v3h-1z" />
+        <path android:fillColor="@color/vial_spec" android:fillAlpha="0.6" android:pathData="M4,6h4v1h-4z" />
+    </group>
+</vector>\n`);
 writeFileSync(resolve(drawable, 'ic_medication_notification.xml'), `<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <group android:pivotX="12" android:pivotY="12" android:scaleX="0.65" android:scaleY="0.65">
@@ -71,7 +95,7 @@ if (!readFileSync(gradleProperties, 'utf8').includes('kotlin.incremental=false')
 // changes were written into `scripts/MainActivity.kt`, an APK was built without
 // re-running this script, and both features shipped dead while every source file
 // looked correct. `verifyCanonicalCopies` below is the guard against a repeat.
-const KOTLIN_FILES = ['MainActivity.kt', 'HrtLockBridge.kt', 'HrtMessagingService.kt', 'HrtMedAlarmReceiver.kt', 'HrtDoseReminder.kt'];
+const KOTLIN_FILES = ['MainActivity.kt', 'HrtSplashOverlay.kt', 'HrtOcrBridge.kt', 'HrtOcrDownloadService.kt', 'HrtLockBridge.kt', 'HrtMessagingService.kt', 'HrtMedAlarmReceiver.kt', 'HrtDoseReminder.kt'];
 const javaDir = resolve(root, '..', 'java', 'com', 'kiramyao', 'hrt');
 mkdirSync(javaDir, { recursive: true });
 
@@ -200,6 +224,20 @@ if (!appGradleSource.includes('androidx.biometric:biometric')) {
         '$1    implementation("androidx.biometric:biometric:1.1.0")\n',
     );
 }
+if (!appGradleSource.includes('useLegacyPackaging')) {
+    appGradleSource = appGradleSource.replace(
+        '    buildFeatures {',
+        '    packaging {\n' +
+        '        jniLibs {\n' +
+        '            useLegacyPackaging = true\n' +
+        '        }\n' +
+        '    }\n' +
+        '    buildFeatures {',
+    );
+}
+appGradleSource = appGradleSource
+    .replace(/\n\s*externalNativeBuild \{\s*\n\s*cmake \{\s*\n\s*arguments \+= listOf\([^\n]+\)\s*\n\s*\}\s*\n\s*\}/g, '')
+    .replace(/\n\s*externalNativeBuild \{\s*\n\s*cmake \{\s*\n\s*path = file\([^\n]+\)\s*\n\s*version = "[^"]+"\s*\n\s*\}\s*\n\s*\}/g, '');
 writeFileSync(appGradle, appGradleSource);
 
 // R8 strips/renames the plugins' Jackson model classes' default constructors
@@ -213,6 +251,7 @@ writeFileSync(proguard, [
     '# (notifications, opener, ...) into these classes via Jackson reflection.',
     '-keep class app.tauri.** { *; }',
     '-dontwarn app.tauri.**',
+    '-keep class com.kiramyao.hrt.HrtOcrBridge { *; }',
     '',
 ].join('\n'));
 
@@ -258,6 +297,15 @@ if (!manifestXml.includes('USE_BIOMETRIC')) {
         '<uses-permission android:name="android.permission.INTERNET" />',
         '<uses-permission android:name="android.permission.INTERNET" />\n' +
         '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />',
+    );
+}
+if (!manifestXml.includes('FOREGROUND_SERVICE_DATA_SYNC')) {
+    manifestXml = manifestXml.replace(
+        '<uses-permission android:name="android.permission.INTERNET" />',
+        '<uses-permission android:name="android.permission.INTERNET" />\n' +
+        '    <!-- Offline OCR model download: keeps multi-thread transfer alive in background. -->\n' +
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n' +
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />',
     );
 }
 // Backup must stay off: the Keystore key that unwraps the local record key is
@@ -355,6 +403,10 @@ if (!manifestXml.includes('HrtMessagingService')) {
 if (!manifestXml.includes('HrtMedAlarmReceiver')) {
     manifestXml = manifestXml.replace('</application>',
         '<receiver android:name=".HrtMedAlarmReceiver" android:exported="false" />\n    </application>');
+}
+if (!manifestXml.includes('HrtOcrDownloadService')) {
+    manifestXml = manifestXml.replace('</application>',
+        '<service android:name=".HrtOcrDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
 }
 writeFileSync(manifest, manifestXml);
 

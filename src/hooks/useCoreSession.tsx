@@ -3,7 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { coreAuth, CoreAuthError } from '../services/coreAuth';
 import { unregisterPush } from '../utils/pushRegister';
 import { clearWebNotificationCache } from '../utils/notifLocale';
-import { clearAccountData, flushSecureStore, get as secureGet, remove as secureRemove, set as secureSet } from '../utils/secureStore';
+import { clearAccountData, flushSecureStore, get as secureGet, preserveAccountDataLocally, remove as secureRemove, set as secureSet } from '../utils/secureStore';
 import { resetMedPlanStorage } from '../utils/medPlan';
 import { reschedulePlanNotifications } from '../utils/medPlanNotify';
 
@@ -233,6 +233,14 @@ function useCoreSessionState() {
    */
   const signOut = useCallback(async (opts: { clearLocal?: boolean } = {}) => {
     const token = state.token;
+    const leavingUserId = state.user?.userId ?? null;
+    if (!opts.clearLocal && leavingUserId) {
+      try {
+        await preserveAccountDataLocally(leavingUserId);
+      } catch {
+        // Best-effort: never block sign-out if storage fails.
+      }
+    }
     void persist(null, null);
     // The worker's cache holds this account's notification fallback lines and its
     // dedup ledger; both describe the account that is leaving. Cleared on every

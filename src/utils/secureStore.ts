@@ -277,6 +277,39 @@ export function remove(key: string): void {
  * (theme, language, lock flag) — clearing them would reset the device's appearance
  * for no privacy gain — plus the reminder bookkeeping explained below.
  */
+const REMINDER_BOOKKEEPING_KEYS: ReadonlySet<string> = new Set([
+  'hrt-med-plan-migrated',
+  'hrt-med-plan-metadata-migrated',
+  'hrt-med-plan-notification-ids',
+  'hrt-med-plan-notify-off',
+  'hrt-med-plan-notified-v1',
+  'hrt-exact-alarm-prompted',
+]);
+
+/**
+ * Copy the signed-in account's records into the signed-out (`hrt-*`) namespace
+ * before dropping the session, so signing out keeps the user's records visible
+ * locally instead of presenting an empty app.
+ */
+export async function preserveAccountDataLocally(userId: string): Promise<void> {
+  if (!userId) return;
+  await flushSecureStore();
+  const prefix = `hrt-u${userId}-`;
+  const summaryKey = `${prefix}summary`;
+  const copies: [string, string][] = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix) || key === summaryKey) continue;
+    const value = get(key);
+    if (value === null) continue;
+    copies.push([`hrt-${key.slice(prefix.length)}`, value]);
+  }
+  for (const [localKey, value] of copies) {
+    set(localKey, value);
+  }
+  await flushSecureStore();
+}
+
 export async function clearAccountData(): Promise<void> {
   // Land any ciphertext still on the microtask queue first: `set` writes
   // asynchronously, and a write that resolved after this loop would put a key back
@@ -285,23 +318,11 @@ export async function clearAccountData(): Promise<void> {
   const doomed: string[] = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
-    if (!key || BOOT_KEYS.has(key)) continue;
-    // The plan itself is `hrt-med-plan` / `hrt-med-plan-at` (signed out) or
-    // `hrt-u<id>-med-plan…` (already covered by the prefix). Its *bookkeeping* —
-    // notification ids, the "reminders off" switch, migration flags, the dedup
-    // ledger — deliberately survives: it carries no health data, and dropping the id
-    // list would leave already-scheduled rings uncancellable.
-    const isPlanData = key === 'hrt-med-plan'
-      || key === 'hrt-med-plan-at'
-      || key === 'hrt-med-plan-cleared-at';
+    if (!key || BOOT_KEYS.has(key) || REMINDER_BOOKKEEPING_KEYS.has(key)) continue;
     if (
       key.startsWith('hrt-u')
-      || isPlanData
-      || key.startsWith('hrt-share-key-')
+      || key.startsWith('hrt-')
       || key.startsWith('avatar-cache-v1:')
-      || key === 'hrt-med-reminders'
-      || key === 'hrt-fcm-token'
-      || key === 'hrt-push-unregister-pending'
       || key === 'hrt_core_token'
       || key === 'hrt_core_user'
     ) {

@@ -133,6 +133,14 @@ const UPSTREAM_WORKS = [
         noLicence: false,
         copyright: 'Copyright (c) 2025 Transmtf Team',
     },
+    {
+        name: 'PaddleOCR',
+        url: 'https://github.com/PaddlePaddle/PaddleOCR',
+        roleKey: 'licence.upstream_paddleocr',
+        licence: 'Apache-2.0',
+        noLicence: false,
+        copyright: 'Copyright (c) PaddlePaddle Authors',
+    },
 ];
 
 /**

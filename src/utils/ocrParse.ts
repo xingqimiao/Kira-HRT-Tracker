@@ -154,7 +154,7 @@ const LABEL_CONFUSIONS: [RegExp, string][] = [
     // file a progesterone result as testosterone. 幸酮 and 辜酮 are not words, so
     // folding either character onto 睾 cannot invent a hormone label — it can only
     // recover 睾酮.
-    [/[辜幸]/g, '睾'],
+    [/[辜幸墨黑]/g, '睾'],
 ]
 
 /** Fold the confusable label characters onto their canonical form. */
@@ -243,7 +243,13 @@ const UNIT_NICKNAMES = (() => {
         // The leading `n` in `nmol/l` or `ng/dl` also arrives as `h` in OCR on small text.
         let variants = ['']
         for (const char of unit) {
-            const alternates = char === 'l' ? ['l', 'I', 'i', '1'] : char === 'n' ? ['n', 'h'] : [char]
+            const alternates = char === 'l'
+                ? ['l', 'I', 'i', '1']
+                : char === 'i'
+                    ? ['i', '1']
+                    : char === 'n'
+                        ? ['n', 'h']
+                        : [char]
             variants = variants.flatMap((prefix) => alternates.map((alt) => prefix + alt))
         }
         for (const variant of variants) map.set(variant.toLowerCase(), target)
@@ -423,11 +429,51 @@ const UNIT_PATTERN_STR = '[A-Za-z][A-Za-z0-9|]{1,5}(?:\\s*[/\\\\-]\\s*[A-Za-z0-9
  *   - exactly one distinct unit, since a wrong unit changes what the number means;
  *   - the label within the usual window, and matching that unit's analyte.
  */
+/**
+ * Infer a unit from a two-sided reference range when an electronic lab card omits the unit column.
+ *
+ * Returns null unless the row has a genuine two-sided range so arbitrary unitless numbers
+ * (like dates, specimen IDs, or pages without a reference column) are still refused.
+ */
+function inferUnitFromReference(
+    analyte: Analyte,
+    value: number,
+    line: string,
+    spans: [number, number][],
+): LabUnit | null {
+    let low = NaN
+    let high = NaN
+    for (const [from, to] of spans) {
+        const m = line.slice(from, to).match(/(\d+(?:\.\d+)?)\s*[-–—~至]\s*(\d+(?:\.\d+)?)/)
+        if (m) {
+            low = Number(m[1])
+            high = Number(m[2])
+            break
+        }
+    }
+    if (!Number.isFinite(low) || !Number.isFinite(high)) return null
+
+    switch (analyte) {
+        case 'FSH':
+        case 'LH':
+            return 'iu/l'
+        case 'PRL':
+            return 'ng/ml'
+        case 'T':
+            return high <= 60 && value <= 120 ? 'nmol/l' : 'ng/dl'
+        case 'E2':
+            if (value > 2000) return 'pmol/l'
+            if (high <= 60) return 'pg/ml'
+            if ((low >= 25 && high >= 100) || high > 400) return 'pmol/l'
+            return 'pg/ml'
+    }
+}
+
 function tableRowValue(line: string, spans: [number, number][]): HormoneCandidate | null {
-    // If the line starts with a row/item number (e.g. `1 雌二醇` or `4睾酮`), that leading
-    // integer is an item index, not a measurement.
-    const leadingIndex = line.match(/^\s*(\d+)[\s.、)\]]*(?=[\u4e00-\u9fff]|[A-Za-z])/)
-    const leadingIndexPos = leadingIndex ? line.indexOf(leadingIndex[1]) : -1
+    // If the line starts with a row/item number (e.g. `1 雌二醇`, `1 * 雌二醇`, or `4睾酮`),
+    // that leading integer is an item index, not a measurement.
+    const leadingIndex = line.match(/^\s*(?:[＊*]\s*)?(\d+)[\s.、)\]＊*]*(?=[\u4e00-\u9fff]|[A-Za-z])/)
+    const leadingIndexPos = leadingIndex ? leadingIndex[0].lastIndexOf(leadingIndex[1]) : -1
 
     const numbers = [...line.matchAll(/\d+(?:\.\d+)?/g)]
         .filter((m) => !isReference(m.index, spans))
@@ -443,21 +489,37 @@ function tableRowValue(line: string, spans: [number, number][]): HormoneCandidat
             const close = line.lastIndexOf(')', m.index)
             return !(open > -1 && open > close)
         })
-    if (numbers.length !== 1) return null
+    // PP-OCR often reads a thin ↑/↓ flag arrow right after a decimal result as a
+    // standalone `1` before the reference range (e.g. `雌二醇 2868.00 1 41.40~159.00 pmol/L`).
+    const candidateNumbers = (
+        numbers.length === 2
+        && numbers[1][0] === '1'
+        && numbers[0][0].includes('.')
+        && spans.length > 0
+        && numbers[1].index < spans[0][0]
+    ) ? [numbers[0]] : numbers
+    if (candidateNumbers.length !== 1) return null
 
     const units = [...line.matchAll(new RegExp(`(${UNIT_PATTERN_STR})`, 'g'))]
         .map((m) => canonicalUnit(m[1]))
         .filter((u) => u !== null)
     const distinct = [...new Set(units)]
-    if (distinct.length !== 1) return null
+    if (distinct.length > 1) return null
 
-    const unit = distinct[0]
-    const value = Number(numbers[0][0])
+    const value = Number(candidateNumbers[0][0])
+    if (!Number.isFinite(value)) return null
+
+    const context = labelContext(line, candidateNumbers[0].index, candidateNumbers[0][0].length)
+    if (context === null) return null
+
+    const unit = distinct.length === 1
+        ? distinct[0]
+        : inferUnitFromReference(context, value, line, spans)
+    if (unit === null) return null
+
     const bounds = BOUNDS[unit]
-    if (!Number.isFinite(value) || value < bounds.min || value > bounds.max) return null
-
-    const context = labelContext(line, numbers[0].index, numbers[0][0].length)
-    if (context === null || !ANALYTE_ALLOWED_UNITS[context].includes(unit)) return null
+    if (value < bounds.min || value > bounds.max) return null
+    if (!ANALYTE_ALLOWED_UNITS[context].includes(unit)) return null
 
     return { analyte: context, value, unit, source: line.trim().slice(0, 120) }
 }
@@ -533,8 +595,13 @@ function labelContext(line: string, index: number, matchLength: number): Analyte
     // substitution here cannot reach the value or the unit.
     const window = canonicalLabel(line.slice(windowStart, windowEnd)).toLowerCase()
 
+    // Prefer multi-character labels (e.g. `泌乳素`) across all analytes before falling
+    // back to 1-character abbreviations like `t`, which an OCR'd `↑` arrow can mimic.
     for (const [analyte, labels] of Object.entries(LABELS) as [Analyte, string[]][]) {
-        if (labels.some((label) => matchesLabel(window, label))) return analyte
+        if (labels.some((label) => label.length > 1 && matchesLabel(window, label))) return analyte
+    }
+    for (const [analyte, labels] of Object.entries(LABELS) as [Analyte, string[]][]) {
+        if (labels.some((label) => label.length === 1 && matchesLabel(window, label))) return analyte
     }
     return null
 }

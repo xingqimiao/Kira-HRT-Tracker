@@ -426,8 +426,6 @@ const McpSettings: React.FC<McpSettingsProps> = ({ session, onBack, onSignIn }) 
             <HeaderBack title={t('mcp.title')} onBack={onBack} backLabel={t('core.back')} />
 
             <div className="d-col" style={{ gap: 14 }}>
-                <p className="sub" style={{ margin: 0 }}>{t('mcp.intro')}</p>
-
                 {/* Read warning */}
                 <div className="card" style={{ display: 'flex', alignItems: 'flex-start', gap: 12, background: 'var(--errc)', color: 'var(--err)', borderRadius: 20 }}>
                     <span style={{ display: 'inline-flex', flex: 'none', marginTop: 2 }}>
@@ -449,7 +447,6 @@ const McpSettings: React.FC<McpSettingsProps> = ({ session, onBack, onSignIn }) 
                 <div className="card" style={{ background: 'var(--sch)', padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <StepHeading n={2} title={t('mcp.step_install')} desc={t('mcp.install_desc')} />
                     <CopyRow variant="single" value={installPrompt} hint={t('mcp.install_hint')} />
-                    <p className="sub" style={{ margin: 0, fontSize: 12 }}>{t('mcp.endpoint_hint')}</p>
                 </div>
 
                 {/* 3 — the config, by hand */}

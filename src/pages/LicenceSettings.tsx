@@ -76,14 +76,6 @@ const LicenceSettings: React.FC<LicenceSettingsProps> = ({ onBack, appVersion })
                                     </span>
                                 </div>
                                 <p className="sub" style={{ margin: 0, lineHeight: 1.55 }}>{t(work.roleKey)}</p>
-                                {work.noLicence && (
-                                    <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--warn)' }}>
-                                        {t('licence.no_licence_note')}
-                                    </p>
-                                )}
-                                {work.referenceOnly && (
-                                    <p className="sub" style={{ margin: 0, fontSize: 12.5 }}>{t('licence.reference_note')}</p>
-                                )}
                                 {work.copyright && (
                                     <p className="sub" style={{ margin: 0, fontSize: 11.5 }}>{work.copyright}</p>
                                 )}
@@ -128,9 +120,6 @@ const LicenceSettings: React.FC<LicenceSettingsProps> = ({ onBack, appVersion })
                     </div>
 
                     <div className="lab" style={{ marginTop: 4 }}>{t('licence.deps_title')}</div>
-                    <p className="sub" style={{ margin: '0 6px' }}>
-                        {t('licence.deps_desc').replace('{n}', String(RUNTIME_LICENCES.length))}
-                    </p>
                     <div className="list">
                         {RUNTIME_LICENCES.map(dep => (
                             <div key={dep.name} className="li" style={{ minHeight: 50, cursor: 'default' }}>

@@ -1,4 +1,10 @@
-import type { Region } from './ppocr'
+export interface Region {
+    x0: number
+    y0: number
+    x1: number
+    y1: number
+    score: number
+}
 
 /**
  * Turning detector geometry into screen geometry.

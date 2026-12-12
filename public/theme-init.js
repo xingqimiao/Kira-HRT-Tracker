@@ -32,8 +32,13 @@
           // no-JavaScript client never runs this, so it still gets the scrollable page
           // with the footer as its body.
           root.classList.add('app-viewport');
-          if ('__TAURI_INTERNALS__' in window || location.hostname === 'tauri.localhost') {
+          var isTauri = '__TAURI_INTERNALS__' in window || location.hostname === 'tauri.localhost';
+          var hasNativeSplash = !!(window.HrtSafeArea && typeof window.HrtSafeArea.hasNativeSplash === 'function' && window.HrtSafeArea.hasNativeSplash());
+          if (isTauri && !hasNativeSplash) {
             root.classList.add('native-boot');
+          }
+          if (window.HrtSafeArea && typeof window.HrtSafeArea.setTheme === 'function') {
+            window.HrtSafeArea.setTheme(theme);
           }
           var metaTheme = document.querySelector('meta[name="theme-color"]');
           if (metaTheme) {

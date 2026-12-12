@@ -44,7 +44,7 @@ export interface CalibrationReference {
     roleKey: string;
 }
 
-export const GENERATED_AT = "2026-10-27";
+export const GENERATED_AT = "2026-12-12";
 
 export const UPSTREAM_WORKS: UpstreamWork[] = [
     {
@@ -100,6 +100,14 @@ export const UPSTREAM_WORKS: UpstreamWork[] = [
         "licence": "MIT",
         "noLicence": false,
         "copyright": "Copyright (c) 2025 Transmtf Team"
+    },
+    {
+        "name": "PaddleOCR",
+        "url": "https://github.com/PaddlePaddle/PaddleOCR",
+        "roleKey": "licence.upstream_paddleocr",
+        "licence": "Apache-2.0",
+        "noLicence": false,
+        "copyright": "Copyright (c) PaddlePaddle Authors"
     }
 ];
 

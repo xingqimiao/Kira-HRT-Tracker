@@ -16,7 +16,23 @@ import { openExternalUrl } from './src/utils/externalLinks';
 import { initSecureStore, initSecureStoreWithKey } from './src/utils/secureStore';
 import { isAppLockEnabled, beginExternalFlow, endExternalFlow } from './src/utils/appLock';
 import { initAndroidSafeArea } from './src/utils/androidSafeArea';
+import { cleanupLegacyPpocrCache } from './src/utils/ocrModels';
 import type { VialMode } from './src/utils/vialLevel';
+
+interface HrtSafeAreaBridge {
+    takeOAuthUrl?: () => string | null;
+    hasNativeSplash?: () => boolean;
+    notifySplashReady?: () => void;
+}
+
+const getSafeAreaBridge = (): HrtSafeAreaBridge | undefined =>
+    (window as unknown as { HrtSafeArea?: HrtSafeAreaBridge }).HrtSafeArea;
+
+const hasNativeSplash = (): boolean => Boolean(getSafeAreaBridge()?.hasNativeSplash?.());
+
+const notifyNativeSplashReady = (): void => {
+    getSafeAreaBridge()?.notifySplashReady?.();
+};
 
 /**
  * Whether this cold start must pass the biometric gate before anything mounts.
@@ -90,6 +106,7 @@ if (isNativeApp()) {
 
 watchForAppUpdates();
 preventPinchZoom();
+void cleanupLegacyPpocrCache();
 
 /**
  * Last line of defence for a bootstrap that throws.
@@ -106,6 +123,7 @@ preventPinchZoom();
  */
 const renderBootFailure = (error: unknown) => {
     console.error('[boot] failed to start', error);
+    notifyNativeSplashReady();
     const container = document.getElementById('root');
     if (!container) return;
     container.replaceChildren();
@@ -143,11 +161,27 @@ const mount = async () => {
     const mode: VialMode = localStorage.getItem('hrt-mode') === 'transmasc' ? 'transmasc' : 'transfem';
 
     const Bootstrap: React.FC = () => {
-        const [splashDone, setSplashDone] = useState(false);
-        const [revealed, setRevealed] = useState(false);
+        const nativeSplash = hasNativeSplash();
+        const [splashDone, setSplashDone] = useState(nativeSplash);
+        const [revealed, setRevealed] = useState(nativeSplash);
         const [phase, setPhase] = useState<'unlock' | 'clock'>('unlock');
         const handleReveal = React.useCallback(() => setRevealed(true), []);
         const handleDone = React.useCallback(() => setSplashDone(true), []);
+
+        React.useEffect(() => {
+            if (!nativeSplash) return;
+            (window as unknown as { __HRT_SPLASH_DONE__?: boolean }).__HRT_SPLASH_DONE__ = true;
+            let raf2 = 0;
+            const raf1 = window.requestAnimationFrame(() => {
+                raf2 = window.requestAnimationFrame(() => {
+                    notifyNativeSplashReady();
+                });
+            });
+            return () => {
+                window.cancelAnimationFrame(raf1);
+                if (raf2) window.cancelAnimationFrame(raf2);
+            };
+        }, [nativeSplash]);
 
         const finish = async (key: string) => {
             await initSecureStoreWithKey(key);

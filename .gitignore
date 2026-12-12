@@ -143,3 +143,4 @@ skills-lock.json
 # research workspace. Build output, never committed.
 android/
 research/
+third_party/

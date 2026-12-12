@@ -49,6 +49,7 @@ class MainActivity : TauriActivity() {
   /** Set by onStop, consumed by onStart to decide whether background re-lock is due. */
   private var stoppedAt = 0L
   private var lockBridge: HrtLockBridge? = null
+  private var splashOverlay: HrtSplashOverlay? = null
   /** Text waiting for the document picker to return a destination. */
   private var pendingSaveContent: String? = null
 
@@ -132,6 +133,20 @@ class MainActivity : TauriActivity() {
       val url = pendingOAuthUrl
       pendingOAuthUrl = null
       return url
+    }
+    @JavascriptInterface fun hasNativeSplash(): Boolean = true
+    @JavascriptInterface fun notifySplashReady() {
+      runOnUiThread {
+        splashOverlay?.markWebReady()
+        splashOverlay = null
+      }
+    }
+    @JavascriptInterface fun setTheme(theme: String) {
+      val normalized = if (theme == "light" || theme == "dark") theme else "system"
+      getSharedPreferences("hrt-prefs", Context.MODE_PRIVATE)
+        .edit()
+        .putString("app-theme", normalized)
+        .apply()
     }
   }
 
@@ -554,6 +569,15 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+    val overlay = HrtSplashOverlay(this)
+    splashOverlay = overlay
+    (window.decorView as android.view.ViewGroup).addView(
+      overlay,
+      android.view.ViewGroup.LayoutParams(
+        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+      ),
+    )
     onBackPressedDispatcher.addCallback(this, backCallback)
     registerGestureCallback()
   }
@@ -614,9 +638,15 @@ class MainActivity : TauriActivity() {
     // light/dark setting so a light-mode launch does not flash a black rectangle
     // between the (now light) native window and the page's first paint. The light
     // value is the app's `--color-m3-surface`; the dark value is unchanged.
-    val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    webView.setBackgroundColor(if (nightMode) Color.rgb(13, 13, 18) else Color.rgb(251, 251, 252))
+    val savedTheme = getSharedPreferences("hrt-prefs", Context.MODE_PRIVATE).getString("app-theme", "system")
+    val nightMode = when (savedTheme) {
+      "dark" -> true
+      "light" -> false
+      else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+    webView.setBackgroundColor(if (nightMode) Color.rgb(22, 18, 26) else Color.rgb(255, 248, 248))
     super.onWebViewCreate(webView)
+    splashOverlay?.bringToFront()
     webView.addJavascriptInterface(SafeArea(), "HrtSafeArea")
     webView.addJavascriptInterface(BackBridge(), "HrtBack")
     webView.addJavascriptInterface(UpdateBridge(), "HrtUpdate")
@@ -626,6 +656,7 @@ class MainActivity : TauriActivity() {
     val lock = HrtLockBridge(this) { appWebView }
     lockBridge = lock
     webView.addJavascriptInterface(lock, "HrtLock")
+    webView.addJavascriptInterface(HrtOcrBridge(this) { appWebView }, "HrtOcr")
     ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val density = resources.displayMetrics.density

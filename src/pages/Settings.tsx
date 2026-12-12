@@ -22,6 +22,7 @@ import {
     RefreshCw,
     Rewind,
     Settings2,
+    Scan,
     Shield,
     RotateCcw,
     ShieldCheck,
@@ -78,6 +79,15 @@ import {
     type LockStatus,
 } from '../utils/appLock';
 import { readDataKeyBase64, removeDataKeyBase64, writeDataKeyBase64 } from '../utils/secureStore';
+import {
+    cancelOcrModelDownload,
+    deleteOcrModels,
+    formatBytesMb,
+    getOcrModelStatus,
+    startOcrModelDownload,
+    type OcrDownloadEvent,
+    type OcrModelStatus,
+} from '../utils/ocrModels';
 import {
     AdaptiveSheet,
     ConnectedButtonGroup,
@@ -157,7 +167,7 @@ interface SettingsProps {
 type SettingsCat = 'general' | 'algo' | 'plans' | 'reminders' | 'data' | 'about';
 type MobileView = 'list' | SettingsCat;
 /** The choices that drill one level further inside the detail pane. */
-type SubPanel = 'aa' | 'pk' | 'calib';
+type SubPanel = 'aa' | 'pk' | 'calib' | 'ocr';
 
 /** The master-detail breakpoint, the same one the M3E pages use for desktop. */
 const DESKTOP_QUERY = '(min-width: 760px)';
@@ -291,6 +301,32 @@ const Settings: React.FC<SettingsProps> = ({
     const [bgLock, setBgLock] = useState(() => lockPresent && isBackgroundLock());
     const [lockBusy, setLockBusy] = useState(false);
     const [lockNotice, setLockNotice] = useState<LockStatus | null>(null);
+    const [ocrStatus, setOcrStatus] = useState<OcrModelStatus>(() => getOcrModelStatus());
+    const [ocrDl, setOcrDl] = useState<OcrDownloadEvent | null>(null);
+    const [ocrError, setOcrError] = useState<string | null>(null);
+
+    useEffect(() => {
+        const onProgress = (event: Event) => {
+            const detail = (event as CustomEvent<OcrDownloadEvent>).detail;
+            if (!detail) return;
+            if (detail.phase === 'done' || detail.phase === 'cancelled') {
+                setOcrDl(null);
+                setOcrError(null);
+                setOcrStatus(getOcrModelStatus());
+                return;
+            }
+            if (detail.phase === 'error') {
+                setOcrDl(null);
+                setOcrError(detail.error || t('scan.download_failed'));
+                setOcrStatus(getOcrModelStatus());
+                return;
+            }
+            setOcrError(null);
+            setOcrDl(detail);
+        };
+        window.addEventListener('hrt-ocr-download', onProgress);
+        return () => window.removeEventListener('hrt-ocr-download', onProgress);
+    }, [t]);
 
     const toggleAppLock = (next: boolean) => {
         if (next) void enableAppLock();
@@ -524,6 +560,21 @@ const Settings: React.FC<SettingsProps> = ({
                     )}
                 </>
             )}
+
+            {ocrStatus.supported && (
+                <SegmentedListItem
+                    icon={Scan}
+                    title={t('settings.ocr.title')}
+                    subtitle={ocrStatus.installed
+                        ? `${t('settings.ocr.installed')} · ${formatBytesMb(ocrStatus.installedBytes)}`
+                        : t('settings.ocr.not_installed')}
+                    trailing={chevron}
+                    onClick={() => {
+                        setOcrStatus(getOcrModelStatus());
+                        openSub('ocr');
+                    }}
+                />
+            )}
         </SegmentedList>
 
         <AdaptiveSheet
@@ -631,7 +682,6 @@ const Settings: React.FC<SettingsProps> = ({
 
     const renderAaPanel = (): React.ReactNode => (
         <div className="flex flex-col gap-4">
-            <p className="muted text-sm leading-relaxed">{t('settings.aa_display_desc')}</p>
             <ConnectedButtonGroup
                 options={aaOptions}
                 value={hideAA ? 'none' : aaChartMode}
@@ -649,11 +699,108 @@ const Settings: React.FC<SettingsProps> = ({
         </div>
     );
 
+    // ── Third level: OCR model settings ───────────────────────────────────────
+    const renderOcrPanel = (): React.ReactNode => {
+        const isDownloading = Boolean(ocrDl) || ocrStatus.downloading;
+        const total = ocrDl?.overallTotal || ocrStatus.requiredBytes;
+        const done = ocrDl?.overallDownloaded ?? ocrStatus.installedBytes;
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
+        const dlLabel = ocrDl?.phase === 'verifying'
+            ? t('scan.download_verifying')
+            : ocrDl?.fileKey === 'ori'
+                ? t('scan.download_item_ori')
+                : ocrDl?.fileKey === 'det'
+                    ? t('scan.download_item_mmproj')
+                    : ocrDl?.fileKey === 'rec' || ocrDl?.fileKey === 'dict'
+                        ? t('scan.download_item_llm')
+                        : t('scan.download_preparing');
+
+        return (
+            <div className="flex flex-col gap-4">
+                <div className="card flex flex-col gap-2">
+                    <b style={{ fontSize: 15 }}>{t('settings.ocr.model_name')}</b>
+                    <span className="text-xs muted leading-relaxed">
+                        {t('settings.ocr.status_line')
+                            .replace('{status}', ocrStatus.installed ? t('settings.ocr.installed') : t('settings.ocr.not_installed'))
+                            .replace('{size}', formatBytesMb(ocrStatus.installed ? ocrStatus.installedBytes : ocrStatus.requiredBytes))}
+                    </span>
+                    <span className="text-xs muted leading-relaxed">
+                        {t('scan.req_storage')
+                            .replace('{required}', formatBytesMb(ocrStatus.requiredBytes))
+                            .replace('{free}', ocrStatus.freeStorageBytes > 0 ? formatBytesMb(ocrStatus.freeStorageBytes) : '—')}
+                    </span>
+                    <span className="text-xs muted leading-relaxed">
+                        {t('scan.req_perf')
+                            .replace('{ram}', ocrStatus.totalRamMb > 0 ? `${(ocrStatus.totalRamMb / 1024).toFixed(1)} GB` : '—')}
+                    </span>
+                </div>
+
+                {ocrError && (
+                    <p className="text-xs text-[var(--color-m3-error)] px-1">{ocrError}</p>
+                )}
+
+                {isDownloading ? (
+                    <div className="card flex flex-col gap-3">
+                        <div className="text-xs muted">{dlLabel}</div>
+                        <div className="h-2 rounded-full bg-[var(--color-m3-surface-container-high)] overflow-hidden">
+                            <div
+                                className="h-full bg-[var(--color-m3-primary)] transition-[width] duration-200"
+                                style={{ width: `${pct}%` }}
+                            />
+                        </div>
+                        <div className="flex justify-between text-xs muted tabular-nums">
+                            <span>{formatBytesMb(done)} / {formatBytesMb(total)}</span>
+                            <span>{pct}%</span>
+                        </div>
+                        <button
+                            type="button"
+                            className="btn x"
+                            onClick={() => {
+                                cancelOcrModelDownload();
+                                setOcrDl(null);
+                                setOcrStatus(getOcrModelStatus());
+                            }}
+                        >
+                            {t('btn.cancel')}
+                        </button>
+                    </div>
+                ) : ocrStatus.installed ? (
+                    <button
+                        type="button"
+                        className="btn danger-wide"
+                        onClick={() => {
+                            showDialog('confirm', t('settings.ocr.delete_confirm'), () => {
+                                deleteOcrModels();
+                                setOcrStatus(getOcrModelStatus());
+                            });
+                        }}
+                    >
+                        <Icon icon={Trash2} size={20} />
+                        {t('settings.ocr.delete_btn')}
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                            setOcrError(null);
+                            startOcrModelDownload();
+                            setOcrStatus(getOcrModelStatus());
+                        }}
+                    >
+                        <Icon icon={Download} size={18} />
+                        {t('settings.ocr.download_btn')}
+                    </button>
+                )}
+            </div>
+        );
+    };
+
     // ── Third level: the account's time zone ──────────────────────────────────
     // ── Third level: PK engine ────────────────────────────────────────────────
     const renderPkPanel = (): React.ReactNode => (
         <div className="flex flex-col gap-4">
-            <p className="muted text-sm leading-relaxed">{t('settings.pk_engine_desc')}</p>
             <SegmentedList label={t('settings.pk_engine')}>
                 {PK_ENGINES.map(id => {
                     const active = pkEngine === id;
@@ -702,8 +849,6 @@ const Settings: React.FC<SettingsProps> = ({
     // difference between EKF and OU-Kalman is seen rather than read.
     const renderCalibPanel = (): React.ReactNode => (
         <div className="flex flex-col gap-4">
-            <p className="muted text-sm leading-relaxed">{t(`cal.desc.${calibrationMethod}`)}</p>
-
             {/* The animation is per-algorithm, and "关闭" has nothing to draw: no
                 estimator means no fitted curve, so the card is not rendered at all.
                 The key carries the history mode too, so flipping 前向/回顾 replays
@@ -737,7 +882,6 @@ const Settings: React.FC<SettingsProps> = ({
                     }}
                     label={t('cal.history')}
                 />
-                <p className="text-xs muted leading-relaxed">{t(`cal.desc.${calibrationHistoryMode}`)}</p>
             </div>
 
             <div className="card flex flex-wrap items-center gap-3">
@@ -763,7 +907,6 @@ const Settings: React.FC<SettingsProps> = ({
         <div>
             <div className="mb-6">
                 <p className="section-title">{t('settings.hrt_mode')}</p>
-                <p className="muted mt-1 text-xs leading-relaxed">{t('settings.hrt_mode_hint')}</p>
                 <div className="mt-3">
                     <ConnectedButtonGroup
                         options={[
@@ -858,8 +1001,6 @@ const Settings: React.FC<SettingsProps> = ({
                     </span>
                 </div>
                 ) : null}
-
-                <p className="muted px-1 text-xs leading-relaxed">{t('settings.reminders.desc')}</p>
 
                 {isFtm && (
                     <div className="card" style={{ background: 'var(--terc)', color: 'var(--onterc)' }}>
@@ -1090,7 +1231,9 @@ const Settings: React.FC<SettingsProps> = ({
             ? t('settings.pk_engine')
             : sub === 'calib'
                 ? t('cal.settings')
-                : cats.find(c => c.id === cat)?.label ?? t('nav.settings');
+                : sub === 'ocr'
+                    ? t('settings.ocr.title')
+                    : cats.find(c => c.id === cat)?.label ?? t('nav.settings');
 
     const paneBody: React.ReactNode = aaPane
         ? renderAaPanel()
@@ -1098,7 +1241,9 @@ const Settings: React.FC<SettingsProps> = ({
             ? renderPkPanel()
             : sub === 'calib'
                 ? renderCalibPanel()
-                : cat === 'general'
+                : sub === 'ocr'
+                    ? renderOcrPanel()
+                    : cat === 'general'
                 ? renderGeneral()
                 : cat === 'algo'
                 ? renderAlgo()

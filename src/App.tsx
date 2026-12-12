@@ -175,10 +175,15 @@ const AppContent = () => {
         readyScope,
     } = useAppData(showDialog, coreSession.user?.userId ?? null);
 
+    const safeAreaBridge = (window as unknown as {
+        HrtSafeArea?: { hasNativeSplash?: () => boolean; notifySplashReady?: () => void };
+    }).HrtSafeArea;
+    const nativeSplash = Boolean(safeAreaBridge?.hasNativeSplash?.());
+
     // The locked cold start plays the splash in index.tsx, before App may mount;
     // the flag keeps this overlay from replaying it on top of the unlock hand-over.
     const [splashDone, setSplashDone] = useState(
-        () => !isNativeApp() || Boolean((window as unknown as { __HRT_SPLASH_DONE__?: boolean }).__HRT_SPLASH_DONE__),
+        () => !isNativeApp() || nativeSplash || Boolean((window as unknown as { __HRT_SPLASH_DONE__?: boolean }).__HRT_SPLASH_DONE__),
     );
     const [appRevealed, setAppRevealed] = useState(splashDone);
     const [settingsResetTick, setSettingsResetTick] = useState(0);
@@ -186,6 +191,20 @@ const AppContent = () => {
     useEffect(() => {
         if (splashDone) document.getElementById('boot-splash')?.remove();
     }, [splashDone]);
+
+    useEffect(() => {
+        if (!nativeSplash) return;
+        let raf2 = 0;
+        const raf1 = window.requestAnimationFrame(() => {
+            raf2 = window.requestAnimationFrame(() => {
+                safeAreaBridge?.notifySplashReady?.();
+            });
+        });
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            if (raf2) window.cancelAnimationFrame(raf2);
+        };
+    }, [nativeSplash, safeAreaBridge]);
 
     // The medication-plan notifier reads today's doses through a getter, not a
     // captured array: the interval registered here must see every re-render's
@@ -540,6 +559,7 @@ const AppContent = () => {
 
     useEffect(() => {
         localStorage.setItem('app-theme', theme);
+        (window as unknown as { HrtSafeArea?: { setTheme?: (t: string) => void } }).HrtSafeArea?.setTheme?.(theme);
         const root = window.document.documentElement;
 
         const applyTheme = (isDark: boolean) => {
