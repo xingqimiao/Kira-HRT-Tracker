@@ -2,7 +2,7 @@
  * Generate `public/og-square.png` — the 4:3 friend-link card variant — and the
  * partner-logo variant alongside it.
  *
- *   node scripts/generate-og-square.mjs [partnersOutPath]
+ *   node scripts/generate-og-square.mjs [partnersOutPath transmtfLogo featherlineLogo]
  *
  * Same composition as `generate-og-image.mjs`, re-parameterised for 4:3 instead of
  * 1200×630. The landscape card is a two-panel banner (text panel | vial panel);
@@ -26,6 +26,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 import {
@@ -190,17 +191,17 @@ function cardSvg({ withPartners = false } = {}) {
 ${withPartners ? `  ${linkIconSvg()}\n` : ''}</svg>`;
 }
 
-/**
- * Partner marks, left to right: Transmtf Team, Oyama, Featherline.
- *
- * These live outside the repo, so the paths are absolute and this render is tied to
- * this machine — it is a one-off marketing image, not a build step. `oyama.png` is
- * already the app's own asset; the other two came in from Downloads.
- */
+const [partnersOutPath, transmtfLogo, featherlineLogo] = process.argv.slice(2);
+if (process.argv.length > 2 && (!partnersOutPath || !transmtfLogo || !featherlineLogo)) {
+  console.error('Usage: node scripts/generate-og-square.mjs [partnersOutPath transmtfLogo featherlineLogo]');
+  process.exit(1);
+}
+
+// Partner marks, left to right: Transmtf Team, Oyama, Featherline.
 const PARTNERS = [
-  'C:/Users/fkxw2/Downloads/TransmtfTeam.png',
-  'scripts/assets/oyama.png',
-  'C:/Users/fkxw2/Downloads/Featherline.png',
+  transmtfLogo,
+  fileURLToPath(new URL('./assets/oyama.png', import.meta.url)),
+  featherlineLogo,
 ];
 
 /**
@@ -237,5 +238,7 @@ async function writeCard({ withPartners, outPath }) {
   process.stdout.write(`${basename(outPath)} written: ${W}x${H}, ${(png.length / 1024).toFixed(0)} kB\n`);
 }
 
-await writeCard({ withPartners: false, outPath: 'public/og-square.png' });
-await writeCard({ withPartners: true, outPath: process.argv[2] ?? 'public/og-square-partners.png' });
+await writeCard({ withPartners: false, outPath: fileURLToPath(new URL('../public/og-square.png', import.meta.url)) });
+if (partnersOutPath) {
+  await writeCard({ withPartners: true, outPath: partnersOutPath });
+}

@@ -25,8 +25,10 @@
  *
  *   $env:PLAYWRIGHT_DIR='...\_npx\<hash>\node_modules'; node scripts/check-milestone-push.mjs
  */
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+
+const shotsDir = process.env.HRT_SHOTS || fileURLToPath(new URL('../.milestone-shots', import.meta.url));
 
 const playwrightDir = process.env.PLAYWRIGHT_DIR;
 const { chromium } = await import(
@@ -411,8 +413,7 @@ async function run() {
   console.log('\n== the anniversary bar (day 365) ==');
   {
     const { mkdirSync } = await import('node:fs');
-    const OUT = process.env.HRT_SHOTS || 'E:/HRT/.milestone-shots';
-    mkdirSync(OUT, { recursive: true });
+    mkdirSync(shotsDir, { recursive: true });
     const seen = [];
     for (const width of [390, 1200]) {
       for (const theme of ['light', 'dark']) {
@@ -420,7 +421,7 @@ async function run() {
         await page.evaluate((t) => localStorage.setItem('app-theme', t), theme);
         await page.reload();
         const label = 'cake-365-' + width + '-' + theme;
-        const cake = await captureCake(page, OUT + '/' + label, OUT);
+        const cake = await captureCake(page, join(shotsDir, label), shotsDir);
         console.log('  ' + label + ' | glyph ' + cake.glyphTag + (cake.glyphSvg ? '+svg' : ' NO-SVG')
           + ' ' + cake.glyphWidth + 'x' + cake.glyphHeight
           + ' | in bar ' + cake.inBar + ' | clear of text ' + cake.clearOfText
@@ -509,7 +510,7 @@ async function run() {
         'running animations in the bar ' + [...new Set(moving)].join('/'));
       record(rm.text.includes('KiraEqual') && rm.text.length > 40,
         'reduced motion (day 365): the anniversary text is complete', JSON.stringify(rm.text.slice(0, 110)));
-      await page.screenshot({ path: (process.env.HRT_SHOTS || 'E:/HRT/.milestone-shots') + '/cake-365-reduced-motion.png' });
+      await page.screenshot({ path: join(shotsDir, 'cake-365-reduced-motion.png') });
     }
     results.push(['info', 'reduced motion day ' + days, { label: 'reduced motion day ' + days, reduced: rm }]);
     await context.close();

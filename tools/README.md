@@ -12,7 +12,12 @@ Every test in a file then fails in under a millisecond with
 this. If your shell is elevated (a fresh Windows Terminal opened as Administrator, or
 an agent runtime running elevated), use the helper:
 
-    pwsh -File tools/run-restricted.ps1 -CmdLine 'C:\Windows\System32\cmd.exe /c E:\HRT\tools\run-tests.cmd' -WorkDir 'E:\HRT\server'
+From the repository root in PowerShell:
+
+```powershell
+$runner = (Resolve-Path ./tools/run-tests.cmd).Path
+./tools/run-restricted.ps1 -CommandLine ('cmd.exe /d /c call "{0}"' -f $runner)
+```
 
 It uses the Windows *Safer* API to compute a normal-user token from the current
 process and starts the runner with `CreateProcessAsUser` — the process keeps the same
