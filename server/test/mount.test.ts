@@ -38,6 +38,7 @@ before(async () => {
     port: 0,
     databaseUrl: '',
     kms: TEST_KMS_CONFIG,
+    supportersAdminToken: 'mount-test-admin',
     // The record store seals every payload; a suite that writes records must carry a
     // key, because the store refuses rather than writing plaintext.
     google: null,
@@ -103,6 +104,34 @@ test('the MCP readiness route answers without a token', async () => {
   // And it lives inside the mount like everything else.
   const outside = await call(host, '/mcp/health');
   assert.equal(outside.status, 404);
+});
+
+test('mounted plugins distinguish unsupported methods and unmatched identifiers', async () => {
+  for (const [method, path, status] of [
+    ['GET', '/mcp', 405],
+    ['POST', '/version', 405],
+    ['GET', '/api/supporters/kofi', 405],
+    ['GET', '/auth/avatar/bad-id', 404],
+    ['DELETE', '/api/tokens/bad-id', 404],
+    ['DELETE', '/api/shares/bad-id', 404],
+    ['DELETE', '/api/shares/' + 'a'.repeat(36), 401],
+    ['GET', '/api/shares/live', 404],
+    ['PUT', '/api/shares/live', 401],
+  ] as const) {
+    const response = await call(host, MOUNT + path, { method });
+    assert.equal(response.status, status, method + ' ' + path);
+  }
+});
+
+test('supporter admin authentication stays inside the nested plugin', async () => {
+  const path = '/api/supporters/admin/pending';
+  assert.equal((await call(host, path)).status, 404);
+  assert.equal((await call(host, MOUNT + path)).status, 401);
+  assert.equal((await call(host, MOUNT + '/api/supporters')).status, 200);
+  const preflight = await fetch(host + MOUNT + path, {
+    method: 'OPTIONS', headers: { Origin: 'https://hrt.kiramyao.com' },
+  });
+  assert.equal(preflight.status, 204);
 });
 
 test('the bare mount prefix resolves to the mount root', async () => {
@@ -222,6 +251,13 @@ test('CORS still names the web app origin, unaffected by the mount', async () =>
     headers: { Origin: 'https://hrt.kiramyao.com', 'Access-Control-Request-Method': 'POST' },
   });
   assert.equal(preflight.status, 204);
+
+  const liveShare = await fetch(`${host}${MOUNT}/api/shares/live`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://hrt.kiramyao.com', 'Access-Control-Request-Method': 'PUT' },
+  });
+  assert.equal(liveShare.status, 204);
+  assert.match(liveShare.headers.get('access-control-allow-methods') ?? '', /\bPUT\b/);
 
   const denied = await fetch(`${host}${MOUNT}/auth/login`, {
     method: 'OPTIONS',
