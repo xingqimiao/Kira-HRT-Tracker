@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { readRecord, readBatch, readRestore, readTimezone, readSettings } from './schemas/records.ts';
 import { raw } from './route.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
 import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
-import { readBody, send, fail } from './response.ts';
+import { send, fail } from './response.ts';
 import { requireCtx, requireBoundCtx, requireSessionCtx } from './credentials.ts';
 
 export const recordsRoutes: FastifyPluginAsync = async (app) => {
@@ -106,8 +107,8 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/records', raw(async (req, res) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as Record<string, unknown> | undefined;
-    const result = await RecordService.put(ctx, body ?? {});
+    const body = await readRecord(req);
+    const result = await RecordService.put(ctx, body);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 201, { id: result.id });
   }));
@@ -122,11 +123,10 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/records/batch', raw(async (req, res) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req, 8_000_000)) as
-      { records?: unknown; echoState?: unknown } | undefined;
-    const result = await RecordService.putMany(ctx, body?.records);
+    const body = await readBatch(req);
+    const result = await RecordService.putMany(ctx, body.records);
     if (!result.ok) return fail(res, 400, result.error);
-    if (body?.echoState === false) {
+    if (body.echoState === false) {
       return send(res, 200, { written: result.written, rejected: result.rejected });
     }
     // Reassembly reads every row again; if it throws after a write that already
@@ -160,15 +160,8 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
     if (getConfig().restoreEnabled !== true) {
       return fail(res, 403, 'restore is disabled on this deployment');
     }
-    const body = (await readBody(req, 8_000_000)) as
-      { expectedVersion?: unknown; records?: unknown } | undefined;
-    const expected = typeof body?.expectedVersion === 'number'
-      ? String(body.expectedVersion)
-      : body?.expectedVersion;
-    if (typeof expected !== 'string') {
-      return fail(res, 400, 'expectedVersion: must be the syncVersion of a full read');
-    }
-    const result = await RecordService.replaceForRestore(ctx, expected, body?.records);
+    const body = await readRestore(req);
+    const result = await RecordService.replaceForRestore(ctx, String(body.expectedVersion), body.records);
     return send(res, 200, result);
   }));
 
@@ -187,8 +180,8 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/settings/device-timezone', raw(async (req, res) => {
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as { zone?: unknown } | undefined;
-    if (!isTimeZone(body?.zone)) return fail(res, 400, 'zone: expected an IANA time zone');
+    const body = await readTimezone(req);
+    if (!isTimeZone(body.zone)) return fail(res, 400, 'zone: expected an IANA time zone');
     if (!await AccountService.observeDeviceTimezone(ctx, body.zone)) return fail(res, 400, 'could not save device time zone');
     return send(res, 200, { ok: true });
   }));
@@ -200,8 +193,8 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/api/settings', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as Record<string, unknown> | undefined;
-    const result = await AccountService.updateSettings(ctx, body ?? {});
+    const body = await readSettings(req);
+    const result = await AccountService.updateSettings(ctx, body);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
   }));

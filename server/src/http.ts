@@ -28,6 +28,7 @@ import {
   RestoreVersionConflict,
 } from './restoreGeneration.ts';
 import { fail, InvalidJsonBody, RequestBodyTooLarge } from './http/response.ts';
+import { InvalidInput } from './http/input.ts';
 import { mcpRoutes } from './http/mcp.ts';
 import { publicRoutes } from './http/public.ts';
 import { authRoutes } from './http/auth.ts';
@@ -185,6 +186,7 @@ export function createApp() {
       fail(res, 413, error.message);
       return;
     }
+    if (error instanceof InvalidInput) return fail(res, error.status, error.message, { code: error.code });
     if (error instanceof InvalidJsonBody) return fail(res, 400, error.message);
     if (error instanceof RestoreGenerationConflict) {
       fail(res, 409, 'restore generation mismatch');

@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { readPushRegistration, readPushRemoval } from './schemas/push.ts';
 import { raw } from './route.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
 import { AccountService } from '../accounts.ts';
 import { PushStore, pushTimezoneKey } from '../push.ts';
-import { readBody, send, fail } from './response.ts';
+import { send, fail } from './response.ts';
 import { requireCtx } from './credentials.ts';
 
 export const pushRoutes: FastifyPluginAsync = async (app) => {
@@ -18,13 +19,11 @@ export const pushRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/push/register', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as { token?: unknown; platform?: unknown; zone?: unknown } | undefined;
-    const token = typeof body?.token === 'string' ? body.token.trim() : '';
+    const body = await readPushRegistration(req);
+    const token = body.token.trim();
     if (token === '' || token.length > 4096) return fail(res, 400, 'a device token is required');
-    const platform = typeof body?.platform === 'string' && body.platform.trim() !== ''
-      ? body.platform.trim().slice(0, 32)
-      : 'android';
-    const zone = body?.zone;
+    const platform = body.platform?.trim().slice(0, 32) || 'android';
+    const zone = body.zone;
     if (zone !== undefined && !isTimeZone(zone)) return fail(res, 400, 'zone: expected an IANA time zone');
     if (isTimeZone(zone) && !await AccountService.observeDeviceTimezone(ctx, zone, pushTimezoneKey(token))) {
       return fail(res, 400, 'could not save device time zone');
@@ -35,8 +34,8 @@ export const pushRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/push/unregister', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as { token?: unknown } | undefined;
-    const token = typeof body?.token === 'string' ? body.token.trim() : '';
+    const body = await readPushRemoval(req);
+    const token = body.token.trim();
     if (token === '') return fail(res, 400, 'a device token is required');
     await PushStore.unregister(ctx.userId, token);
     return send(res, 200, { ok: true });

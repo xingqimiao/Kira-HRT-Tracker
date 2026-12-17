@@ -16,7 +16,8 @@
     "fastify": "5.12.10",
     "oci-common": "^2.148.0",
     "oci-keymanagement": "^2.148.0",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "typebox": "1.4.10"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

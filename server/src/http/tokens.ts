@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { readTokenCreation, readTokenRename } from './schemas/tokens.ts';
 import { raw, uuidParam } from './route.ts';
 import { AccountService } from '../accounts.ts';
-import { readBody, send, fail } from './response.ts';
+import { send, fail } from './response.ts';
 import { requireSessionCtx } from './credentials.ts';
 
 export const tokensRoutes: FastifyPluginAsync = async (app) => {
@@ -18,10 +19,8 @@ export const tokensRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/tokens', raw(async (req, res) => {
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as { name?: unknown } | undefined;
-    const name = typeof body?.name === 'string' && body.name.trim() !== '' && body.name.length <= 64
-      ? body.name.trim()
-      : 'agent';
+    const body = await readTokenCreation(req);
+    const name = (body.name && body.name.length <= 64 && body.name.trim()) || 'agent';
     const token = await AccountService.mintApiToken(ctx.userId, name);
     // The plaintext is returned exactly once, here. Nothing can read it back
     // afterwards — only its hash is stored.
@@ -40,8 +39,8 @@ export const tokensRoutes: FastifyPluginAsync = async (app) => {
   app.patch(`/api/tokens/${uuidParam}`, raw(async (req, res, { id }) => {
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as { name?: unknown } | undefined;
-    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    const body = await readTokenRename(req);
+    const name = typeof body.name === 'string' ? body.name.trim() || 'agent' : '';
     if (name === '' || name.length > 64) return fail(res, 400, 'a name between 1 and 64 characters is required');
     const renamed = await AccountService.renameApiToken(ctx.userId, id, name);
     if (!renamed) return fail(res, 404, 'no such token');

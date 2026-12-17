@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { readApplication, readSupporterRename } from './schemas/supporters.ts';
 import { raw, rejectOtherMethods, uuidParam } from './route.ts';
 import { getConfig } from '../config.ts';
 import {
@@ -67,18 +68,16 @@ export const supportersRoutes: FastifyPluginAsync = async (app) => {
       || rateLimited(`supporters:${ip}`, 10, 3_600_000)) {
       return fail(res, 429, 'too many applications; try again later', { code: 'RATE_LIMITED' });
     }
-    const body = (await readBody(req, 8_192)) as
-      | { txHash?: unknown; name?: unknown; turnstileToken?: unknown }
-      | undefined;
+    const body = await readApplication(req);
 
     // Human check before any outbound chain call: Turnstile is configured in
     // production, and a bot should not be able to spend the RPC budget.
-    const human = await verifyTurnstile(body?.turnstileToken, 'donate', ip);
+    const human = await verifyTurnstile(body.turnstileToken, 'donate', ip);
     if (!human.ok) {
       return fail(res, 403, human.error, { code: 'TURNSTILE' });
     }
 
-    const result = await applySupporter(body?.txHash, body?.name);
+    const result = await applySupporter(body.txHash, body.name);
     if (!result.ok) {
       const status = result.code === 'duplicate_tx'
         ? 409
@@ -289,8 +288,8 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
   // Afdian orders arrive without a name and BMC names can be hostile; this is
   // how a row is given the name that will actually be published.
   app.patch(`/${uuidParam}`, raw(async (req, res, { id }) => {
-    const body = (await readBody(req, 4_096)) as { name?: unknown } | undefined;
-    const renamed = await renameSupporter(id, body?.name);
+    const body = await readSupporterRename(req);
+    const renamed = await renameSupporter(id, body.name);
     if (!renamed.ok) {
       return fail(res, renamed.error === 'not_found' ? 404 : 400, renamed.message, {
         code: SUPPORTER_CODES[renamed.error] ?? 'INVALID_REQUEST',
