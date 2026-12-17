@@ -35,9 +35,17 @@ means. The failure this avoids is the obvious one: a web path and an agent path
 that validate differently, compute differently, and drift apart until a bug exists
 on one side only.
 
-Concretely, `server/src/http.ts` and `server/src/mcp.ts` contain no business rules.
+Concretely, `server/src/http.ts` (and its route modules under `server/src/http/*`) and `server/src/mcp.ts` contain no business rules.
 If either needs to know how a record is validated or how a curve is computed, that
-logic belongs in `core.ts`.
+logic belongs in `core.ts`. Account lifecycle logic lives under `server/src/accounts/*`
+behind the `AccountService` facade in `server/src/accounts.ts`.
+
+Cross-tier domain rules shared between the web app and the server (time zones,
+medication plan scheduling, supporter validation, password strength) live in the
+platform-neutral `shared/` directory (`shared/tsconfig.json`, `strict: true`).
+`scripts/check-architecture.mjs` enforces the dependency direction during builds:
+`server/src/**` may not import frontend `src/utils|components|pages|hooks|services`,
+`shared/**` may not touch DOM/Node globals, and `src/**` may not import `server/`.
 
 ## Decisions, and what they cost
 
@@ -518,10 +526,6 @@ does not scan the tables on every request.
 
 ## Not yet done
 
-- **The web app's UI for the auth flow.** The API is complete and tested; the React
-  screens that call it (the sign-in and registration form, the binding screen, the X
-  callback landing routes) are not written. The routes the server redirects to are
-  `/auth/x/callback` and `/auth/google/callback`.
 - **The README's privacy claim** needs updating, per the section above.
 
 ## Deployment

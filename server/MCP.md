@@ -266,7 +266,7 @@ the agent's key came from the deployment's copy, not from the password. Signing 
 |---|---|
 | A `hrt_` token reaches records without a live unlock | `server/src/accounts.ts:392`, `resolveApiContext` → `serverDekFor` → `unwrapWithServer` in `server/src/session.ts` |
 | A token is permanent by default | `server/src/accounts.ts`, `mintApiToken` — `expires_at` is NULL unless a caller passes `ttlDays` |
-| Sign-out does not stop a token | `server/src/http.ts`, `/auth/logout` → `AccountService.lock` → `closeSession`, which only removes a `ks_` unlock |
+| Sign-out does not stop a token | `server/src/http/auth.ts`, `/auth/logout` → `AccountService.lock` → `closeSession`, which only removes a `ks_` unlock |
 | The only refusal is a deployment with no server copy of the key | `resolveApiContext` in `server/src/accounts.ts` returns `{ denied: 'locked' }`; `withContext` in `server/src/mcp.ts` turns it into a readable tool error |
 | Shares exclude labs and weight | `server/src/shares.ts`, `assertShareable`; `server/test/shares.test.ts` |
 | The tool surface is what it says | `server/test/mcp.protocol.test.ts` asserts the full name set and the exact count, and that `hrt_reference`'s own catalogue equals what `tools/list` returns |
