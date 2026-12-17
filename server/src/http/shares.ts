@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { readShareAccess, readNewShare, readLiveShare } from './schemas/shares.ts';
 import { raw, uuidParam } from './route.ts';
 import { getConfig } from '../config.ts';
 import { ShareService } from '../shares.ts';
 import type { ApiCode } from '../types.ts';
-import { readBody, send, fail } from './response.ts';
+import { send, fail } from './response.ts';
 import { clientIp, rateLimited } from './rateLimit.ts';
 import { requireCtx } from './credentials.ts';
 
@@ -22,13 +23,11 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
     if (rateLimited(`share:${clientIp(req)}`, limits.login, limits.windowMs)) {
       return fail(res, 429, 'too many attempts; try again shortly');
     }
-    const body = (await readBody(req, 16_384)) as
-      | { token?: unknown; password?: unknown; viewerPass?: unknown }
-      | undefined;
-    const result = await ShareService.access(body?.token, body?.password, body?.viewerPass);
+    const body = await readShareAccess(req);
+    const result = await ShareService.access(body.token, body.password, body.viewerPass);
     if (!result.ok) {
       if (result.error === 'locked') {
-        const retryAfter = (result as { retryAfterSeconds?: number }).retryAfterSeconds ?? 900;
+        const retryAfter = 'retryAfterSeconds' in result ? result.retryAfterSeconds : 900;
         res.setHeader('Retry-After', String(retryAfter));
         return fail(res, 429, 'too many wrong passwords; share is temporarily locked', {
           code: 'SHARE_LOCKED',
@@ -63,16 +62,14 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/shares', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as
-      | { snapshot?: unknown; sealed?: unknown; mode?: unknown; password?: unknown; expiresAt?: unknown; live?: unknown }
-      | undefined;
+    const body = await readNewShare(req);
     const result = await ShareService.create(ctx.userId, {
-      snapshot: body?.snapshot,
-      sealed: body?.sealed,
-      mode: body?.mode,
-      password: body?.password,
-      expiresAt: body?.expiresAt,
-      live: body?.live,
+      snapshot: body.snapshot,
+      sealed: body.sealed,
+      mode: body.mode,
+      password: body.password,
+      expiresAt: body.expiresAt,
+      live: body.live,
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 201, result.value);
@@ -81,14 +78,12 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
   app.put('/api/shares/live', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as
-      | { shareId?: unknown; sealed?: unknown; mode?: unknown; snapshot?: unknown }
-      | undefined;
+    const body = await readLiveShare(req);
     const result = await ShareService.syncLive(ctx.userId, {
-      shareId: body?.shareId,
-      sealed: body?.sealed,
-      mode: body?.mode,
-      snapshot: body?.snapshot,
+      shareId: body.shareId,
+      sealed: body.sealed,
+      mode: body.mode,
+      snapshot: body.snapshot,
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 200, result.value);

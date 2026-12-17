@@ -464,6 +464,19 @@ percent decoding, before calling those handlers. The MCP transport lives in
 `src/http/mcp.ts` and passes the stream to the MCP SDK. Keep the stream available
 for that adapter and for webhooks that verify signatures over the original bytes.
 
+JSON request readers in `src/http/schemas/` use TypeBox and the shared
+`jsonInput` helper in `src/http/input.ts`. Call the reader at the point where the
+handler may consume the body, after its authentication and rate checks. Each
+reader declares its own byte limit when it differs from the default. Validation
+preserves extra client fields and checks types without coercion. Errors use
+the API's existing envelope and omit submitted values and validator diagnostics.
+
+Domain checks remain in the services used by HTTP and MCP. For example, the
+batch reader checks the records array and the optional boolean `echoState`.
+The service reports invalid rows individually. Restore instead validates the
+whole backup before committing it. Payment callbacks retain their provider-specific
+parsing, signature checks and acknowledgement formats.
+
 The reason this matters is not tidiness. Both services have their own `/health` and
 their own `auth/x/callback`, and a collision between two OAuth callbacks fails in the
 worst possible way: silently, by redeeming one app's authorization codes against the

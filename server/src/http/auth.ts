@@ -1,4 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
+import {
+  readRegistration, readLogin, readPasswordChange, readRotation,
+  readExchange, readRevocation, readDeletion, readBinding,
+} from './schemas/auth.ts';
 import { raw, uuidParam } from './route.ts';
 import type { ServerResponse } from 'node:http';
 import { getConfig } from '../config.ts';
@@ -8,7 +12,7 @@ import { RecordService } from '../records.ts';
 import { getPool } from '../db.ts';
 import { listUserSessions, revokeSessions, revokeOtherSessions } from '../session.ts';
 import { verifyTurnstile } from '../turnstile.ts';
-import { readBody, send, fail } from './response.ts';
+import { send, fail } from './response.ts';
 import { clientIp, rateLimited } from './rateLimit.ts';
 import { bearer, contextFor, requireSessionCtx } from './credentials.ts';
 
@@ -93,15 +97,13 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (rateLimited(`register:${clientIp(req)}`, limits.register, limits.windowMs)) {
       return fail(res, 429, 'too many attempts; try again shortly');
     }
-    const body = (await readBody(req)) as
-      | { username?: unknown; password?: unknown; turnstile_token?: unknown; persistent?: unknown }
-      | undefined;
+    const body = await readRegistration(req);
     // Human verification first: it is the cheapest rejection and it must gate
     // account creation, not sit after it.
-    const human = await verifyTurnstile(body?.turnstile_token, 'register', clientIp(req));
+    const human = await verifyTurnstile(body.turnstile_token, 'register', clientIp(req));
     if (!human.ok) return fail(res, 403, human.error);
-    const result = await AccountService.register(body?.username, body?.password, {
-      persistent: body?.persistent === true,
+    const result = await AccountService.register(body.username, body.password, {
+      persistent: body.persistent === true,
     });
     if (!result.ok) return fail(res, 400, result.error);
     await AccountService.recordAuthEvent(result.value.userId, 'register', clientIp(req));
@@ -121,12 +123,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (rateLimited(`login:${clientIp(req)}`, limits.login, limits.windowMs)) {
       return fail(res, 429, 'too many attempts; try again shortly');
     }
-    const body = (await readBody(req)) as
-      | { username?: unknown; password?: unknown; persistent?: unknown; device_pass?: unknown }
-      | undefined;
-    const result = await AccountService.unlock(body?.username, body?.password, {
-      persistent: body?.persistent === true,
-      devicePass: body?.device_pass,
+    const body = await readLogin(req);
+    const result = await AccountService.unlock(body.username, body.password, {
+      persistent: body.persistent === true,
+      devicePass: body.device_pass,
     });
     if (!result.ok) {
       return fail(res, 401, result.error);
@@ -157,8 +157,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (rateLimited(`password:${ctx.userId}`, 10, 60_000)) {
       return fail(res, 429, 'too many attempts, try again later');
     }
-    const body = (await readBody(req)) as { current_password?: unknown; new_password?: unknown } | undefined;
-    const result = await AccountService.changePassword(ctx, body?.current_password, body?.new_password);
+    const body = await readPasswordChange(req);
+    const result = await AccountService.changePassword(ctx, body.current_password, body.new_password);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
   }));
@@ -176,11 +176,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
     const ctx = await contextFor(req);
     if (!ctx) return fail(res, 401, 'authentication required');
-    const body = (await readBody(req)) as { password?: unknown } | undefined;
+    const body = await readRotation(req);
     if (rateLimited(`rotate-account:${ctx.userId}`, limits.login, limits.windowMs)) {
       return fail(res, 429, 'too many attempts, try again later');
     }
-    const result = await AccountService.rotateKeys(ctx, body?.password);
+    const result = await AccountService.rotateKeys(ctx, body.password);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true, records: result.value.records, unreadable: result.value.unreadable });
   }));
@@ -250,9 +250,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   app.post('/auth/google/exchange', raw(async (req, res) => {
-    const body = (await readBody(req)) as { code?: unknown } | undefined;
-    const result = await AccountService.completeProviderSignIn('google', body?.code, {
-      persistent: (body as { persistent?: unknown } | undefined)?.persistent === true,
+    const body = await readExchange(req);
+    const result = await AccountService.completeProviderSignIn('google', body.code, {
+      persistent: body.persistent === true,
     });
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, {
@@ -318,9 +318,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   app.post('/auth/x/exchange', raw(async (req, res) => {
-    const body = (await readBody(req)) as { code?: unknown } | undefined;
-    const result = await AccountService.completeProviderSignIn('x', body?.code, {
-      persistent: (body as { persistent?: unknown } | undefined)?.persistent === true,
+    const body = await readExchange(req);
+    const result = await AccountService.completeProviderSignIn('x', body.code, {
+      persistent: body.persistent === true,
     });
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, {
@@ -345,17 +345,15 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
     const token = bearer(req) ?? null;
-    const body = (await readBody(req)) as { ids?: unknown; all_others?: unknown } | undefined;
+    const body = await readRevocation(req);
 
-    if (body?.all_others === true) {
+    if (body.all_others === true) {
       return send(res, 200, { revoked: await revokeOtherSessions(ctx.userId, token) });
     }
 
     // A row in the UI stands for a device, which can hold more than one unlock, so
     // the request carries every id behind that row.
-    const ids = Array.isArray(body?.ids)
-      ? body.ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
-      : [];
+    const ids = body.ids?.filter((id): id is string => typeof id === 'string' && id.length > 0) ?? [];
     if (ids.length === 0) return fail(res, 400, 'ids: required');
     // Revoking the caller's own session is allowed rather than refused: a client that
     // asked for it is a client that is about to drop its token anyway.
@@ -370,11 +368,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as
-      | { password?: unknown; reason?: unknown }
-      | undefined;
-    const result = await AccountService.deleteAccount(ctx, body?.password, {
-      reason: body?.reason,
+    const body = await readDeletion(req);
+    const result = await AccountService.deleteAccount(ctx, body.password, {
+      reason: body.reason,
     });
     if (!result.ok) {
       return fail(res, 400, result.error);
@@ -508,12 +504,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   app.post('/auth/credentials/bind', raw(async (req, res) => {
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
-    const body = (await readBody(req)) as {
-      username?: unknown;
-      password?: unknown;
-      current_password?: unknown;
-    } | undefined;
-    const result = await AccountService.bindCredentials(ctx, body?.username, body?.password, body?.current_password);
+    const body = await readBinding(req);
+    const result = await AccountService.bindCredentials(ctx, body.username, body.password, body.current_password);
     if (!result.ok) {
       // A name another account holds is a conflict, not a bad request; the form
       // renders the two differently.
