@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, isAbsolute } from 'node:path';
 
 import pg from 'pg';
+import { resourceLimits } from './config.ts';
 
 /**
  * The directory this module runs from.
@@ -40,8 +41,23 @@ export function getPool(config?: DbConfig): pg.Pool {
   if (!url) {
     throw new Error('DATABASE_URL is required (e.g. postgres://user:pass@localhost:5432/hrt)');
   }
-  pool = new pg.Pool({ connectionString: url, max: config?.max ?? 10 });
+  pool = new pg.Pool({
+    connectionString: url,
+    max: config?.max ?? 10,
+    connectionTimeoutMillis: resourceLimits().poolTimeoutMs,
+  });
+  // pg removes failed idle clients. An unhandled pool error would exit Node.
+  pool.on('error', () => console.error('[hrt] idle database connection lost'));
   return pool;
+}
+
+// pg-pool reports these acquisition failures without a SQLSTATE. Limit the
+// retryable classification to errors raised before a query gets a connection.
+export function isPoolTimeout(error: unknown): boolean {
+  return error instanceof Error && (
+    error.message === 'timeout exceeded when trying to connect' ||
+    error.message === 'Connection terminated due to connection timeout'
+  );
 }
 
 /** Run schema.sql. Idempotent — every statement is CREATE ... IF NOT EXISTS. */

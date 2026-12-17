@@ -15,7 +15,6 @@
 import { readFileSync } from 'node:fs';
 import type { TrustedIpSource } from './clientIp.ts';
 
-import { getPool } from './db.ts';
 import { kmsEndpointError, kmsKeyIdError, type KmsConfig } from './kms.ts';
 
 export interface XOAuthConfig {
@@ -63,7 +62,17 @@ export interface FcmConfig {
   graceMinutes: number;
 }
 
+const defaults = {
+  httpConcurrency: 64,
+  requestTimeoutMs: 120_000,
+  poolTimeoutMs: 5_000,
+  passwordConcurrency: 4,
+  oauthTimeoutMs: 10_000,
+  oauthConcurrency: 8,
+};
+
 export interface Config {
+  resources?: typeof defaults;
   /** Where the web app lives. Used for the CORS allowlist and OAuth bounce targets. */
   publicOrigin: string;
   /** This server's own public origin — the OAuth callback host. */
@@ -178,6 +187,13 @@ class ConfigError extends Error {
     super(message);
     this.name = 'ConfigError';
   }
+}
+
+// Node timers above the signed 32-bit range can fire almost immediately.
+function resourceLimit(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const value = positiveInt(env[name], fallback, name);
+  if (value > 2_147_483_647) throw new ConfigError(`${name} exceeds the supported range`);
+  return value;
 }
 
 /** Parse a positive integer from the environment, or the fallback when unset. */
@@ -452,6 +468,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     afdianSyncMinutes,
     sessionTtlMinutes,
     rateLimits,
+    resources: {
+      httpConcurrency: resourceLimit(env, 'HTTP_MAX_IN_FLIGHT', defaults.httpConcurrency),
+      requestTimeoutMs: resourceLimit(env, 'HTTP_REQUEST_TIMEOUT_MS', defaults.requestTimeoutMs),
+      poolTimeoutMs: resourceLimit(env, 'DB_CONNECTION_TIMEOUT_MS', defaults.poolTimeoutMs),
+      passwordConcurrency: resourceLimit(env, 'PASSWORD_MAX_CONCURRENT', defaults.passwordConcurrency),
+      oauthTimeoutMs: resourceLimit(env, 'OAUTH_TIMEOUT_MS', defaults.oauthTimeoutMs),
+      oauthConcurrency: resourceLimit(env, 'OAUTH_MAX_CONCURRENT', defaults.oauthConcurrency),
+    },
     trustedIpSource,
     restoreEnabled,
   };
@@ -499,6 +523,12 @@ function loadFcm(env: NodeJS.ProcessEnv): FcmConfig | null {
 }
 
 let cached: Config | null = null;
+
+// The CLI loads configuration before starting work. Standalone helpers and
+// tests can also use the resource defaults without a complete deployment.
+export function resourceLimits(): Readonly<typeof defaults> {
+  return cached?.resources ?? defaults;
+}
 
 /** Process-wide config. Throws on first use if the environment is unusable. */
 export function getConfig(): Config {

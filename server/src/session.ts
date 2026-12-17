@@ -34,7 +34,12 @@ import { createHash, createHmac } from 'node:crypto';
 import { getConfig } from './config.ts';
 import { getPool } from './db.ts';
 import { wrapKey, unwrapKey, type KeyEnvelope } from './keyProvider.ts';
-import { deriveCloudKey, encryptCloudPayload, decryptCloudPayload, isCloudEncrypted } from './engine.ts';
+import { CapacityExceeded, runPasswordWork } from './capacity.ts';
+import { deriveCloudKey as deriveKey, encryptCloudPayload, decryptCloudPayload, isCloudEncrypted } from './engine.ts';
+
+function deriveCloudKey(password: string, userId: string): Promise<string> {
+  return runPasswordWork(() => deriveKey(password, userId));
+}
 
 /** A wrapped DEK as stored server-side. Identical envelope to a cloud backup. */
 export type WrappedKey = { cloud: 1; iv: string; data: string };
@@ -93,7 +98,8 @@ export async function unwrapDek(
   let kek: string;
   try {
     kek = await deriveCloudKey(password, userId);
-  } catch {
+  } catch (error) {
+    if (error instanceof CapacityExceeded) throw error;
     // `crypto.subtle` unavailable (non-secure origin). No key is better than a
     // wrong one, and every read path already handles "locked".
     return null;
@@ -193,7 +199,8 @@ async function unwrapEnvelope(
   let kek: string;
   try {
     kek = await deriveKek();
-  } catch {
+  } catch (error) {
+    if (error instanceof CapacityExceeded) throw error;
     // `crypto.subtle` unavailable, or an unusable server secret. No key is better
     // than a wrong one, and every read path already handles "locked".
     return null;
