@@ -1,12 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { readShareAccess, readNewShare, readLiveShare } from './schemas/shares.ts';
 import { raw, uuidParam } from './route.ts';
-import { getConfig } from '../config.ts';
 import { ShareService } from '../shares.ts';
 import type { ApiCode } from '../types.ts';
 import { send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
-import { requireCtx } from './credentials.ts';
+import { ipLimits } from './rateLimit.ts';
+import { accountRoute } from './credentials.ts';
 
 export const sharesRoutes: FastifyPluginAsync = async (app) => {
   // --- Shares ----------------------------------------------------------
@@ -18,11 +17,7 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
   //
   // It is rate-limited by IP with headroom for live-polling (60/min), while brute-force
   // password guessing is prevented by link-scoped exponential lockout on the share row.
-  app.post('/api/shares/access', raw(async (req, res) => {
-    const limits = getConfig().rateLimits;
-    if (rateLimited(`share:${clientIp(req)}`, limits.login, limits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
+  app.post('/api/shares/access', { onRequest: ipLimits.share }, raw(async (req, res) => {
     const body = await readShareAccess(req);
     const result = await ShareService.access(body.token, body.password, body.viewerPass);
     if (!result.ok) {
@@ -53,15 +48,11 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 200, result.value);
   }));
 
-  app.get('/api/shares', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.get('/api/shares', accountRoute(async (ctx, _req, res) => {
     return send(res, 200, { shares: await ShareService.list(ctx.userId) });
   }));
 
-  app.post('/api/shares', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/shares', accountRoute(async (ctx, req, res) => {
     const body = await readNewShare(req);
     const result = await ShareService.create(ctx.userId, {
       snapshot: body.snapshot,
@@ -75,9 +66,7 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 201, result.value);
   }));
 
-  app.put('/api/shares/live', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.put('/api/shares/live', accountRoute(async (ctx, req, res) => {
     const body = await readLiveShare(req);
     const result = await ShareService.syncLive(ctx.userId, {
       shareId: body.shareId,
@@ -89,9 +78,7 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 200, result.value);
   }));
 
-  app.delete(`/api/shares/${uuidParam}`, raw(async (req, res, { id }) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.delete(`/api/shares/${uuidParam}`, accountRoute(async (ctx, _req, res, { id }) => {
     const removed = await ShareService.revoke(ctx.userId, id);
     if (!removed) return fail(res, 404, 'no such share');
     return send(res, 200, { ok: true });

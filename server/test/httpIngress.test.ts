@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
-import { setConfigForTesting } from '../src/config.ts';
+import { AccountService } from '../src/accounts.ts';
+import type { AuthContext } from '../src/types.ts';
+import { getConfig, setConfigForTesting } from '../src/config.ts';
 import { createApp, startServer, resetRateLimits } from '../src/http.ts';
 
 function configureIngress() {
@@ -115,4 +117,85 @@ test('HTTP ingress enforces identity boundaries and consistently reports oversiz
         await app.close();
         resetRateLimits();
     }
+});
+
+test('session-only routes refuse agent credentials before resolving a key or reading the body', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    const resolve = t.mock.method(AccountService, 'resolveApiContext', async () => null);
+    for (const url of ['/auth/password', '/auth/account/delete', '/auth/sessions/revoke',
+        '/api/settings/device-timezone', '/api/tokens', '/auth/oauth/google/unlink']) {
+        const response = await app.inject({
+            method: 'POST', url, headers: { authorization: 'Bearer hrt_test' }, payload: '{',
+        });
+        assert.equal(response.statusCode, 403, url);
+        assert.equal(response.json().code, 'FORBIDDEN');
+    }
+    assert.equal(resolve.mock.callCount(), 0);
+});
+
+test('parallel account requests each resolve once and retain their own restore generation', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    const resolve = t.mock.method(AccountService, 'resolveApiContext', async (token: string) => {
+        await new Promise<void>(done => setImmediate(done));
+        return { userId: token.slice(4), recordKey: 'test-only' };
+    });
+    t.mock.method(AccountService, 'getSettings', async (ctx: AuthContext) => ({
+        user: ctx.userId, generation: ctx.restoreGeneration,
+    }));
+    t.mock.method(AccountService, 'hasBoundCredentials', async () => false);
+    await Promise.all(['one', 'two', 'three'].map(async (user, index) => {
+        const response = await app.inject({
+            method: 'GET', url: '/api/settings',
+            headers: { authorization: 'Bearer hrt_' + user, 'x-hrt-restore-generation': String(index) },
+        });
+        assert.deepEqual(response.json(), { user, generation: String(index) });
+    }));
+    assert.equal(resolve.mock.callCount(), 3);
+    const gated = await app.inject({
+        method: 'POST', url: '/api/records', payload: '{', headers: { authorization: 'Bearer hrt_one' },
+    });
+    assert.equal(gated.statusCode, 403);
+    assert.equal(gated.json().code, 'ACCOUNT_INCOMPLETE');
+    assert.equal(resolve.mock.callCount(), 4);
+});
+
+test('OAuth starts share an IP limit across providers and reserve the session check for linking', async t => {
+    configureIngress();
+    setConfigForTesting({ ...getConfig(), rateLimits: { ...getConfig().rateLimits, register: 2 } });
+    const app = createApp();
+    t.after(() => app.close());
+    const start = (url: string) => app.inject({ method: 'GET', url, headers: { authorization: 'Bearer hrt_test' } });
+    // Ordinary login reaches the provider configuration check.
+    assert.equal((await start('/auth/google/start')).json().code, 'NOT_CONFIGURED');
+    assert.equal((await start('/auth/x/start?purpose=link')).statusCode, 403);
+    assert.equal((await start('/auth/google/start?purpose=link')).statusCode, 429);
+    const register = await app.inject({ method: 'POST', url: '/auth/register', payload: '{' });
+    assert.equal(register.statusCode, 400, 'registration has its own counter');
+});
+
+test('rotation charges IP before authentication and account after body validation', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    const resolve = t.mock.method(AccountService, 'resolveApiContext', async () => ({
+        userId: 'same-account', recordKey: 'test-only',
+    }));
+    const rotate = t.mock.method(AccountService, 'rotateKeys', async () => ({
+        ok: false, error: 'password is incorrect',
+    }));
+    const attempt = (ip: string, payload = '{"password":"invalid-test"}') => app.inject({
+        method: 'POST', url: '/auth/keys/rotate', remoteAddress: ip,
+        headers: { authorization: 'Bearer hrt_example' }, payload,
+    });
+    assert.equal((await attempt('192.0.2.1', '{')).statusCode, 400);
+    assert.equal((await attempt('192.0.2.1')).statusCode, 400);
+    assert.equal((await attempt('192.0.2.1')).statusCode, 429);
+    assert.equal(resolve.mock.callCount(), 2);
+    assert.equal((await attempt('192.0.2.2')).statusCode, 400);
+    assert.equal((await attempt('192.0.2.3')).statusCode, 429);
+    assert.equal(rotate.mock.callCount(), 2);
 });

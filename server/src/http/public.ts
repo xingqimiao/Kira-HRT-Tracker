@@ -6,8 +6,8 @@ import { MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from '../mc
 import { AccountService } from '../accounts.ts';
 import { isGoogleConfigured } from '../oauth.ts';
 import { publicStats } from '../records.ts';
-import { send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
+import { send } from './response.ts';
+import { ipLimits } from './rateLimit.ts';
 
 /**
  * Headers for the status page's probe, and the nonce it must echo.
@@ -142,14 +142,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   // --- Public aggregate -------------------------------------------------
-  app.get('/stats', raw(async (req, res) => {
-    // Public and unauthenticated, so it needs its own ceiling: it costs a
-    // handful of sequential scans, and an unthrottled endpoint that counts
-    // every row in the table is a cheap way to load the database. Generous
-    // enough that the status page's polling is nowhere near it.
-    if (rateLimited(`stats:${clientIp(req)}`, 60, 60_000)) {
-      return fail(res, 429, 'too many requests; try again shortly');
-    }
+  app.get('/stats', { onRequest: ipLimits.stats }, raw(async (_req, res) => {
     // No identifiers leave this route — see `publicStats` for what is and is
     // not in the body. The short cache is what keeps a status page's polling
     // from turning into a scan each time.

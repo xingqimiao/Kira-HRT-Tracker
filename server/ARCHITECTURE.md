@@ -464,6 +464,26 @@ percent decoding, before calling those handlers. The MCP transport lives in
 `src/http/mcp.ts` and passes the stream to the MCP SDK. Keep the stream available
 for that adapter and for webhooks that verify signatures over the original bytes.
 
+For protected REST endpoints, register the handler with one of the helpers in
+`src/http/credentials.ts`. Each helper installs a Fastify `preHandler` and passes
+the resolved context to the handler. The context belongs to one request and
+includes the caller's restore generation. It contains key material, so it stays
+out of enumerable request properties.
+
+| Helper | Accepted credentials | Examples |
+| --- | --- | --- |
+| `sessionRoute` | Live web session | Token management, session revocation, account deletion |
+| `accountRoute` | Live session or agent token | Settings, shares, push registration |
+| `boundRoute` | Either credential plus a bound fallback credential | Records, restore, export |
+| `identityRoute` | Either credential, with the existing identity endpoint error message | Account overview, login methods |
+
+The hooks in `src/http/rateLimit.ts` enforce IP limits during `onRequest`, after
+the mount and preflight checks. Each process owns its counters. Google and X
+share the OAuth start counter. Linking requires a web session. A password
+change counts against its account after session authentication. Key rotation
+checks the source IP first, then the caller and request body, then the account
+budget. The tests in `test/httpIngress.test.ts` cover these boundaries.
+
 JSON request readers in `src/http/schemas/` use TypeBox and the shared
 `jsonInput` helper in `src/http/input.ts`. Call the reader at the point where the
 handler may consume the body, after its authentication and rate checks. Each

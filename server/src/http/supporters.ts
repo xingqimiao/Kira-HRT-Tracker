@@ -25,7 +25,7 @@ import {
 import type { ApiCode } from '../types.ts';
 import { verifyTurnstile } from '../turnstile.ts';
 import { RequestBodyTooLarge, readRawBody, readBody, send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
+import { clientIp, ipLimits } from './rateLimit.ts';
 
 /**
  * Supporters already name their failures with a token rather than a sentence
@@ -59,15 +59,8 @@ export const supportersRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 200, { supporters });
   }));
 
-  app.post('/api/supporters/apply', raw(async (req, res) => {
+  app.post('/api/supporters/apply', { onRequest: ipLimits.applications }, raw(async (req, res) => {
     const ip = clientIp(req);
-    // Two gates: a burst limit, then an hourly one. Each attempt can fan out to
-    // four RPC endpoints, so a single script must not be able to spend the shared
-    // chain-verification budget.
-    if (rateLimited(`supporters-burst:${ip}`, 3, 60_000)
-      || rateLimited(`supporters:${ip}`, 10, 3_600_000)) {
-      return fail(res, 429, 'too many applications; try again later', { code: 'RATE_LIMITED' });
-    }
     const body = await readApplication(req);
 
     // Human check before any outbound chain call: Turnstile is configured in
