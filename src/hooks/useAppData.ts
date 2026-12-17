@@ -25,119 +25,19 @@ import { backfillLegacyLabAnalyte, normalizeImportedAnalyte, normalizeImportUnit
 import { importedAdditions } from '../utils/importMerge';
 import { get as secureGet, set as secureSet, remove as secureRemove, flushSecureStore } from '../utils/secureStore';
 import { clearConsumedPlanOverrides, readMedPlans, readMedPlanState, writeMedPlans, setMedPlanOwner, MED_PLAN_CHANGED_EVENT } from '../utils/medPlan';
+import {
+    LOCAL_OWNER,
+    nsFor,
+    modeKeyFor,
+    adoptSignedOutData,
+    loadJSON,
+    type DoseTemplate,
+    type QuickDose,
+    type DoseDayGroup,
+} from './appData/storage';
+import { usePkSimulation } from './appData/usePkSimulation';
 
-/** Namespace used while signed out. Its keys are the original, un-prefixed ones. */
-const LOCAL_OWNER = 'local';
-
-// Storage keys are namespaced by account as well as by HRT mode. Without the
-// account half, a shared device (family tablet, clinic kiosk, installed PWA)
-// showed the previous user's full dose history to whoever signed in next, and
-// the auto-backup then encrypted those records under the new account's key and
-// uploaded them.
-//
-// Signed-out keys keep their original, un-prefixed names, so records written
-// before this change — and by anyone who never signs in — are still found
-// exactly where they were.
-const nsFor = (owner: string, suffix: string) =>
-    owner === LOCAL_OWNER ? `hrt-${suffix}` : `hrt-u${owner}-${suffix}`;
-
-const modeKeyFor = (owner: string, mode: 'transfem' | 'transmasc', suffix: string) =>
-    nsFor(owner, mode === 'transmasc' ? `masc-${suffix}` : suffix);
-
-const MODE_SUFFIXES = ['events', 'lab-results', 'dose-templates', 'quick-doses', 'journal', 'deletions'] as const;
-const SHARED_SUFFIXES = [
-    'weight', 'pk-params', 'cal-method', 'cal-history-mode', 'aa-chart', 'hrt-start',
-    'recheck-intervals', 'ocr-model-tier', 'pk-engine',
-    'weight-at', 'pk-params-at',
-    // The medication plan and its stamp. Until 2.1.0 the plan ignored the account
-    // namespace entirely; the first sign-in after upgrading moves it here.
-    'med-plan', 'med-plan-at',
-    // Which milestone this device has already celebrated, as `YYYY-MM-DD:key`.
-    // Device-local by design — see `pendingMilestone` below.
-    'hrt-milestone',
-    // Which due re-checks this device has closed, per reminder kind — see
-    // `dismissRecheck`. Device-local for the same reason as the milestone.
-    'recheck-dismissed',
-] as const;
-
-/**
- * First sign-in on this device adopts whatever was recorded while signed out.
- *
- * The entries are *moved*, not copied: leaving a copy behind under the
- * signed-out names is exactly the leak this namespacing exists to close, since
- * the next person to use the device would land on them. Adoption is skipped
- * once the account's namespace holds anything, so signing in on a second device
- * can't overwrite records already there.
- */
-function adoptSignedOutData(owner: string): void {
-    if (owner === LOCAL_OWNER) return;
-    const moves: [string, string][] = [];
-    for (const m of ['transfem', 'transmasc'] as const) {
-        for (const s of MODE_SUFFIXES) {
-            moves.push([modeKeyFor(LOCAL_OWNER, m, s), modeKeyFor(owner, m, s)]);
-        }
-    }
-    for (const s of SHARED_SUFFIXES) moves.push([nsFor(LOCAL_OWNER, s), nsFor(owner, s)]);
-
-    // Suffixes that are adopted even when the account already has data.
-    //
-    // `hrt-start` always did: it has a single obvious value and a stale one left
-    // behind would silently win later. `med-plan` joined it in 2.1.0 — the plan was
-    // stored globally until then, so every existing signed-in user has *other*
-    // account data and the all-or-nothing rule would have made their plan vanish on
-    // upgrade. The move still only happens when the account has no plan of its own.
-    //
-    // The clear marker travels with the plan for the same reason its stamp does: a
-    // clear recorded while signed out is a real decision, and splitting the pair
-    // would land the plan in one namespace and the marker in the other.
-    const ADOPT_IF_EMPTY = ['-hrt-start', '-med-plan', '-med-plan-at', '-med-plan-cleared-at'];
-    const hasTargetData = moves.some(([, to]) => secureGet(to) !== null);
-    for (const [from, to] of moves) {
-        const value = secureGet(from);
-        if (value === null) continue;
-        const targetValue = secureGet(to);
-        const perKey = targetValue === null && ADOPT_IF_EMPTY.some(suffix => to.endsWith(suffix));
-        if (!hasTargetData || perKey) {
-            secureSet(to, value);
-            secureRemove(from);
-        }
-    }
-}
-
-export interface DoseTemplate {
-    id: string;
-    name: string;
-    /** Full capsule label for the M3E template strip (drug/custom + amount). */
-    label?: string;
-    /** The dose panel's UI drug id, when the template was saved from it. */
-    drugId?: string;
-    /** Panel mode that owns the template; absent on legacy rows. */
-    mode?: 'mtf' | 'ftm';
-    route: Route;
-    ester: Ester;
-    doseMG: number;
-    extras: any;
-    createdAt: number;
-    /** Epoch ms of the last edit — see DoseEvent.updatedAt. */
-    updatedAt?: number;
-}
-
-export interface QuickDose {
-    id: string;
-    route: Route;
-    ester: Ester;
-    value: number;
-    createdAt: number;
-}
-
-/** One day's worth of dose records, as the history list renders them. */
-export interface DoseDayGroup {
-    /** Stable "YYYY-MM-DD" identity. For grouping and React keys, never for display. */
-    key: string;
-    /** What the section heading shows, in the reader's language. */
-    label: string;
-    events: DoseEvent[];
-}
+export type { DoseTemplate, QuickDose, DoseDayGroup };
 
 export const useAppData = (
     showDialog: (type: 'alert' | 'confirm', message: string, onConfirm?: () => void) => void,
@@ -175,13 +75,6 @@ export const useAppData = (
         window.addEventListener(MED_PLAN_CHANGED_EVENT, reread);
         return () => window.removeEventListener(MED_PLAN_CHANGED_EVENT, reread);
     }, []);
-
-    const loadJSON = <T,>(key: string, fallback: T): T => {
-        try {
-            const s = secureGet(key);
-            return s ? (JSON.parse(s) as T) : fallback;
-        } catch { return fallback; }
-    };
 
     // --- Deletion log ------------------------------------------------------
     // Cloud sync unions records by id, so without a record of what was deleted
@@ -478,7 +371,6 @@ export const useAppData = (
         } catch { return null; }
     });
 
-    const [simulation, setSimulation] = useState<SimulationResult | null>(null);
     const [currentTime, setCurrentTime] = useState(new Date());
 
     // --- Effects ---
@@ -641,92 +533,26 @@ export const useAppData = (
         return () => clearInterval(timer);
     }, []);
 
-    useEffect(() => {
-        if (events.length > 0) {
-            // Through the registry, so the selected engine computes the curve. The
-            // built-in engine is what `activeEngine` holds until the Transmtf engine
-            // is asked for and fetched, so this line is unchanged for anyone who
-            // never switches.
-            //
-            // `pkParams` is a dependency even though it is not an argument: the
-            // overrides reach the engine through a module-level global
-            // (`applyPKOverrides`), applied by the effect above this one. Without it
-            // in the list, saving new parameters updated that global and nothing
-            // recomputed — the curve kept the old shape until some unrelated edit
-            // changed `events`, which is why it looked like the parameters did
-            // nothing. The effect above runs first in declaration order, so the
-            // global is already current when this one reads it.
-            setSimulation(activeEngine.runSimulation(events, weight));
-        } else {
-            setSimulation(null);
-        }
-    }, [events, weight, pkParams, activeEngine]);
-
-    // --- Derived State ---
-    // Self-learning calibration: fits a personal amplitude (+ clearance, for the
-    // EKF/MIPD models) to the user's labs via the selected estimator and history
-    // mode. Returns the scale function plus the learned parameters and per-lab
-    // comparison used by the Lab page UI.
-    const calibration = useMemo(() => {
-        return activeEngine.computeCalibration(simulation, events, weight, labResults, calibrationMethod, calibrationHistoryMode);
-    }, [simulation, events, weight, labResults, calibrationMethod, calibrationHistoryMode, activeEngine]);
-    const calibrationFn = calibration.factorFn;
-    const calibrationOffsetFn = calibration.offsetFn;
-
-    /**
-     * Fit one (method, historyMode) on demand, with the engine in use and the data in
-     * force. The calibration settings page's card previews call this for the models you
-     * are *not* currently on, so a preview uses the same engine and inputs as the real
-     * `calibration` above and cannot disagree with it.
-     */
-    const calibrateFor = useCallback(
-        (m: CalibrationMethod, hm: CalibrationHistoryMode) =>
-            activeEngine.computeCalibration(simulation, events, weight, labResults, m, hm),
-        [simulation, events, weight, labResults, activeEngine],
-    );
-
-    /**
-     * The peak concentration each recent dose produces on its own.
-     *
-     * The order book's depth bar is "how big is this dose's *hormone contribution*",
-     * not its raw mg — two 5 mg doses can differ by route and ester — so each dose is
-     * simulated in isolation and the curve's maximum is taken. Only the newest window
-     * the list can show is computed. The engine and body weight are the same ones the
-     * chart uses, so the bars and the curve agree on what a dose does.
-     *
-     * Anti-androgens are not modelled (their series is structurally zero), so they get
-     * no bar. `pkParams` is a dependency though not an argument, for the same reason
-     * the curve memo lists it: overrides reach the engine through a module global.
-     */
-    const dosePeaks = useMemo(() => {
-        const out: Record<string, number> = {};
-        const recent = events
-            .filter(e => e.route !== Route.patchRemove)
-            .slice()
-            .sort((a, b) => b.timeH - a.timeH)
-            .slice(0, 16);
-        for (const e of recent) {
-            if (isAntiandrogen(e.ester)) { out[e.id] = 0; continue; }
-            const sim = activeEngine.runSimulation([e], weight);
-            const series = isTransmasc ? sim?.concNGdL_T : sim?.concPGmL_E2;
-            out[e.id] = series && series.length ? Math.max(...series) : 0;
-        }
-        return out;
-    }, [events, weight, pkParams, activeEngine, isTransmasc]);
-
-    const currentLevel = useMemo(() => {
-        if (!simulation) return 0;
-        const h = currentTime.getTime() / 3600000;
-        const baseE2 = activeEngine.interpolateConcentration_E2(simulation, h) || 0;
-        return baseE2 * calibrationFn(h) + (calibrationOffsetFn?.(h) ?? 0);
-    }, [simulation, currentTime, calibrationFn, calibrationOffsetFn, activeEngine]);
-
-    // Total testosterone (ng/dL) at the current time — only meaningful in transmasc mode.
-    const currentT = useMemo(() => {
-        if (!simulation) return 0;
-        const h = currentTime.getTime() / 3600000;
-        return activeEngine.interpolateConcentration_T(simulation, h) || 0;
-    }, [simulation, currentTime, activeEngine]);
+    const {
+        simulation,
+        calibration,
+        calibrationFn,
+        calibrationOffsetFn,
+        calibrateFor,
+        dosePeaks,
+        currentLevel,
+        currentT,
+    } = usePkSimulation({
+        events,
+        labResults,
+        weight,
+        pkParams,
+        activeEngine,
+        calibrationMethod,
+        calibrationHistoryMode,
+        isTransmasc,
+        currentTime,
+    });
 
     // One section per local calendar day, newest first.
     //

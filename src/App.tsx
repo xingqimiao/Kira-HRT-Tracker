@@ -12,22 +12,14 @@ import { useDialog, DialogProvider } from './contexts/DialogContext';
 import { HRTModeProvider, useHRTMode } from './contexts/HRTModeContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import { APP_VERSION, AppTheme, ChartStyle, KeyColor, normalizeChartStyle } from './constants';
-import { DoseEvent, decompressData, encryptData, decryptData } from '../logic';
-import { detectForeignFormat, convertForeignPayload, type ForeignSource } from './utils/foreignImport';
-import { parseBackupImport } from './utils/parseBackupImport';
-import { applyLegacyAnalyteToPayload, countLegacyLabs } from './utils/labAnalyteImport';
-import { toLegacyExport } from './utils/legacyExport';
-import { gelProductsForMerge, readGelProducts, writeGelProductsDurably } from './utils/gelProducts';
-import { decryptFeatherline, mapFeatherlineSnapshot, FeatherlineError } from './utils/featherlineBackup';
+import { DoseEvent } from '../logic';
 import type { Lang } from './i18n/types';
 import { useAppData } from './hooks/useAppData';
-import { normalizeSyncState } from './utils/syncMerge';
-import type { ImportMode } from './components/ImportSection';
+import { useBackupImportExport } from './hooks/useBackupImportExport';
 import { useAppNavigation, ViewKey } from './hooks/useAppNavigation';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { useCoreSync } from './hooks/useCoreSync';
 import { onAppSettingsApplied } from './utils/appSettings';
-import { saveTextFile } from './utils/saveFile';
 import { get as secureGet, set as secureSet, consumeMissingKeyRecovery } from './utils/secureStore';
 import { setAuthLandingIntent, takeAuthLandingIntent } from './utils/authLandingIntent';
 
@@ -382,7 +374,6 @@ const AppContent = () => {
     const [isWeightModalOpen, setIsWeightModalOpen] = useState(false);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingEvent, setEditingEvent] = useState<DoseEvent | null>(null);
-    const [isPasswordInputOpen, setIsPasswordInputOpen] = useState(false);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
     // The overview's FAB opens the saved-dose sheet; the page owns its contents.
@@ -398,29 +389,6 @@ const AppContent = () => {
         setIsLabScanOpen(false);
     }, [currentView]);
     const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false);
-    /**
-     * A file waiting on a password.
-     *
-     * Two kinds, because they need different decrypt paths: a JSON envelope (ours,
-     * Oyama's, Transmtf's) is text handed to `decryptData`, while a Featherline
-     * backup is a binary container whose Argon2/AES work lives in its own module.
-     * The bytes are held rather than re-read because a File cannot be re-read from a
-     * state setter.
-     */
-    const [pendingImport, setPendingImport] = useState<
-        { kind: 'json'; text: string } | { kind: 'featherline'; bytes: Uint8Array } | null
-    >(null);
-    /**
-     * Decrypted plaintext waiting for the review a plaintext file would have got
-     * before the password step.
-     *
-     * `previewImport` cannot count a password-protected file, so the import page
-     * skipped its review entirely and a legacy backup could never reach the
-     * unit-mapping switch — it was applied with every lab untyped. Once the file is
-     * open the plaintext is handed back to the page, which runs the ordinary
-     * preview on it. `nonce` distinguishes two imports of identical contents.
-     */
-    const [importReview, setImportReview] = useState<{ data: string; nonce: number } | null>(null);
 
     // --- Auto-sync preference ---
     // Storage key kept from when this only ever uploaded, so an existing
@@ -599,6 +567,31 @@ const AppContent = () => {
     ]), []);
 
 
+    const {
+        isPasswordInputOpen,
+        setIsPasswordInputOpen,
+        importReview,
+        setImportReview,
+        previewImport,
+        restorePreviewFor,
+        importEventsFromJson,
+        handlePasswordSubmit,
+        handleQuickExport,
+        handleExportConfirm,
+    } = useBackupImportExport({
+        mode,
+        currentView,
+        eventsCount: events.length,
+        labResultsCount: labResults.length,
+        t,
+        showDialog,
+        buildExportPayload,
+        countInvalidImport,
+        mergeImportedData,
+        restoreToCloud: coreSyncState.restoreToCloud,
+        previewRestore: coreSyncState.previewRestore,
+    });
+
     // --- Modal Logic Wrappers ---
 
     useEffect(() => {
@@ -633,267 +626,7 @@ const AppContent = () => {
     useEffect(() => installNativeBack(), []);
     useEffect(() => installNativeLinkInterceptor(), []);
 
-
-    /**
-     * Convert a payload that has been decrypted or was never encrypted, and hand it
-     * to the merge. Shared by the plain path and the post-password path so a
-     * converted foreign file and a native one cannot take different routes.
-     *
-     * `source` is only used for what the user is told: an Oyama or Kira file needs no
-     * transformation (the fork means the shapes already agree), a Transmtf file needs
-     * its unsupported `gelProducts` dropped and reported.
-     */
-    const applyImportedPayload = async (
-        parsed: unknown,
-        source: ForeignSource | null,
-        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
-    ): Promise<boolean> => {
-        const { payload, gelProducts } = convertForeignPayload(parsed, source ?? 'kira');
-        const versioned = payload as { version?: unknown; meta?: { version?: unknown } } | null;
-        if (Number(versioned?.version) > 1 || Number(versioned?.meta?.version) > 3) {
-            showDialog('alert', t('account.merge_failed'));
-            return false;
-        }
-        const invalid = countInvalidImport(payload, opts);
-        if (invalid > 0) {
-            showDialog('alert', t('import.invalid_records').replace('{n}', String(invalid)));
-            return false;
-        }
-        const newGelProducts = gelProducts ? gelProductsForMerge(gelProducts) : [];
-        if (newGelProducts === null) {
-            showDialog('alert', t('import.gel_products_conflict'));
-            return false;
-        }
-        const existingProducts = readGelProducts();
-        if (newGelProducts.length) {
-            try {
-                await writeGelProductsDurably([...existingProducts, ...newGelProducts]);
-                if (JSON.stringify(readGelProducts()) !== JSON.stringify([...existingProducts, ...newGelProducts])) {
-                    throw new Error('gel catalog changed during import');
-                }
-            } catch {
-                showDialog('alert', t('account.merge_failed'));
-                return false;
-            }
-        }
-        // "Replace the cloud" is the same validated payload, pushed as the account's
-        // whole state instead of merged into it. The sync engine owns the operation
-        // because it has to be serialised against ordinary syncs — see `restoreToCloud`.
-        if (opts?.mode === 'overwrite') {
-            // Same legacy-analyte decision the merge path's sanitizer makes — see
-            // `applyLegacyAnalyteToPayload`.
-            const whole = opts.legacyAnalyteFromUnit ? applyLegacyAnalyteToPayload(payload) : payload;
-            const outcome = await coreSyncState.restoreToCloud(normalizeSyncState(whole));
-            if (outcome.ok) {
-                showDialog('alert', t('import.overwrite_success'));
-                return true;
-            }
-            showDialog('alert', t(
-                outcome.reason === 'conflict' ? 'import.overwrite_conflict'
-                    : outcome.reason === 'unavailable' ? 'import.overwrite_needs_signin'
-                        : 'import.overwrite_failed',
-            ));
-            return false;
-        }
-        const ok = mergeImportedData(payload, opts);
-        if (!ok && newGelProducts.length) {
-            // Some records may already have been saved before a storage error.
-            // Keep their catalog entries so those records do not become dangling.
-            showDialog('alert', t('import.merge_partial'));
-        }
-        return ok;
-    };
-
-    /**
-     * Counts an import before it is applied.
-     *
-     * This is the same detection the real import runs, stopping one step short of
-     * `processImportedData`: the payload is converted (so a foreign file is counted
-     * in this app's own terms) but nothing is written. `null` means the count is
-     * not knowable yet — a password-protected or binary backup — and the modal
-     * then imports directly rather than promising a preview it cannot produce.
-     */
-    const previewImport = async (input: string | ArrayBuffer): Promise<{ source: string; doses: number; labs: number; legacyLabs: number } | null> => {
-        try {
-            const backup = await parseBackupImport(input);
-            if (backup.kind !== 'plaintext') return null;
-            const source = backup.source ?? 'kira';
-            const { payload } = convertForeignPayload(backup.parsed, source);
-            const counted = payload as {
-                events?: unknown[];
-                labResults?: unknown[];
-                modes?: Record<string, { events?: unknown[]; labResults?: unknown[] }>;
-            };
-            const labs = counted.modes
-                ? Object.values(counted.modes).flatMap(b => Array.isArray(b?.labResults) ? b.labResults : [])
-                : Array.isArray(counted.labResults) ? counted.labResults : [];
-            // A legacy backup has neither `analyte` nor the newer `format` marker;
-            // the import preview offers a user-confirmed unit mapping for exactly
-            // these rows. Explicit unknown is left alone.
-            return {
-                source,
-                doses: counted.modes ? Object.values(counted.modes).reduce((n, b) => n + (Array.isArray(b?.events) ? b.events.length : 0), 0) : counted.events?.length ?? 0,
-                labs: labs.length,
-                legacyLabs: countLegacyLabs(payload),
-            };
-        } catch {
-            return null;
-        }
-    };
-
-    /**
-     * The whole-file read behind "replace the cloud": the same detection and
-     * conversion the import uses, stopped before anything is written, so the
-     * confirmation can compare the account with the file instead of trusting a count.
-     */
-    const restorePreviewFor = async (input: string | ArrayBuffer) => {
-        try {
-            const backup = await parseBackupImport(input);
-            if (backup.kind !== 'plaintext') return null;
-            const { payload } = convertForeignPayload(backup.parsed, backup.source ?? 'kira');
-            return coreSyncState.previewRestore(normalizeSyncState(payload), mode);
-        } catch {
-            return null;
-        }
-    };
-
-    const importEventsFromJson = async (
-        input: string | ArrayBuffer,
-        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
-    ): Promise<boolean> => {
-        try {
-            const backup = await parseBackupImport(input);
-            if (backup.kind === 'unreadable') {
-                showDialog('alert', t('drawer.import_error'));
-                return false;
-            }
-            if (backup.kind === 'featherline') {
-                setPendingImport({ kind: 'featherline', bytes: backup.bytes });
-                setIsPasswordInputOpen(true);
-                return true;
-            }
-            if (backup.kind === 'encrypted') {
-                setPendingImport({ kind: 'json', text: backup.text });
-                setIsPasswordInputOpen(true);
-                return true;
-            }
-            return applyImportedPayload(backup.parsed, backup.source, opts);
-        } catch (err) {
-            console.error(err);
-            showDialog('alert', t('drawer.import_error'));
-            return false;
-        }
-    };
-
-    const handlePasswordSubmit = async (password: string) => {
-        if (!pendingImport) return;
-        try {
-            // Featherline: Argon2id + AES-GCM over gzip(JSON), decrypted and mapped
-            // in its own module — the only source whose file is not JSON.
-            if (pendingImport.kind === 'featherline') {
-                if (!pendingImport.bytes) return;
-                const json = await decryptFeatherline(pendingImport.bytes, password);
-                const mapped = mapFeatherlineSnapshot(json);
-                if (currentView === 'settings-import') {
-                    setIsPasswordInputOpen(false);
-                    setPendingImport(null);
-                    setImportReview({ data: JSON.stringify(mapped), nonce: Date.now() });
-                    if (mapped.skipped.reasons.length > 0) {
-                        showDialog('alert', t('import.skipped_rows')
-                            .replace('{n}', String(mapped.skipped.doses + mapped.skipped.labs))
-                            .replace('{why}', mapped.skipped.reasons.join('; ')));
-                    }
-                    return;
-                }
-                const ok = mergeImportedData(mapped);
-                if (ok) {
-                    setIsPasswordInputOpen(false);
-                    setPendingImport(null);
-                    const reasons = mapped.skipped.reasons;
-                    if (reasons.length > 0) {
-                        showDialog('alert', t('import.skipped_rows')
-                            .replace('{n}', String(mapped.skipped.doses + mapped.skipped.labs))
-                            .replace('{why}', reasons.join('; ')));
-                    }
-                } else {
-                    showDialog('alert', t('import.decrypt_error'));
-                }
-                return;
-            }
-
-            if (!pendingImport.text) return;
-            const decrypted = await decryptData(pendingImport.text, password);
-            if (!decrypted) {
-                showDialog('alert', t('import.decrypt_error'));
-                return;
-            }
-            let parsed = JSON.parse(decrypted);
-            // Handle Compression after decryption
-            if (parsed && typeof parsed === 'object' && typeof parsed.c === 'string') {
-                parsed = JSON.parse(await decompressData(parsed.c));
-            }
-            // The plaintext inside the envelope is where the source finally becomes
-            // knowable, so it is detected here rather than from the envelope.
-            const source = detectForeignFormat(JSON.stringify(parsed)).source;
-            const legacyLabs = countLegacyLabs(convertForeignPayload(parsed, source ?? 'kira').payload);
-            // The password step replaced the preview, so this is the first moment a
-            // legacy file can be reviewed at all. On the import page the plaintext
-            // goes back through the ordinary review: same counts, same switch, same
-            // confirmation as a plaintext file. Entry points with no review surface
-            // (the onboarding row) take the documented default instead — legacy labs
-            // classified by unit, exactly as a checked switch would do.
-            if (currentView === 'settings-import') {
-                setIsPasswordInputOpen(false);
-                setPendingImport(null);
-                setImportReview({ data: JSON.stringify(parsed), nonce: Date.now() });
-                return;
-            }
-            const opts = legacyLabs > 0 ? { legacyAnalyteFromUnit: true } : undefined;
-            if (await applyImportedPayload(parsed, source, opts)) {
-                setIsPasswordInputOpen(false);
-                setPendingImport(null);
-            }
-        } catch (e) {
-            console.error(e);
-            showDialog('alert', t('import.decrypt_error'));
-        }
-    };
-
     const handleEditEvent = (e: DoseEvent) => { setEditingEvent(e); setIsFormOpen(true); };
-
-    const handleQuickExport = (legacy = false) => {
-        if (events.length === 0 && labResults.length === 0) {
-            showDialog('alert', t('drawer.empty_export'));
-            return;
-        }
-        const payload = buildExportPayload();
-        const json = JSON.stringify(legacy ? toLegacyExport(payload) : payload, null, 2);
-        navigator.clipboard.writeText(json).then(() => {
-            showDialog('alert', t('drawer.export_copied'));
-        }).catch(err => {
-            console.error('Failed to copy: ', err);
-        });
-    };
-
-    const downloadFile = (data: string, filename: string) => {
-        saveTextFile(filename, 'application/json', data);
-    };
-
-    const handleExportConfirm = async (encrypt: boolean, customPassword?: string, legacy = false): Promise<string | null> => {
-        const payload = buildExportPayload();
-        const json = JSON.stringify(legacy ? toLegacyExport(payload) : payload, null, 2);
-
-        if (encrypt) {
-            const { data, password } = await encryptData(json, customPassword);
-            downloadFile(data, `hrt-dosages-encrypted-${new Date().toISOString().split('T')[0]}.json`);
-            if (!customPassword) {
-                return password;
-            }
-        } else {
-            downloadFile(json, `hrt-dosages-${new Date().toISOString().split('T')[0]}.json`);
-        }
-        return null;
-    };
 
     // Reconcile, then upload — not a plain upload. Every save inserts a new
     // newest revision with no "only if unchanged", so writing without reading

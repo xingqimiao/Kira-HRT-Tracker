@@ -1,0 +1,278 @@
+import { useState } from 'react';
+import { decompressData, encryptData, decryptData } from '../../logic';
+import { detectForeignFormat, convertForeignPayload, type ForeignSource } from '../utils/foreignImport';
+import { parseBackupImport } from '../utils/parseBackupImport';
+import { applyLegacyAnalyteToPayload, countLegacyLabs } from '../utils/labAnalyteImport';
+import { toLegacyExport } from '../utils/legacyExport';
+import { gelProductsForMerge, readGelProducts, writeGelProductsDurably } from '../utils/gelProducts';
+import { decryptFeatherline, mapFeatherlineSnapshot } from '../utils/featherlineBackup';
+import { saveTextFile } from '../utils/saveFile';
+import { normalizeSyncState, type SyncState } from '../utils/syncMerge';
+import type { ImportMode } from '../components/ImportSection';
+import type { RestorePreview, RestoreOutcome } from './useCoreSync';
+
+export type PendingImport =
+    | { kind: 'json'; text: string }
+    | { kind: 'featherline'; bytes: Uint8Array };
+
+interface UseBackupImportExportParams {
+    mode: 'transfem' | 'transmasc';
+    currentView: string;
+    eventsCount: number;
+    labResultsCount: number;
+    t: (key: string) => string;
+    showDialog: (type: 'alert' | 'confirm', message: string, onConfirm?: () => void) => void;
+    buildExportPayload: () => any;
+    countInvalidImport: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode }) => number;
+    mergeImportedData: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode }) => boolean;
+    restoreToCloud: (state: SyncState) => Promise<RestoreOutcome>;
+    previewRestore: (state: SyncState, mode: 'transfem' | 'transmasc') => Promise<RestorePreview | null>;
+}
+
+/**
+ * Orchestrates backup file import, preview, password-protected decryption
+ * (Kira/Oyama/Transmtf JSON envelopes + Featherline binary archives), cloud
+ * restore preview/overwrite, and JSON export.
+ */
+export function useBackupImportExport({
+    mode,
+    currentView,
+    eventsCount,
+    labResultsCount,
+    t,
+    showDialog,
+    buildExportPayload,
+    countInvalidImport,
+    mergeImportedData,
+    restoreToCloud,
+    previewRestore,
+}: UseBackupImportExportParams) {
+    const [isPasswordInputOpen, setIsPasswordInputOpen] = useState(false);
+    const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+    const [importReview, setImportReview] = useState<{ data: string; nonce: number } | null>(null);
+
+    const applyImportedPayload = async (
+        parsed: unknown,
+        source: ForeignSource | null,
+        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
+    ): Promise<boolean> => {
+        const { payload, gelProducts } = convertForeignPayload(parsed, source ?? 'kira');
+        const versioned = payload as { version?: unknown; meta?: { version?: unknown } } | null;
+        if (Number(versioned?.version) > 1 || Number(versioned?.meta?.version) > 3) {
+            showDialog('alert', t('account.merge_failed'));
+            return false;
+        }
+        const invalid = countInvalidImport(payload, opts);
+        if (invalid > 0) {
+            showDialog('alert', t('import.invalid_records').replace('{n}', String(invalid)));
+            return false;
+        }
+        const newGelProducts = gelProducts ? gelProductsForMerge(gelProducts) : [];
+        if (newGelProducts === null) {
+            showDialog('alert', t('import.gel_products_conflict'));
+            return false;
+        }
+        const existingProducts = readGelProducts();
+        if (newGelProducts.length) {
+            try {
+                await writeGelProductsDurably([...existingProducts, ...newGelProducts]);
+                if (JSON.stringify(readGelProducts()) !== JSON.stringify([...existingProducts, ...newGelProducts])) {
+                    throw new Error('gel catalog changed during import');
+                }
+            } catch {
+                showDialog('alert', t('account.merge_failed'));
+                return false;
+            }
+        }
+        if (opts?.mode === 'overwrite') {
+            const whole = opts.legacyAnalyteFromUnit ? applyLegacyAnalyteToPayload(payload) : payload;
+            const outcome = await restoreToCloud(normalizeSyncState(whole));
+            if (outcome.ok) {
+                showDialog('alert', t('import.overwrite_success'));
+                return true;
+            }
+            showDialog('alert', t(
+                outcome.reason === 'conflict' ? 'import.overwrite_conflict'
+                    : outcome.reason === 'unavailable' ? 'import.overwrite_needs_signin'
+                        : 'import.overwrite_failed',
+            ));
+            return false;
+        }
+        const ok = mergeImportedData(payload, opts);
+        if (!ok && newGelProducts.length) {
+            showDialog('alert', t('import.merge_partial'));
+        }
+        return ok;
+    };
+
+    const previewImport = async (input: string | ArrayBuffer): Promise<{ source: string; doses: number; labs: number; legacyLabs: number } | null> => {
+        try {
+            const backup = await parseBackupImport(input);
+            if (backup.kind !== 'plaintext') return null;
+            const source = backup.source ?? 'kira';
+            const { payload } = convertForeignPayload(backup.parsed, source);
+            const counted = payload as {
+                events?: unknown[];
+                labResults?: unknown[];
+                modes?: Record<string, { events?: unknown[]; labResults?: unknown[] }>;
+            };
+            const labs = counted.modes
+                ? Object.values(counted.modes).flatMap(b => Array.isArray(b?.labResults) ? b.labResults : [])
+                : Array.isArray(counted.labResults) ? counted.labResults : [];
+            return {
+                source,
+                doses: counted.modes ? Object.values(counted.modes).reduce((n, b) => n + (Array.isArray(b?.events) ? b.events.length : 0), 0) : counted.events?.length ?? 0,
+                labs: labs.length,
+                legacyLabs: countLegacyLabs(payload),
+            };
+        } catch {
+            return null;
+        }
+    };
+
+    const restorePreviewFor = async (input: string | ArrayBuffer) => {
+        try {
+            const backup = await parseBackupImport(input);
+            if (backup.kind !== 'plaintext') return null;
+            const { payload } = convertForeignPayload(backup.parsed, backup.source ?? 'kira');
+            return previewRestore(normalizeSyncState(payload), mode);
+        } catch {
+            return null;
+        }
+    };
+
+    const importEventsFromJson = async (
+        input: string | ArrayBuffer,
+        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
+    ): Promise<boolean> => {
+        try {
+            const backup = await parseBackupImport(input);
+            if (backup.kind === 'unreadable') {
+                showDialog('alert', t('drawer.import_error'));
+                return false;
+            }
+            if (backup.kind === 'featherline') {
+                setPendingImport({ kind: 'featherline', bytes: backup.bytes });
+                setIsPasswordInputOpen(true);
+                return true;
+            }
+            if (backup.kind === 'encrypted') {
+                setPendingImport({ kind: 'json', text: backup.text });
+                setIsPasswordInputOpen(true);
+                return true;
+            }
+            return applyImportedPayload(backup.parsed, backup.source, opts);
+        } catch (err) {
+            console.error(err);
+            showDialog('alert', t('drawer.import_error'));
+            return false;
+        }
+    };
+
+    const handlePasswordSubmit = async (password: string) => {
+        if (!pendingImport) return;
+        try {
+            if (pendingImport.kind === 'featherline') {
+                if (!pendingImport.bytes) return;
+                const json = await decryptFeatherline(pendingImport.bytes, password);
+                const mapped = mapFeatherlineSnapshot(json);
+                if (currentView === 'settings-import') {
+                    setIsPasswordInputOpen(false);
+                    setPendingImport(null);
+                    setImportReview({ data: JSON.stringify(mapped), nonce: Date.now() });
+                    if (mapped.skipped.reasons.length > 0) {
+                        showDialog('alert', t('import.skipped_rows')
+                            .replace('{n}', String(mapped.skipped.doses + mapped.skipped.labs))
+                            .replace('{why}', mapped.skipped.reasons.join('; ')));
+                    }
+                    return;
+                }
+                const ok = mergeImportedData(mapped);
+                if (ok) {
+                    setIsPasswordInputOpen(false);
+                    setPendingImport(null);
+                    const reasons = mapped.skipped.reasons;
+                    if (reasons.length > 0) {
+                        showDialog('alert', t('import.skipped_rows')
+                            .replace('{n}', String(mapped.skipped.doses + mapped.skipped.labs))
+                            .replace('{why}', reasons.join('; ')));
+                    }
+                } else {
+                    showDialog('alert', t('import.decrypt_error'));
+                }
+                return;
+            }
+
+            if (!pendingImport.text) return;
+            const decrypted = await decryptData(pendingImport.text, password);
+            if (!decrypted) {
+                showDialog('alert', t('import.decrypt_error'));
+                return;
+            }
+            let parsed = JSON.parse(decrypted);
+            if (parsed && typeof parsed === 'object' && typeof parsed.c === 'string') {
+                parsed = JSON.parse(await decompressData(parsed.c));
+            }
+            const source = detectForeignFormat(JSON.stringify(parsed)).source;
+            const legacyLabs = countLegacyLabs(convertForeignPayload(parsed, source ?? 'kira').payload);
+            if (currentView === 'settings-import') {
+                setIsPasswordInputOpen(false);
+                setPendingImport(null);
+                setImportReview({ data: JSON.stringify(parsed), nonce: Date.now() });
+                return;
+            }
+            const opts = legacyLabs > 0 ? { legacyAnalyteFromUnit: true } : undefined;
+            if (await applyImportedPayload(parsed, source, opts)) {
+                setIsPasswordInputOpen(false);
+                setPendingImport(null);
+            }
+        } catch (e) {
+            console.error(e);
+            showDialog('alert', t('import.decrypt_error'));
+        }
+    };
+
+    const handleQuickExport = (legacy = false) => {
+        if (eventsCount === 0 && labResultsCount === 0) {
+            showDialog('alert', t('drawer.empty_export'));
+            return;
+        }
+        const payload = buildExportPayload();
+        const json = JSON.stringify(legacy ? toLegacyExport(payload) : payload, null, 2);
+        navigator.clipboard.writeText(json).then(() => {
+            showDialog('alert', t('drawer.export_copied'));
+        }).catch(err => {
+            console.error('Failed to copy: ', err);
+        });
+    };
+
+    const handleExportConfirm = async (encrypt: boolean, customPassword?: string, legacy = false): Promise<string | null> => {
+        const payload = buildExportPayload();
+        const json = JSON.stringify(legacy ? toLegacyExport(payload) : payload, null, 2);
+        const dateStamp = new Date().toISOString().split('T')[0];
+
+        if (encrypt) {
+            const { data, password } = await encryptData(json, customPassword);
+            saveTextFile(`hrt-dosages-encrypted-${dateStamp}.json`, 'application/json', data);
+            if (!customPassword) {
+                return password;
+            }
+        } else {
+            saveTextFile(`hrt-dosages-${dateStamp}.json`, 'application/json', json);
+        }
+        return null;
+    };
+
+    return {
+        isPasswordInputOpen,
+        setIsPasswordInputOpen,
+        importReview,
+        setImportReview,
+        previewImport,
+        restorePreviewFor,
+        importEventsFromJson,
+        handlePasswordSubmit,
+        handleQuickExport,
+        handleExportConfirm,
+    };
+}
