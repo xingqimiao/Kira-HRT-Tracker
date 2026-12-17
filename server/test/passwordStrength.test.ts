@@ -7,7 +7,7 @@ import {
     MIN_PASSWORD_LENGTH,
     WEAK_BITS,
     STRONG_BITS,
-} from '../../src/utils/passwordStrength.ts';
+} from '../../shared/passwordStrength.ts';
 
 test('short passwords or empty strings have 0 or weak entropy', () => {
     assert.equal(estimatePasswordBits(''), 0);

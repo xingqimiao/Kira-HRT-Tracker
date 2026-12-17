@@ -26,7 +26,7 @@ import {
   SUPPORTER_NAME_MAX,
   validateSupporterName,
   type SupporterNameProblem,
-} from '../../src/utils/supporterValidation.ts';
+} from '../../shared/supporterValidation.ts';
 
 const fail = (error: string): Result<never> => ({ ok: false, error });
 const pass = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -87,7 +87,7 @@ const NAME_PROBLEM_MESSAGE: Record<SupporterNameProblem, string> = {
  *
  * Rejection rather than sanitising: a name that silently loses its link still
  * claims something the sender did not write, and the form can tell them to fix it.
- * The rules themselves live in `src/utils/supporterValidation.ts`, shared with the
+ * The rules themselves live in `shared/supporterValidation.ts`, shared with the
  * browser form so the two cannot drift.
  */
 export function parseDisplayName(raw: unknown): Result<string> {

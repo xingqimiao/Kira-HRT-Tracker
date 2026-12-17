@@ -129,7 +129,7 @@ test('the two engines produce measurably different curves from the same dose', (
 });
 
 test('the same recorded UTC instants produce the same curve across device zones', async () => {
-  const { withUtcTime } = await import('../../src/utils/timezone.ts');
+  const { withUtcTime } = await import('../../shared/timezone.ts');
   const timestamp_utc_ms = Math.round(e2Injection.timeH * 3_600_000);
   const outputs = ['Asia/Shanghai', 'America/New_York'].map(recorded_tz => {
     const events = [withUtcTime({ ...e2Injection, timestamp_utc_ms, recorded_tz })];

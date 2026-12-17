@@ -1,5 +1,5 @@
 import { initializePlanAnchorForSync } from '../utils/planTimeSync';
-import { deviceTimeZone } from '../utils/timezone';
+import { deviceTimeZone } from '../../shared/timezone';
 import { syncTimestamp } from '../utils/syncClock';
 import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/secureStore';
 /**

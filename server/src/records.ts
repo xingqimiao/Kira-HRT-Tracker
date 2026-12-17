@@ -1,4 +1,4 @@
-import { mergePlanReminderVersions, sanitizeMedPlans } from '../../src/utils/medPlan.ts';
+import { mergePlanReminderVersions, sanitizeMedPlans } from '../../shared/medPlan.ts';
 /**
  * Records: the encrypted business payload.
  *

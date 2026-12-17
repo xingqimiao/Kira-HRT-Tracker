@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dayKeyIn, deviceTimeZone, isTimeZone, utcOffsetMinutes, wallClockIn, zonedTimeToEpoch } from '../../src/utils/timezone.ts';
+import { dayKeyIn, deviceTimeZone, isTimeZone, utcOffsetMinutes, wallClockIn, zonedTimeToEpoch } from '../../shared/timezone.ts';
 import { Ester, Route, antiandrogenReading, type DoseEvent } from '../../logic.ts';
 
 const H = 3_600_000;

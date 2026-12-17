@@ -64,8 +64,8 @@ import {
   matchesPlan,
   type MedPlan,
   type PlanDoseRef,
-} from '../../src/utils/medPlan.ts';
-import { isTimeZone, recordInstant, withUtcTime } from '../../src/utils/timezone.ts';
+} from '../../shared/medPlan.ts';
+import { isTimeZone, recordInstant, withUtcTime } from '../../shared/timezone.ts';
 
 export type { AuthContext };
 export { hashPassword, verifyPassword, AccountService } from './accounts.ts';

@@ -1,5 +1,5 @@
 import { useDeviceTimeZone } from '../hooks/useDeviceTimeZone';
-import { recordInstant } from '../utils/timezone';
+import { recordInstant } from '../../shared/timezone';
 import React, { useState, useEffect } from 'react';
 import { GroupedVirtuoso } from 'react-virtuoso';
 import Icon from '../components/Icon';

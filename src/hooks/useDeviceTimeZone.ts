@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { deviceTimeZone } from '../utils/timezone';
+import { deviceTimeZone } from '../../shared/timezone';
 
 export function useDeviceTimeZone(): string {
     const [zone, setZone] = useState(deviceTimeZone);

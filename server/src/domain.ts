@@ -1,4 +1,4 @@
-import { parseCalendarDate, parseLocalInstant } from '../../src/utils/timezone.ts';
+import { parseCalendarDate, parseLocalInstant } from '../../shared/timezone.ts';
 /**
  * The trust boundary.
  *

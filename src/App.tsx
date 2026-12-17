@@ -1,7 +1,7 @@
 import { useDeviceTimeZone } from './hooks/useDeviceTimeZone';
 import { reportDeviceTimezone } from './services/coreSync';
 import { migrateLocalPlanAnchors } from './utils/medPlan';
-import { deviceTimeContext } from './utils/timezone';
+import { deviceTimeContext } from '../shared/timezone';
 import { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { SvgDefs } from './ui/SvgDefs';
 import { PrototypeShell, type ShellFab } from './ui/PrototypeShell';

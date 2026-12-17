@@ -1,5 +1,5 @@
 import { initializePlanAnchor, clearConsumedPlanOverrides } from './medPlan';
-import { deviceTimeContext } from './timezone';
+import { deviceTimeContext } from '../../shared/timezone';
 import { syncTimestamp } from './syncClock';
 import type { SyncState } from './syncMerge';
 

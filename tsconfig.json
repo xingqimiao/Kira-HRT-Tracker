@@ -29,6 +29,7 @@
   },
   "include": [
     "src",
+    "shared",
     "logic.ts",
     "index.tsx",
     "vite.config.ts"

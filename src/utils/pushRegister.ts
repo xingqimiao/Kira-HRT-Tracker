@@ -1,4 +1,4 @@
-import { deviceTimeZone } from './timezone';
+import { deviceTimeZone } from '../../shared/timezone';
 import { get as secureGet, set as secureSet, remove as secureRemove } from './secureStore';
 import { apiEndpoint, apiFetch } from '../services/apiClient';
 import { isNativeApp } from './platform';

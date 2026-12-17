@@ -1,4 +1,4 @@
-import { isTimeZone, withUtcTime } from './timezone';
+import { isTimeZone, withUtcTime } from '../../shared/timezone';
 /**
  * Two-way merge between this device's records and the newest cloud backup.
  *

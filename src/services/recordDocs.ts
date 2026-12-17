@@ -1,4 +1,4 @@
-import { recordInstant } from '../utils/timezone';
+import { recordInstant } from '../../shared/timezone';
 /**
  * The seam between the app's whole-payload sync model and the record store.
  *

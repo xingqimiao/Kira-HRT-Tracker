@@ -1,6 +1,6 @@
 import { syncTimestamp } from '../utils/syncClock';
 import { ReminderAdjustment } from './ReminderAdjustment';
-import { calendarDateIn, deviceTimeContext, deviceTimeZone, parseCalendarDate } from '../utils/timezone';
+import { calendarDateIn, deviceTimeContext, deviceTimeZone, parseCalendarDate } from '../../shared/timezone';
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from './Icon';
 import Switch from './Switch';

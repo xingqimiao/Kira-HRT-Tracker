@@ -11,7 +11,7 @@ import { LOCALE_MAP } from '../utils/helpers';
 import { TimePage } from '../components/TimePage';
 import { buildSharedDosageSnapshot } from '../services/shareSnapshot';
 import Switch from '../components/Switch';
-import { estimatePasswordBits, passwordStrength, WEAK_BITS } from '../utils/passwordStrength';
+import { estimatePasswordBits, passwordStrength, WEAK_BITS } from '../../shared/passwordStrength';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 
 interface ShareSettingsProps {

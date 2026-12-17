@@ -1,4 +1,4 @@
-import { deviceTimeZone, originalTimeLabel, recordInstant } from '../utils/timezone';
+import { deviceTimeZone, originalTimeLabel, recordInstant } from '../../shared/timezone';
 import React, { useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Virtuoso } from 'react-virtuoso';

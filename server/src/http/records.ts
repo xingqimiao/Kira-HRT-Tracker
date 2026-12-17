@@ -1,4 +1,4 @@
-import { isTimeZone } from '../../../src/utils/timezone.ts';
+import { isTimeZone } from '../../../shared/timezone.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';

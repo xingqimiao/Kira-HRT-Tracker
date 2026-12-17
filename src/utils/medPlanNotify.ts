@@ -31,7 +31,7 @@ import { applyNotifFallbacks, notifFallbacks, type NotifFallbacks } from './noti
 import { readMedPlans, writeMedPlans, medPlanUpdatedAt, medPlanClearedAt, sanitizeMedPlans, nextPlanOccurrences, matchesPlan, planStatuses, planScheduleRevision, plansForMode, localDateKey, isSavedTemplate, type MedPlan, type PlanStatus, type PlanTime } from './medPlan';
 import { get, set } from './secureStore';
 import { occurrenceKey, readLedger, serializeLedger, pruneLedger } from './medPlanNotifyLedger';
-import { deviceTimeContext } from './timezone';
+import { deviceTimeContext } from '../../shared/timezone';
 
 // --- Migration: the old name+time reminders become plans ---------------------
 

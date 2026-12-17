@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isTimeZone } from '../../src/utils/timezone.ts';
+import { isTimeZone } from '../../shared/timezone.ts';
 /**
  * FCM supplementary push (HTTP v1).
  *

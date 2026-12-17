@@ -5,7 +5,7 @@ import {
     e2VolumeWeightKG,
 } from './src/pk/kernels.ts';
 import { decompressGzipText } from './src/utils/boundedDecompression.ts';
-import { dayKeyIn as dayKeyInZone, isTimeZone } from './src/utils/timezone.ts';
+import { dayKeyIn as dayKeyInZone, isTimeZone } from './shared/timezone.ts';
 
 // --- Types & Enums ---
 

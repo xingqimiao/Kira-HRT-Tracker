@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 
 import { getConfig } from './config.ts';
 import { getPool } from './db.ts';
-import { cleanSupporterName } from '../../src/utils/supporterValidation.ts';
+import { cleanSupporterName } from '../../shared/supporterValidation.ts';
 
 const API_BASE = 'https://ifdian.net/api/open';
 const PAGE_SIZE = 100;

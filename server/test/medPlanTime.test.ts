@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Ester, Route } from '../../logic.ts';
-import { adjustPlanReminder, clearConsumedPlanOverrides, initializePlanAnchor, mergePlanReminderVersions, planStatuses, type MedPlan } from '../../src/utils/medPlan.ts';
-import { calendarDaysBetween, parseLocalInstant, zonedTimeToEpoch } from '../../src/utils/timezone.ts';
+import { adjustPlanReminder, clearConsumedPlanOverrides, initializePlanAnchor, mergePlanReminderVersions, planStatuses, type MedPlan } from '../../shared/medPlan.ts';
+import { calendarDaysBetween, parseLocalInstant, zonedTimeToEpoch } from '../../shared/timezone.ts';
 
 const daily: MedPlan = { id: 'injection', mode: 'times', hrtMode: 'transfem', ester: Ester.EV, route: Route.injection, dose: '4mg', firstHour: 8, firstMinute: 0, enabled: true };
 const at = (iso: string) => Date.parse(iso);

@@ -6,7 +6,7 @@ import { AdaptiveSheet, HeaderBack, SegmentedListItem } from '../ui/proto';
 import { applyForSupporter, type ApplyErrorCode } from '../services/supporters';
 import { useSupporters } from '../hooks/useSupporters';
 import TurnstileWidget, { TURNSTILE_CONFIGURED } from '../components/TurnstileWidget';
-import { isSupporterTxHash, validateSupporterName, type SupporterNameProblem } from '../utils/supporterValidation';
+import { isSupporterTxHash, validateSupporterName, type SupporterNameProblem } from '../../shared/supporterValidation';
 import kofiButton from '../assets/brands/kofi.svg?url';
 import afdianButton from '../assets/brands/afdian.png?url';
 import btcMark from '../assets/brands/crypto/btc.svg?url';

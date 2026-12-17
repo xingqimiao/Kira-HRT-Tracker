@@ -25,7 +25,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { hashPassword, verifyPassword } from './accounts.ts';
 import { getPool } from './db.ts';
 import type { Result } from './domain.ts';
-import { estimatePasswordBits, WEAK_BITS } from '../../src/utils/passwordStrength.ts';
+import { estimatePasswordBits, WEAK_BITS } from '../../shared/passwordStrength.ts';
 
 /** 32 bytes, base64url. Long enough that guessing is not a threat model. */
 function mintToken(): string {
