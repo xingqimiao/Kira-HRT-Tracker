@@ -222,6 +222,19 @@ test('CORS still names the web app origin, unaffected by the mount', async () =>
     headers: { Origin: 'https://hrt.kiramyao.com', 'Access-Control-Request-Method': 'POST' },
   });
   assert.equal(preflight.status, 204);
+
+  const denied = await fetch(`${host}${MOUNT}/auth/login`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://untrusted.example' },
+  });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.has('access-control-allow-origin'), false);
+
+  const outside = await fetch(`${host}/auth/login`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://hrt.kiramyao.com' },
+  });
+  assert.equal(outside.status, 404);
 });
 
 test('BASE_PATH validation refuses anything that could escape the subtree', async () => {
