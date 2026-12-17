@@ -450,11 +450,19 @@ from the ID token and its code is redeemable, and that CORS refuses a list of ho
 origins (including `hrt.kirayao.com.evil.test` and `null`). `test/recordsMigration.test.ts`
 covers the binding gate itself, including that binding unlocks it.
 
-### The service is mounted under a prefix, not at the host root
+### Fastify routing and the service mount
 
 `api.kiramyao.com` already serves a comment service at `/comments/*`, so this service
-lives at `/hrt/*` — one prefix per service. `BASE_PATH` is the only place that
-appears; the router strips it once at dispatch, so no route below knows it is mounted.
+lives at `/hrt/*`. The application in `src/http.ts` registers each Fastify plugin
+with the configured `BASE_PATH`. Plugins declare methods and paths relative to that
+mount. The shared request hook checks the mount before handling CORS preflight.
+Supporter administration uses a nested plugin with its own authentication hook.
+
+The adapter in `src/http/route.ts` lets existing handlers consume the request stream
+and write the response directly. Fastify resolves path parameters, including
+percent decoding, before calling those handlers. The MCP transport lives in
+`src/http/mcp.ts` and passes the stream to the MCP SDK. Keep the stream available
+for that adapter and for webhooks that verify signatures over the original bytes.
 
 The reason this matters is not tidiness. Both services have their own `/health` and
 their own `auth/x/callback`, and a collision between two OAuth callbacks fails in the

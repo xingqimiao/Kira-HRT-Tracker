@@ -1,4 +1,5 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { FastifyPluginAsync } from 'fastify';
+import { raw, rejectOtherMethods, uuidParam } from './route.ts';
 import { getConfig } from '../config.ts';
 import {
   acceptAfdianOrder,
@@ -42,22 +43,22 @@ const SUPPORTER_CODES: Record<string, ApiCode> = {
   verify_unavailable: 'VERIFY_UNAVAILABLE',
 };
 
-export async function supportersRoutes(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+export const supportersRoutes: FastifyPluginAsync = async (app) => {
   // --- Supporters -------------------------------------------------------
   //
   // `/api/supporters` and `/api/supporters/apply` are public on purpose: the
   // thank-you list sits on the donation page, before anyone has an account.
   // The webhook is public too, but authenticated by its HMAC rather than by
   // anything a caller can replay.
-  if (path === '/api/supporters' && req.method === 'GET') {
+  app.get('/api/supporters', raw(async (_req, res) => {
     const supporters = await listApproved();
     // A minute of caching keeps the donation page from hitting the database on
     // every view without making a new supporter invisible for long.
     res.setHeader('Cache-Control', 'public, max-age=60');
     return send(res, 200, { supporters });
-  }
+  }));
 
-  if (path === '/api/supporters/apply' && req.method === 'POST') {
+  app.post('/api/supporters/apply', raw(async (req, res) => {
     const ip = clientIp(req);
     // Two gates: a burst limit, then an hourly one. Each attempt can fan out to
     // four RPC endpoints, so a single script must not be able to spend the shared
@@ -91,15 +92,15 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
       });
     }
     return send(res, 201, result);
-  }
+  }));
 
   // A browser GET on a webhook URL is a common way to "test" it. Answer with the
   // actual reason instead of the generic 404, which reads like the route is missing.
-  if ((path === '/api/supporters/kofi' || path === '/api/supporters/bmc' || path === '/api/supporters/afdian') && req.method !== 'POST') {
-    return fail(res, 405, 'method not allowed; webhooks are POST only');
+  for (const provider of ['kofi', 'bmc', 'afdian']) {
+    rejectOtherMethods(app, `/api/supporters/${provider}`, 'POST', 'method not allowed; webhooks are POST only');
   }
 
-  if (path === '/api/supporters/kofi' && req.method === 'POST') {
+  app.post('/api/supporters/kofi', raw(async (req, res) => {
     const secret = getConfig().kofiVerificationToken ?? null;
     if (!secret) return fail(res, 503, 'webhook not configured');
 
@@ -137,9 +138,9 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
 
     await acceptKofiDonation({ name, transactionId });
     return send(res, 200, { ok: true });
-  }
+  }));
 
-  if (path === '/api/supporters/bmc' && req.method === 'POST') {
+  app.post('/api/supporters/bmc', raw(async (req, res) => {
     const secret = getConfig().bmcWebhookSecret ?? null;
     // No secret means the deployment has not finished setting the webhook up.
     // Refusing is the only safe answer: accepting unsigned deliveries would let
@@ -219,13 +220,13 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
     // Every other event is acknowledged: a non-2xx makes BMC retry, and retrying
     // an event this service never intended to handle is noise.
     return send(res, 200, { ok: true, ignored: type || 'unknown' });
-  }
+  }));
 
   // Afdian's webhook. It has no shared secret: every delivery is signed with
   // Afdian's RSA key over the order's four identifying fields. The order object
   // carries no display name, so a verified order is queued as `pending` for the
   // maintainer to name and approve.
-  if (path === '/api/supporters/afdian' && req.method === 'POST') {
+  app.post('/api/supporters/afdian', raw(async (req, res) => {
     let body: unknown;
     try {
       body = await readBody(req, 64_000);
@@ -258,52 +259,50 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
     const name = await resolveAfdianSponsorName(fields.userId);
     await acceptAfdianOrder(fields.outTradeNo, name);
     return send(res, 200, { ec: 200, em: '' });
-  }
+  }));
 
   // Maintainer surface. Token-only, no session: it is called from a shell, not
   // from a browser, and a missing token means the feature is off.
-  if (path.startsWith('/api/supporters/admin')) {
+  app.register(adminRoutes, { prefix: '/api/supporters/admin' });
+};
+
+const adminRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook('onRequest', async (request, reply) => {
     const token = getConfig().supportersAdminToken ?? null;
-    if (!token) return fail(res, 404, 'not found');
-    if (!adminTokenMatches(req.headers.authorization, token)) {
-      return fail(res, 401, 'unauthorized');
+    if (!token) return fail(reply.raw, 404, 'not found');
+    if (!adminTokenMatches(request.headers.authorization, token)) {
+      return fail(reply.raw, 401, 'unauthorized');
     }
+  });
 
-    if (path === '/api/supporters/admin/pending' && req.method === 'GET') {
-      return send(res, 200, { pending: await listPending() });
+  app.get('/pending', raw(async (_req, res) => {
+    return send(res, 200, { pending: await listPending() });
+  }));
+
+  app.post(`/${uuidParam}/approve`, raw(async (_req, res, { id }) => {
+    const approved = await approveSupporter(id);
+    return approved
+      ? send(res, 200, { ok: true })
+      : fail(res, 404, 'no such pending supporter');
+  }));
+
+  // Afdian orders arrive without a name and BMC names can be hostile; this is
+  // how a row is given the name that will actually be published.
+  app.patch(`/${uuidParam}`, raw(async (req, res, { id }) => {
+    const body = (await readBody(req, 4_096)) as { name?: unknown } | undefined;
+    const renamed = await renameSupporter(id, body?.name);
+    if (!renamed.ok) {
+      return fail(res, renamed.error === 'not_found' ? 404 : 400, renamed.message, {
+        code: SUPPORTER_CODES[renamed.error] ?? 'INVALID_REQUEST',
+      });
     }
+    return send(res, 200, { ok: true, name: renamed.name });
+  }));
 
-    const approveMatch = path.match(/^\/api\/supporters\/admin\/([0-9a-f-]{36})\/approve$/);
-    if (approveMatch && req.method === 'POST') {
-      const approved = await approveSupporter(approveMatch[1]);
-      return approved
-        ? send(res, 200, { ok: true })
-        : fail(res, 404, 'no such pending supporter');
-    }
-
-    // Afdian orders arrive without a name and BMC names can be hostile; this is
-    // how a row is given the name that will actually be published.
-    const renameMatch = path.match(/^\/api\/supporters\/admin\/([0-9a-f-]{36})$/);
-    if (renameMatch && req.method === 'PATCH') {
-      const body = (await readBody(req, 4_096)) as { name?: unknown } | undefined;
-      const renamed = await renameSupporter(renameMatch[1], body?.name);
-      if (!renamed.ok) {
-        return fail(res, renamed.error === 'not_found' ? 404 : 400, renamed.message, {
-          code: SUPPORTER_CODES[renamed.error] ?? 'INVALID_REQUEST',
-        });
-      }
-      return send(res, 200, { ok: true, name: renamed.name });
-    }
-
-    const removeMatch = path.match(/^\/api\/supporters\/admin\/([0-9a-f-]{36})$/);
-    if (removeMatch && req.method === 'DELETE') {
-      const removed = await removeSupporter(removeMatch[1]);
-      return removed
-        ? send(res, 200, { ok: true })
-        : fail(res, 404, 'no such supporter');
-    }
-
-    return fail(res, 404, 'not found');
-  }
-  fail(res, 404, 'not found');
-}
+  app.delete(`/${uuidParam}`, raw(async (_req, res, { id }) => {
+    const removed = await removeSupporter(id);
+    return removed
+      ? send(res, 200, { ok: true })
+      : fail(res, 404, 'no such supporter');
+  }));
+};

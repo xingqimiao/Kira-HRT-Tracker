@@ -1,4 +1,5 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { FastifyPluginAsync } from 'fastify';
+import { raw, uuidParam } from './route.ts';
 import { getConfig } from '../config.ts';
 import { ShareService } from '../shares.ts';
 import type { ApiCode } from '../types.ts';
@@ -6,7 +7,7 @@ import { readBody, send, fail } from './response.ts';
 import { clientIp, rateLimited } from './rateLimit.ts';
 import { requireCtx } from './credentials.ts';
 
-export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+export const sharesRoutes: FastifyPluginAsync = async (app) => {
   // --- Shares ----------------------------------------------------------
   //
   // `/api/shares/access` is the one route here that answers without a session: a
@@ -16,7 +17,7 @@ export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, pa
   //
   // It is rate-limited by IP with headroom for live-polling (60/min), while brute-force
   // password guessing is prevented by link-scoped exponential lockout on the share row.
-  if (path === '/api/shares/access' && req.method === 'POST') {
+  app.post('/api/shares/access', raw(async (req, res) => {
     const limits = getConfig().rateLimits;
     if (rateLimited(`share:${clientIp(req)}`, limits.login, limits.windowMs)) {
       return fail(res, 429, 'too many attempts; try again shortly');
@@ -51,15 +52,15 @@ export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, pa
       });
     }
     return send(res, 200, result.value);
-  }
+  }));
 
-  if (path === '/api/shares' && req.method === 'GET') {
+  app.get('/api/shares', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
     return send(res, 200, { shares: await ShareService.list(ctx.userId) });
-  }
+  }));
 
-  if (path === '/api/shares' && req.method === 'POST') {
+  app.post('/api/shares', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
     const body = (await readBody(req)) as
@@ -75,9 +76,9 @@ export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, pa
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 201, result.value);
-  }
+  }));
 
-  if (path === '/api/shares/live' && req.method === 'PUT') {
+  app.put('/api/shares/live', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
     const body = (await readBody(req)) as
@@ -91,15 +92,13 @@ export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, pa
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 200, result.value);
-  }
+  }));
 
-  const shareRevoke = path.match(/^\/api\/shares\/([0-9a-f-]{36})$/);
-  if (shareRevoke && req.method === 'DELETE') {
+  app.delete(`/api/shares/${uuidParam}`, raw(async (req, res, { id }) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
-    const removed = await ShareService.revoke(ctx.userId, shareRevoke[1]);
+    const removed = await ShareService.revoke(ctx.userId, id);
     if (!removed) return fail(res, 404, 'no such share');
     return send(res, 200, { ok: true });
-  }
-  fail(res, 404, 'not found');
-}
+  }));
+};

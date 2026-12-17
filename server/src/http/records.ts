@@ -1,18 +1,19 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { raw } from './route.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
 import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
 import { readBody, send, fail } from './response.ts';
 import { requireCtx, requireBoundCtx, requireSessionCtx } from './credentials.ts';
 
-export async function recordsRoutes(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<void> {
+export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // --- Records (encrypted payloads) ------------------------------------
   //
   // The client sends and receives plaintext JSON; sealing and opening happen here.
   // `user_id` and `taken_at` are the only things the database can read.
 
-  if (path === '/api/records' && req.method === 'GET') {
+  app.get('/api/records', raw(async (req, res, _params, url) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
     const beforeRaw = url.searchParams.get('before');
@@ -100,16 +101,16 @@ export async function recordsRoutes(req: IncomingMessage, res: ServerResponse, p
       restoreEnabled: getConfig().restoreEnabled === true,
       ...(settings ? { settings } : {}),
     });
-  }
+  }));
 
-  if (path === '/api/records' && req.method === 'POST') {
+  app.post('/api/records', raw(async (req, res) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
     const body = (await readBody(req)) as Record<string, unknown> | undefined;
     const result = await RecordService.put(ctx, body ?? {});
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 201, { id: result.id });
-  }
+  }));
 
   // The batch form of the same write. It exists so a sync costs one round trip
   // rather than one per record. The body is a whole history, so the route's own
@@ -118,7 +119,7 @@ export async function recordsRoutes(req: IncomingMessage, res: ServerResponse, p
   // caller does not have to fetch what it just stored — unless it says
   // `echoState: false`, which the incremental sync does because it merged against
   // its own read and reassembly decrypts every row the account owns.
-  if (path === '/api/records/batch' && req.method === 'POST') {
+  app.post('/api/records/batch', raw(async (req, res) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
     const body = (await readBody(req, 8_000_000)) as
@@ -138,7 +139,7 @@ export async function recordsRoutes(req: IncomingMessage, res: ServerResponse, p
       state = null;
     }
     return send(res, 200, { written: result.written, rejected: result.rejected, state });
-  }
+  }));
 
   // --- Restore ---------------------------------------------------------
   //
@@ -149,7 +150,7 @@ export async function recordsRoutes(req: IncomingMessage, res: ServerResponse, p
   // locked for the whole replacement so no write can slip in between the check and
   // the commit. Both counters advance together; every other write path refuses a
   // device still holding the old generation (see `lockRestoreGeneration`).
-  if (path === '/api/restore' && req.method === 'POST') {
+  app.post('/api/restore', raw(async (req, res) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
     // Off unless the deployment opts in: replacing an account changes what every
@@ -169,55 +170,50 @@ export async function recordsRoutes(req: IncomingMessage, res: ServerResponse, p
     }
     const result = await RecordService.replaceForRestore(ctx, expected, body?.records);
     return send(res, 200, result);
-  }
+  }));
 
-  const recordMatch = path.match(/^\/api\/records\/([^/]+)$/);
-  if (recordMatch) {
+  app.delete('/api/records/:id', raw(async (req, res, { id }) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
-    const id = decodeURIComponent(recordMatch[1]);
-    if (req.method === 'DELETE') {
-      const removed = await RecordService.remove(ctx, id);
-      // `removed` stays in the body on both answers: it is the route's own
-      // statement about what happened, not part of the error envelope.
-      return removed
-        ? send(res, 200, { removed })
-        : fail(res, 404, 'no such record', { removed });
-    }
-  }
+    const removed = await RecordService.remove(ctx, id);
+    // `removed` stays in the body on both answers: it is the route's own
+    // statement about what happened, not part of the error envelope.
+    return removed
+      ? send(res, 200, { removed })
+      : fail(res, 404, 'no such record', { removed });
+  }));
 
   // --- Settings --------------------------------------------------------
-  if (path === '/api/settings/device-timezone' && req.method === 'POST') {
+  app.post('/api/settings/device-timezone', raw(async (req, res) => {
     const ctx = await requireSessionCtx(req, res);
     if (!ctx) return;
     const body = (await readBody(req)) as { zone?: unknown } | undefined;
     if (!isTimeZone(body?.zone)) return fail(res, 400, 'zone: expected an IANA time zone');
     if (!await AccountService.observeDeviceTimezone(ctx, body.zone)) return fail(res, 400, 'could not save device time zone');
     return send(res, 200, { ok: true });
-  }
-  if (path === '/api/settings' && req.method === 'GET') {
+  }));
+  app.get('/api/settings', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
     return send(res, 200, await AccountService.getSettings(ctx));
-  }
-  if (path === '/api/settings' && req.method === 'PATCH') {
+  }));
+  app.patch('/api/settings', raw(async (req, res) => {
     const ctx = await requireCtx(req, res);
     if (!ctx) return;
     const body = (await readBody(req)) as Record<string, unknown> | undefined;
     const result = await AccountService.updateSettings(ctx, body ?? {});
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
-  }
+  }));
 
   // --- Export ----------------------------------------------------------
   //
   // The account's records in the app's own payload shape. One route, because the
   // app already knows how to merge that shape and a second reader of records would
   // be a second implementation of the same rules.
-  if (path === '/api/export' && req.method === 'GET') {
+  app.get('/api/export', raw(async (req, res) => {
     const ctx = await requireBoundCtx(req, res);
     if (!ctx) return;
     return send(res, 200, await buildExportPayload(ctx));
-  }
-  fail(res, 404, 'not found');
-}
+  }));
+};

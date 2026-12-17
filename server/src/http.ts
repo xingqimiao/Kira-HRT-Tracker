@@ -17,7 +17,7 @@
  *     a single-use code, because a token in a URL lands in browser history, in
  *     `Referer` headers, and in the logs of every hop.
  */
-import Fastify, { type RouteHandlerMethod } from 'fastify';
+import Fastify from 'fastify';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { getConfig } from './config.ts';
@@ -28,6 +28,7 @@ import {
   RestoreVersionConflict,
 } from './restoreGeneration.ts';
 import { fail, InvalidJsonBody, RequestBodyTooLarge } from './http/response.ts';
+import { mcpRoutes } from './http/mcp.ts';
 import { publicRoutes } from './http/public.ts';
 import { authRoutes } from './http/auth.ts';
 import { recordsRoutes } from './http/records.ts';
@@ -113,34 +114,19 @@ function applyCommonHeaders(req: IncomingMessage, res: ServerResponse): void {
   if (cors) for (const [key, value] of Object.entries(cors)) res.setHeader(key, value);
 }
 
-/**
- * Strip the configured mount prefix from a request path.
- *
- * Returns the remaining absolute path, or null when the request is not under the
- * mount at all. Null is a real answer here, not an error: the host is shared with
- * another service, so "not mine" has to be distinguishable from "mine and unknown".
- *
- * `/hrt` and `/hrt/` both resolve to `/` — a bare prefix is a valid request for the
- * mount root, and treating it as a mismatch would make the prefix awkward to probe.
- */
-function stripBasePath(pathname: string): string | null {
-  const { basePath } = getConfig();
-  if (!basePath) return pathname;
-  if (pathname === basePath) return '/';
-  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length);
-  return null;
-}
-
 export function createApp() {
-  const app = Fastify({ exposeHeadRoutes: false, routerOptions: { querystringParser: () => ({}) } });
+  const app = Fastify({
+    exposeHeadRoutes: false,
+    // Record IDs can contain 200 characters. Query values come from URLSearchParams.
+    routerOptions: { maxParamLength: 200, querystringParser: () => ({}) },
+  });
   const prefix = getConfig().basePath || '';
 
   // MCP and the REST readers own their streams and enforce distinct body limits.
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('*', (_request, stream, done) => done(null, stream));
 
-  type Target = { path: string; url: URL };
-  app.decorateRequest('target', null);
+  app.decorateRequest('targetUrl', null);
   app.addHook('onRequest', async (request, reply) => {
     const req = request.raw;
     const res = reply.raw;
@@ -151,17 +137,16 @@ export function createApp() {
     } catch {
       return fail(res, 400, 'invalid request target');
     }
-    const path = stripBasePath(url.pathname);
 
     // A request outside the mount is not ours. Answering 404 rather than falling
     // through matters when a sibling service shares the host: serving `/health`
     // from this process would shadow the comment API's own health endpoint.
-    if (path === null) {
+    if (prefix && url.pathname !== prefix && !url.pathname.startsWith(prefix + '/')) {
       fail(res, 404, 'not found');
       return;
     }
 
-    request.setDecorator<Target>('target', { path, url });
+    request.setDecorator('targetUrl', url);
 
     // --- CORS preflight --------------------------------------------------
     if (req.method === 'OPTIONS') {
@@ -173,7 +158,7 @@ export function createApp() {
       }
       res.writeHead(204, {
         ...cors,
-        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kira-Client, X-HRT-Restore-Generation',
         'Access-Control-Max-Age': '600',
       });
@@ -182,26 +167,14 @@ export function createApp() {
     }
   });
 
-  // Preserve the existing raw response writers, including streaming MCP responses.
-  type Group = (req: IncomingMessage, res: ServerResponse, path: string, url: URL) => Promise<void>;
-  function group(handler: Group): RouteHandlerMethod {
-    return async (request, reply) => {
-      const { path, url } = request.getDecorator<Target>('target');
-      await handler(request.raw, reply.raw, path, url);
-      reply.hijack();
-    };
-  }
-
-  app.all(prefix + '/auth/*', group(authRoutes));
-  app.all(prefix + '/api/push/*', group(pushRoutes));
-  for (const [name, handler] of Object.entries({ tokens: tokensRoutes, shares: sharesRoutes, supporters: supportersRoutes })) {
-    const root = prefix + '/api/' + name;
-    app.all(root, group(handler));
-    app.all(root + '/*', group(handler));
-  }
-  app.all(prefix + '/api/*', group(recordsRoutes));
-  app.all(prefix + '/*', group(publicRoutes));
-  if (prefix) app.all(prefix, group(publicRoutes));
+  app.register(authRoutes, { prefix });
+  app.register(recordsRoutes, { prefix });
+  app.register(pushRoutes, { prefix });
+  app.register(tokensRoutes, { prefix });
+  app.register(sharesRoutes, { prefix });
+  app.register(supportersRoutes, { prefix });
+  app.register(publicRoutes, { prefix });
+  app.register(mcpRoutes, { prefix });
   app.setNotFoundHandler((_request, reply) => fail(reply.raw, 404, 'not found'));
 
   app.setErrorHandler((error, _request, reply) => {

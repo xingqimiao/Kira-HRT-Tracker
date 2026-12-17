@@ -88,6 +88,20 @@ test('a record written through the API is readable', async () => {
   assert.equal(records[0].data.med_name, secret, 'the payload did not survive the round trip');
 });
 
+test('the DELETE route accepts a full-length URL-encoded record ID', async () => {
+  const { token } = await freshAccount();
+  const id = 'a:'.repeat(100);
+  const wrote = await call(base, '/api/records', json({
+    id, takenAt: Date.now(), category: 'dose', data: { med_name: 'boundary' },
+  }, token));
+  assert.equal(wrote.status, 201);
+  const removed = await call(base, '/api/records/' + encodeURIComponent(id), {
+    ...bearer(token), method: 'DELETE',
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.removed, true);
+});
+
 test('an unauthenticated caller gets no account information', async () => {
   assert.equal((await call(base, '/api/records')).status, 401, 'the record route must require credentials');
 });
