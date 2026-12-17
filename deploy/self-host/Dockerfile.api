@@ -1,11 +1,12 @@
 FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
-# The server bundles shared frontend modules, whose imports resolve from /app/src.
+# The server bundles shared domain modules (`shared/`), `logic.ts`, and PK engine sources (`src/pk/`).
 COPY package*.json ./
 RUN npm ci
 COPY server/package*.json ./server/
 RUN cd server && npm ci
 COPY server ./server
+COPY shared ./shared
 COPY src ./src
 COPY logic.ts ./
 RUN cd server && npm run build
