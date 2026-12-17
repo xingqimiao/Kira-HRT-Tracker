@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon';
 import { CheckCircle2, AlertTriangle } from '../icons';
-import { Progress } from '../components/ui';
+import { Progress } from '../ui';
 
 import {
   coreAuth,

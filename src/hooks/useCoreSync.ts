@@ -1,7 +1,7 @@
-import { initializePlanAnchorForSync } from '../utils/planTimeSync';
+import { initializePlanAnchorForSync } from '../utils/medPlan/planTimeSync';
 import { deviceTimeZone } from '../../shared/timezone';
 import { syncTimestamp } from '../utils/syncClock';
-import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/security/secureStore';
 /**
  * Two-way sync against the Application Core.
  *
@@ -19,9 +19,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { readCoreState, restoreCoreState, syncWithCore, CoreSyncError, toLocalPayload } from '../services/coreSync';
 import { identitiesOf, remoteDiffers } from '../services/recordDocs';
-import { mergeSyncStates, fingerprintState, type ModeKey, type SyncState } from '../utils/syncMerge';
-import { normalizeSyncState } from '../utils/syncMerge';
-import { buildRestoreBackup, diffRestorePayloads, type RestoreDiff } from '../utils/restoreDiff';
+import { mergeSyncStates, fingerprintState, type ModeKey, type SyncState } from '../utils/backup/syncMerge';
+import { normalizeSyncState } from '../utils/backup/syncMerge';
+import { buildRestoreBackup, diffRestorePayloads, type RestoreDiff } from '../utils/backup/restoreDiff';
 import { readAppSettings } from '../utils/appSettings';
 
 /**

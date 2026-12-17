@@ -2,15 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { Fingerprint, Lock, RotateCcw } from '../icons';
 import { AdaptiveSheet } from '../ui/proto';
-import { lockCopy } from '../utils/lockCopy';
+import { lockCopy } from '../utils/security/lockCopy';
 import {
     authenticateLock,
     openBiometricEnrollment,
     resetLockStorage,
     setSecureScreen,
-} from '../utils/appLock';
-import { suspendBack } from '../utils/nativeBack';
-import { removeDataKeyBase64 } from '../utils/secureStore';
+} from '../utils/security/appLock';
+import { suspendBack } from '../utils/native/nativeBack';
+import { removeDataKeyBase64 } from '../utils/security/secureStore';
 
 interface AppUnlockScreenProps {
     /** A successful biometric prompt handed back the record key. */

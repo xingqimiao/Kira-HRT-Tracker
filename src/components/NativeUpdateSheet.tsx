@@ -3,7 +3,7 @@ import Icon from './Icon';
 import { RefreshCw } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
 import { AdaptiveSheet } from '../ui/proto/AdaptiveSheet';
-import { downloadNativeUpdate, type UpdatePhase } from '../utils/nativeUpdate';
+import { downloadNativeUpdate, type UpdatePhase } from '../utils/native/nativeUpdate';
 import { closeUpdateSheet, useUpdateSheet } from '../utils/updateSheet';
 
 /**

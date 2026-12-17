@@ -1,6 +1,6 @@
 import { useDeviceTimeZone } from './hooks/useDeviceTimeZone';
 import { reportDeviceTimezone } from './services/coreSync';
-import { migrateLocalPlanAnchors } from './utils/medPlan';
+import { migrateLocalPlanAnchors } from './utils/medPlan/medPlan';
 import { deviceTimeContext } from '../shared/timezone';
 import { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { SvgDefs } from './ui/SvgDefs';
@@ -20,7 +20,7 @@ import { useAppNavigation, ViewKey } from './hooks/useAppNavigation';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { useCoreSync } from './hooks/useCoreSync';
 import { onAppSettingsApplied } from './utils/appSettings';
-import { get as secureGet, set as secureSet, consumeMissingKeyRecovery } from './utils/secureStore';
+import { get as secureGet, set as secureSet, consumeMissingKeyRecovery } from './utils/security/secureStore';
 import { setAuthLandingIntent, takeAuthLandingIntent } from './utils/authLandingIntent';
 
 import WeightEditorModal from './components/WeightEditorModal';
@@ -58,7 +58,7 @@ import Onboarding, { markOnboardingSeen, shouldShowOnboarding } from './pages/On
 import HrtMilestoneEffect from './components/HrtMilestoneEffect';
 import { armMilestone, clearArmedMilestone, type MilestoneNotice } from './utils/hrtMilestone';
 import SplashScreen from './components/SplashScreen';
-import { isNativeApp } from './utils/platform';
+import { isNativeApp } from './utils/native/platform';
 import {
     migrateOldRemindersToPlans,
     reschedulePlanNotifications,
@@ -66,11 +66,11 @@ import {
     registerDoseSource,
     setPlanNotificationLanguage,
     maybePromptExactAlarms,
-} from './utils/medPlanNotify';
-import { installNativeBack, useBackHandler } from './utils/nativeBack';
-import { installNativeLinkInterceptor } from './utils/externalLinks';
-import { retryPendingPushUnregister, syncPushRegistration } from './utils/pushRegister';
-import { isPlanNotificationGranted } from './utils/medPlanNotify';
+} from './utils/medPlan/medPlanNotify';
+import { installNativeBack, useBackHandler } from './utils/native/nativeBack';
+import { installNativeLinkInterceptor } from './utils/native/externalLinks';
+import { retryPendingPushUnregister, syncPushRegistration } from './utils/native/pushRegister';
+import { isPlanNotificationGranted } from './utils/medPlan/medPlanNotify';
 
 const AppContent = () => {
     const { t, lang, setLang } = useTranslation();

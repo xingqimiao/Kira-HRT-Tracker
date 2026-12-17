@@ -1,4 +1,4 @@
-import { get as secureGet, set as secureSet, remove as secureRemove } from './secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from './security/secureStore';
 /**
  * The account avatar, cached on the device as a data URL.
  *

@@ -1,5 +1,5 @@
 import { secureStorage } from 'tauri-plugin-secure-storage-api';
-import { isNativeApp } from './platform';
+import { isNativeApp } from '../native/platform';
 import { resetRecordKeyAlias } from './appLock';
 import {
     isUnrecoverableKeyError,

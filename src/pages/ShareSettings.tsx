@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { Check, Copy, Eye, EyeOff, LockKeyhole, Trash2 } from '../icons';
-import { Progress } from '../components/ui';
+import { Progress } from '../ui';
 import { DoseEvent, HRTMode, SimulationResult } from '../../logic';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';

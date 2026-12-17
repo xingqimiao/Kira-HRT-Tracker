@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { Lang } from '../i18n/types';
-import { resetLockStorage, resetRecordKeyAlias } from '../utils/appLock';
-import { removeDataKeyBase64 } from '../utils/secureStore';
+import { resetLockStorage, resetRecordKeyAlias } from '../utils/security/appLock';
+import { removeDataKeyBase64 } from '../utils/security/secureStore';
 
 /**
  * The screen for a bootstrap that never reached React.

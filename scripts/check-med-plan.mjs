@@ -36,8 +36,8 @@ import {
   setMedPlanOwner,
   medPlanUpdatedAt,
   medPlanClearedAt,
-} from '../src/utils/medPlan.ts';
-import { migrateOldRemindersToPlans } from '../src/utils/medPlanNotify.ts';
+} from '../src/utils/medPlan/medPlan.ts';
+import { migrateOldRemindersToPlans } from '../src/utils/medPlan/medPlanNotify.ts';
 import { Ester, Route } from '../logic.ts';
 
 const HOUR = 3_600_000;

@@ -54,15 +54,15 @@ import {
     recheckDueKey,
 } from '../../logic';
 import { useHRTMode } from '../contexts/HRTModeContext';
-import { isNativeApp } from '../utils/platform';
-import { openExternalUrl } from '../utils/externalLinks';
+import { isNativeApp } from '../utils/native/platform';
+import { openExternalUrl } from '../utils/native/externalLinks';
 import MedPlanSettings from '../components/MedPlanSettings';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 import { EngineGlyph } from '../components/compoundIcons';
 import { CalibrationAnimation } from '../components/CalibrationAnimation';
 import type { DoseTemplate } from '../components/DoseForm';
-import { useBackHandler } from '../utils/nativeBack';
-import { checkNativeUpdate, fetchLatestApkUrl, SELF_UPDATE_ENABLED } from '../utils/nativeUpdate';
+import { useBackHandler } from '../utils/native/nativeBack';
+import { checkNativeUpdate, fetchLatestApkUrl, SELF_UPDATE_ENABLED } from '../utils/native/nativeUpdate';
 import { openUpdateSheet } from '../utils/updateSheet';
 import {
     confirmLockDisabled,
@@ -77,8 +77,8 @@ import {
     setAppLockFlag,
     setBackgroundLock,
     type LockStatus,
-} from '../utils/appLock';
-import { readDataKeyBase64, removeDataKeyBase64, writeDataKeyBase64 } from '../utils/secureStore';
+} from '../utils/security/appLock';
+import { readDataKeyBase64, removeDataKeyBase64, writeDataKeyBase64 } from '../utils/security/secureStore';
 import {
     cancelOcrModelDownload,
     deleteOcrModels,
@@ -87,7 +87,7 @@ import {
     startOcrModelDownload,
     type OcrDownloadEvent,
     type OcrModelStatus,
-} from '../utils/ocrModels';
+} from '../utils/ocr/ocrModels';
 import {
     AdaptiveSheet,
     ConnectedButtonGroup,

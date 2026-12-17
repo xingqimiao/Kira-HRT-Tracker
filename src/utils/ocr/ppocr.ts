@@ -36,8 +36,8 @@
  */
 
 import * as ort from 'onnxruntime-web/wasm'
-import type { OcrModelTier } from '../../logic'
-import { isNativeApp } from './platform'
+import type { OcrModelTier } from '../../../logic'
+import { isNativeApp } from '../native/platform'
 import { readNativeModelBytes, readNativeModelText } from './ocrModels'
 
 /**

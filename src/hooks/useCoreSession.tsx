@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { coreAuth, CoreAuthError } from '../services/coreAuth';
-import { unregisterPush } from '../utils/pushRegister';
-import { clearWebNotificationCache } from '../utils/notifLocale';
-import { clearAccountData, flushSecureStore, get as secureGet, preserveAccountDataLocally, remove as secureRemove, set as secureSet } from '../utils/secureStore';
-import { resetMedPlanStorage } from '../utils/medPlan';
-import { reschedulePlanNotifications } from '../utils/medPlanNotify';
+import { unregisterPush } from '../utils/native/pushRegister';
+import { clearWebNotificationCache } from '../utils/medPlan/notifLocale';
+import { clearAccountData, flushSecureStore, get as secureGet, preserveAccountDataLocally, remove as secureRemove, set as secureSet } from '../utils/security/secureStore';
+import { resetMedPlanStorage } from '../utils/medPlan/medPlan';
+import { reschedulePlanNotifications } from '../utils/medPlan/medPlanNotify';
 
 /**
  * The Application Core session.

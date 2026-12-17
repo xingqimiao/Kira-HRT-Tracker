@@ -14,7 +14,7 @@
  */
 import assert from 'node:assert/strict'
 
-const { fitContent, regionToBox, verifyValueGeometry } = await import('../src/utils/scanBoxes.ts')
+const { fitContent, regionToBox, verifyValueGeometry } = await import('../src/utils/ocr/scanBoxes.ts')
 
 const results = []
 function check(name, fn) {

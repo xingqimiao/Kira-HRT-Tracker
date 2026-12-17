@@ -3,7 +3,7 @@ import Icon from '../components/Icon';
 import { RotateCcw, AlertTriangle, Info, Check } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
-import { Tooltip } from '../components/ui';
+import { Tooltip } from '../ui';
 import { PKCustomParams, DEFAULT_PK_PARAMS, type PkEngineId } from '../../logic';
 import { ConnectedButtonGroup, HeaderBack } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';

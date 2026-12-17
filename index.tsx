@@ -8,15 +8,15 @@ import AppClockScreen from './src/components/AppClockScreen';
 import AppLockGuard from './src/components/AppLockGuard';
 import BootFailureScreen from './src/components/BootFailureScreen';
 import { primeLoginProviders } from './src/services/coreAuth';
-import { watchForAppUpdates } from './src/utils/swUpdate';
-import { preventPinchZoom } from './src/utils/preventPinchZoom';
+import { watchForAppUpdates } from './src/utils/native/swUpdate';
+import { preventPinchZoom } from './src/utils/native/preventPinchZoom';
 import { applyStoredTheme } from './src/utils/themeInit';
-import { isNativeApp } from './src/utils/platform';
-import { openExternalUrl } from './src/utils/externalLinks';
-import { initSecureStore, initSecureStoreWithKey } from './src/utils/secureStore';
-import { isAppLockEnabled, beginExternalFlow, endExternalFlow } from './src/utils/appLock';
-import { initAndroidSafeArea } from './src/utils/androidSafeArea';
-import { cleanupLegacyPpocrCache } from './src/utils/ocrModels';
+import { isNativeApp } from './src/utils/native/platform';
+import { openExternalUrl } from './src/utils/native/externalLinks';
+import { initSecureStore, initSecureStoreWithKey } from './src/utils/security/secureStore';
+import { isAppLockEnabled, beginExternalFlow, endExternalFlow } from './src/utils/security/appLock';
+import { initAndroidSafeArea } from './src/utils/native/androidSafeArea';
+import { cleanupLegacyPpocrCache } from './src/utils/ocr/ocrModels';
 import type { VialMode } from './src/utils/vialLevel';
 
 interface HrtSafeAreaBridge {

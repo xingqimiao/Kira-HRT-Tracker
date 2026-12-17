@@ -5,7 +5,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { DoseEvent, LabResult } from '../../logic';
 import { Lock, Copy, Check, RotateCcw } from '../icons';
 import { exportToCSV, exportToPDF } from '../services/export';
-import { saveTextFile } from '../utils/saveFile';
+import { saveTextFile } from '../utils/native/saveFile';
 import { SegmentedList } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 

@@ -19,7 +19,7 @@ const {
     suggestSelection,
     normalizeText,
     canonicalUnit,
-} = await import('../src/utils/ocrParse.ts')
+} = await import('../src/utils/ocr/ocrParse.ts')
 
 const results = []
 function check(name, fn) {

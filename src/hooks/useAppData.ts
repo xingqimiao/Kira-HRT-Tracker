@@ -16,15 +16,15 @@ import { useHRTMode } from '../contexts/HRTModeContext';
 import {
     MODE_KEYS, RecordKind, SyncState, Tombstones,
     pruneTombstones, sanitizeTombstones,
-} from '../utils/syncMerge';
+} from '../utils/backup/syncMerge';
 import { applyAppSettings, appSettingsStamp, readAppSettings, touchAppSettings } from '../utils/appSettings';
 import { JournalEntry, sanitizeJournalEntries } from '../utils/bodyJournal';
 import { hrtDaysSince, normalizeHrtStartDate } from '../utils/hrtStart';
 import { milestoneFor } from '../utils/hrtMilestone';
-import { backfillLegacyLabAnalyte, normalizeImportedAnalyte, normalizeImportUnit } from '../utils/labAnalyteImport';
-import { importedAdditions } from '../utils/importMerge';
-import { get as secureGet, set as secureSet, remove as secureRemove, flushSecureStore } from '../utils/secureStore';
-import { clearConsumedPlanOverrides, readMedPlans, readMedPlanState, writeMedPlans, setMedPlanOwner, MED_PLAN_CHANGED_EVENT } from '../utils/medPlan';
+import { backfillLegacyLabAnalyte, normalizeImportedAnalyte, normalizeImportUnit } from '../utils/backup/labAnalyteImport';
+import { importedAdditions } from '../utils/backup/importMerge';
+import { get as secureGet, set as secureSet, remove as secureRemove, flushSecureStore } from '../utils/security/secureStore';
+import { clearConsumedPlanOverrides, readMedPlans, readMedPlanState, writeMedPlans, setMedPlanOwner, MED_PLAN_CHANGED_EVENT } from '../utils/medPlan/medPlan';
 import {
     LOCAL_OWNER,
     nsFor,

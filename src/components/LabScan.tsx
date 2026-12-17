@@ -12,11 +12,11 @@ import {
 } from '../icons';
 import { M3LoadingIndicator } from '@alerix/m3-loading-indicator/react';
 import { useTranslation } from '../contexts/LanguageContext';
-import { createImage } from '../utils/cropImage';
-import { findHormoneValues, normalizeText, type HormoneCandidate } from '../utils/ocrParse';
-import { detectDocumentOrientation, normalizeAndRotateImage } from '../utils/docOrientation';
-import { fitContent, regionToBox, verifyValueGeometry, type PairVerdict } from '../utils/scanBoxes';
-import type { OcrPage } from '../utils/ppocr';
+import { createImage } from '../utils/ocr/cropImage';
+import { findHormoneValues, normalizeText, type HormoneCandidate } from '../utils/ocr/ocrParse';
+import { detectDocumentOrientation, normalizeAndRotateImage } from '../utils/ocr/docOrientation';
+import { fitContent, regionToBox, verifyValueGeometry, type PairVerdict } from '../utils/ocr/scanBoxes';
+import type { OcrPage } from '../utils/ocr/ppocr';
 import {
     cancelOcrModelDownload,
     formatBytesMb,
@@ -24,7 +24,7 @@ import {
     startOcrModelDownload,
     type OcrDownloadEvent,
     type OcrModelStatus,
-} from '../utils/ocrModels';
+} from '../utils/ocr/ocrModels';
 
 interface LabScanProps {
     /** Prefill the form with what was read. The user still edits and saves it. */
@@ -225,7 +225,7 @@ const LabScan: React.FC<LabScanProps> = ({ onExtracted, onDirectSave, onCancel }
 
         try {
             setState({ kind: 'recognising', progress: 0 });
-            const { detectSkewDegrees, recognizePage } = await import('../utils/ppocr');
+            const { detectSkewDegrees, recognizePage } = await import('../utils/ocr/ppocr');
             let { pixels, width, height } = await toPixels(upright);
             try {
                 const skew1 = await detectSkewDegrees(pixels, width, height);

@@ -20,7 +20,7 @@ const {
   sealShareSnapshot,
   shareKeyFromHash,
   withShareKey,
-} = await import('../src/utils/shareCrypto.ts');
+} = await import('../src/utils/security/shareCrypto.ts');
 
 const results = [];
 function check(name, fn) {

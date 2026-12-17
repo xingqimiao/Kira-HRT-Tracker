@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { AlertCircle, Clock3, Eye, EyeOff, LockKeyhole } from '../icons';
-import { Progress } from '../components/ui';
+import { Progress } from '../ui';
 import { DoseEvent, Ester, ExtraKey, getToE2Factor, isTestosteroneEster, isAntiandrogen, isUnmodelledCompound, modelledEvents, Route } from '../../logic';
 import ResultChart from '../components/ResultChart';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
 import { LOCALE_MAP } from '../utils/helpers';
-import { openShareSnapshot, shareKeyFromHash } from '../utils/shareCrypto';
+import { openShareSnapshot, shareKeyFromHash } from '../utils/security/shareCrypto';
 import { LockedShare, ShareApiError, ShareDetails, SharedDosageSnapshot, sharingService } from '../services/sharing';
 
 interface PublicShareProps {

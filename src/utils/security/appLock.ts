@@ -1,4 +1,4 @@
-import { isNativeApp } from './platform';
+import { isNativeApp } from '../native/platform';
 
 /**
  * The Android biometric app lock, JS side (docs/android-app-lock-plan.md).

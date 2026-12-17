@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { clockLocale } from '../utils/lockCopy';
-import { setSecureScreen } from '../utils/appLock';
-import { suspendBack } from '../utils/nativeBack';
+import { clockLocale } from '../utils/security/lockCopy';
+import { setSecureScreen } from '../utils/security/appLock';
+import { suspendBack } from '../utils/native/nativeBack';
 
 interface AppClockScreenProps {
     /** Try the biometric prompt again (a tap anywhere on the clock). */

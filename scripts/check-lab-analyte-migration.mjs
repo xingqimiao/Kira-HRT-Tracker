@@ -40,7 +40,7 @@ import {
     backfillLegacyLabAnalyte,
     countLegacyLabs,
     normalizeImportedAnalyte,
-} from '../src/utils/labAnalyteImport.ts';
+} from '../src/utils/backup/labAnalyteImport.ts';
 
 const checks = [];
 const check = (name, fn) => {

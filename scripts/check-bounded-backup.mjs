@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { decompressGzipText } from '../src/utils/boundedDecompression.ts';
+import { decompressGzipText } from '../src/utils/backup/boundedDecompression.ts';
 import { compressData, decompressData } from '../logic.ts';
 
 const gzip = (text) => new Uint8Array(gzipSync(Buffer.from(text)));

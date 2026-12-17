@@ -1,4 +1,4 @@
-import { get as secureGet, set as secureSet, remove as secureRemove } from './secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from './security/secureStore';
 /**
  * The app's own preferences, as one movable bag.
  *
@@ -18,7 +18,7 @@ import { get as secureGet, set as secureSet, remove as secureRemove } from './se
  * account-scoped (`hrt-u<id>-cal-method`), so the data layer owns them and moves
  * them directly.
  */
-import type { AppSettings } from './syncMerge';
+import type { AppSettings } from './backup/syncMerge';
 import { readGelProducts, writeGelProducts } from './gelProducts';
 
 /** Fired after `apply` so each owner can adopt its own key. */

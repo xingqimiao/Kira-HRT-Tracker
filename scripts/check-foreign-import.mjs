@@ -12,8 +12,8 @@
 import assert from 'node:assert/strict'
 import { argon2id } from 'hash-wasm'
 
-import { detectForeignFormat, convertForeignPayload } from '../src/utils/foreignImport.ts'
-import { isFeatherlineBackup, decryptFeatherline, mapFeatherlineSnapshot, FeatherlineError } from '../src/utils/featherlineBackup.ts'
+import { detectForeignFormat, convertForeignPayload } from '../src/utils/backup/foreignImport.ts'
+import { isFeatherlineBackup, decryptFeatherline, mapFeatherlineSnapshot, FeatherlineError } from '../src/utils/backup/featherlineBackup.ts'
 
 let pass = 0
 const check = (name, fn) => {

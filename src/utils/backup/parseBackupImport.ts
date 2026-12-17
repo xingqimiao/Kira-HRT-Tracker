@@ -1,4 +1,4 @@
-import { decompressData } from '../../logic';
+import { decompressData } from '../../../logic';
 import { detectForeignFormat, type ForeignSource } from './foreignImport';
 
 type ParsedBackupImport =

@@ -4,7 +4,7 @@ import {
     sequentialChainAmount,
     e2VolumeWeightKG,
 } from './src/pk/kernels.ts';
-import { decompressGzipText } from './src/utils/boundedDecompression.ts';
+import { decompressGzipText } from './src/utils/backup/boundedDecompression.ts';
 import { dayKeyIn as dayKeyInZone, isTimeZone } from './shared/timezone.ts';
 
 // --- Types & Enums ---

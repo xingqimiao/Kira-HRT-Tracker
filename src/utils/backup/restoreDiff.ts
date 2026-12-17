@@ -8,8 +8,8 @@
  * exactly the rows the restore deletes.
  */
 
-import { identitiesOf, payloadToRecords } from '../services/recordDocs';
-import type { SyncPayload } from '../services/coreSync';
+import { identitiesOf, payloadToRecords } from '../../services/recordDocs';
+import type { SyncPayload } from '../../services/coreSync';
 import type { ModeKey, SyncState } from './syncMerge';
 
 export interface RestoreCategoryChange {

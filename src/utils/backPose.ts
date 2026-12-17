@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { onBackGesture } from './nativeBack';
+import { onBackGesture } from './native/nativeBack';
 import { springTo, SPRING } from './spring';
 
 /**

@@ -1,5 +1,5 @@
 import { DoseEvent, Ester, Route } from '../../../logic';
-import { get as secureGet, set as secureSet, remove as secureRemove } from '../../utils/secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../../utils/security/secureStore';
 
 /** Namespace used while signed out. Its keys are the original, un-prefixed ones. */
 export const LOCAL_OWNER = 'local';

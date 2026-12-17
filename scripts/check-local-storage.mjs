@@ -18,10 +18,10 @@ const BOOT_KEYS = new Set(['app-theme', 'app-key-color', 'hrt-lang', 'hrt-mode',
 
 /** Files that may touch localStorage at all, and why. */
 const ALLOWED = new Map([
-    ['src/utils/secureStore.ts', 'the encrypted store itself'],
+    ['src/utils/security/secureStore.ts', 'the encrypted store itself'],
     ['src/utils/themeInit.ts', 'boot: theme and key colour before the first paint'],
-    ['src/utils/appLock.ts', 'boot: app-lock decides whether to show the unlock screen'],
-    ['src/utils/lockCopy.ts', 'boot: hrt-lang copy for the unlock/clock screens'],
+    ['src/utils/security/appLock.ts', 'boot: app-lock decides whether to show the unlock screen'],
+    ['src/utils/security/lockCopy.ts', 'boot: hrt-lang copy for the unlock/clock screens'],
     ['src/contexts/HRTModeContext.tsx', 'boot: hrt-mode for the splash vial'],
     ['src/contexts/LanguageContext.tsx', 'boot: hrt-lang before the packs load'],
     ['src/components/ErrorBoundary.tsx', 'boot: hrt-lang to render a crash in the right language'],
@@ -33,7 +33,7 @@ const ALLOWED = new Map([
 ]);
 
 /** Files that legitimately enumerate keys rather than reading a named value. */
-const ENUMERATION = new Set(['src/utils/secureStore.ts', 'src/pages/Onboarding.tsx']);
+const ENUMERATION = new Set(['src/utils/security/secureStore.ts', 'src/pages/Onboarding.tsx']);
 
 const ROOT = resolve(import.meta.dirname, '..');
 const violations = [];

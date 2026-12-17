@@ -25,7 +25,7 @@ import {
 } from '../../logic';
 import { GEL_PRODUCTS_EVENT, readGelProducts, type GelProduct } from '../utils/gelProducts';
 import GelDoseReference from './dose_form/GelDoseReference';
-import { activePatches } from '../utils/medPlan';
+import { activePatches } from '../utils/medPlan/medPlan';
 import { LOCALE_MAP } from '../utils/helpers';
 import { Icon } from '../ui/SvgDefs';
 import { useMediaQuery } from '../ui/proto';

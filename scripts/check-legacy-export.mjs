@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 
-import { toLegacyExport } from '../src/utils/legacyExport.ts';
+import { toLegacyExport } from '../src/utils/backup/legacyExport.ts';
 
 const checks = [];
 const check = (name, fn) => {

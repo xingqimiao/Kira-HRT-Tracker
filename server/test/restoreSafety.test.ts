@@ -15,9 +15,9 @@ import { bootPostgres, useDatabase, startApiServer, teardown, call, type Postgre
 import { registerAccount, TEST_KMS_CONFIG } from './helpers.ts';
 import { setConfigForTesting } from '../src/config.ts';
 import { toLocalPayload } from '../../src/services/coreSync.ts';
-import { normalizeSyncState } from '../../src/utils/syncMerge.ts';
-import { buildRestoreBackup, diffRestorePayloads } from '../../src/utils/restoreDiff.ts';
-import { detectForeignFormat } from '../../src/utils/foreignImport.ts';
+import { normalizeSyncState } from '../../src/utils/backup/syncMerge.ts';
+import { buildRestoreBackup, diffRestorePayloads } from '../../src/utils/backup/restoreDiff.ts';
+import { detectForeignFormat } from '../../src/utils/backup/foreignImport.ts';
 
 let pg: PostgresHandle;
 let server: Server | undefined;

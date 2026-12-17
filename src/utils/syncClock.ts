@@ -1,4 +1,4 @@
-import { get, set } from './secureStore';
+import { get, set } from './security/secureStore';
 
 const offsetKey = 'hrt-server-clock-offset';
 let clockOffsetMs: number | undefined;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { NativeUpdate } from './nativeUpdate';
+import type { NativeUpdate } from './native/nativeUpdate';
 
 /**
  * Which update, if any, the sheet is currently showing.

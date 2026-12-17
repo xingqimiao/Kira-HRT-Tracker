@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { decompressData, encryptData, decryptData } from '../../logic';
-import { detectForeignFormat, convertForeignPayload, type ForeignSource } from '../utils/foreignImport';
-import { parseBackupImport } from '../utils/parseBackupImport';
-import { applyLegacyAnalyteToPayload, countLegacyLabs } from '../utils/labAnalyteImport';
-import { toLegacyExport } from '../utils/legacyExport';
+import { detectForeignFormat, convertForeignPayload, type ForeignSource } from '../utils/backup/foreignImport';
+import { parseBackupImport } from '../utils/backup/parseBackupImport';
+import { applyLegacyAnalyteToPayload, countLegacyLabs } from '../utils/backup/labAnalyteImport';
+import { toLegacyExport } from '../utils/backup/legacyExport';
 import { gelProductsForMerge, readGelProducts, writeGelProductsDurably } from '../utils/gelProducts';
-import { decryptFeatherline, mapFeatherlineSnapshot } from '../utils/featherlineBackup';
-import { saveTextFile } from '../utils/saveFile';
-import { normalizeSyncState, type SyncState } from '../utils/syncMerge';
+import { decryptFeatherline, mapFeatherlineSnapshot } from '../utils/backup/featherlineBackup';
+import { saveTextFile } from '../utils/native/saveFile';
+import { normalizeSyncState, type SyncState } from '../utils/backup/syncMerge';
 import type { ImportMode } from '../components/ImportSection';
 import type { RestorePreview, RestoreOutcome } from './useCoreSync';
 

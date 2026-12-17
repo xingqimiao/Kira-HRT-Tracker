@@ -1,4 +1,4 @@
-import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/security/secureStore';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
@@ -18,11 +18,11 @@ import {
     Upload,
 } from '../icons';
 import { TimePage } from '../components/TimePage';
-import { fetchLatestApkUrl } from '../utils/nativeUpdate';
+import { fetchLatestApkUrl } from '../utils/native/nativeUpdate';
 import { LOCALE_MAP } from '../utils/helpers';
 import { toYmd, fromYmd, hrtDaysSince } from '../utils/hrtStart';
 import { isPlausibleBodyWeightKG } from '../../logic';
-import { isNativeApp } from '../utils/platform';
+import { isNativeApp } from '../utils/native/platform';
 import { APP_VERSION } from '../constants';
 import '../onboarding.css';
 

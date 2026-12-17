@@ -39,7 +39,7 @@ import { recordInstant } from '../../shared/timezone';
 import type { SyncPayload } from './coreSync';
 // Value import, and the shape itself rather than a copy of it: a kind added to that
 // list is carried here without this file being touched.
-import { RECORD_KINDS, contentFingerprint, stableString } from '../utils/syncMerge';
+import { RECORD_KINDS, contentFingerprint, stableString } from '../utils/backup/syncMerge';
 
 /** Records the server stores: `kind` is coarse, `data` is the payload. */
 export interface RecordDoc {

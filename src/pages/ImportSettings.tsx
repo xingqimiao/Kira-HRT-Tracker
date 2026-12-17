@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../contexts/LanguageContext';
-import { openExternalUrl } from '../utils/externalLinks';
+import { openExternalUrl } from '../utils/native/externalLinks';
 import ImportSection from '../components/ImportSection';
 import { HeaderBack } from '../ui/proto';
 

@@ -9,7 +9,7 @@ const {
     isUnrecoverableKeyError,
     isValidRawKeyBase64,
     resolveRecordKey,
-} = await import('../src/utils/secureKeyRecovery.ts');
+} = await import('../src/utils/security/secureKeyRecovery.ts');
 
 const VALID_KEY = Buffer.alloc(32, 0x11).toString('base64');
 const NEW_KEY = Buffer.alloc(32, 0x22).toString('base64');

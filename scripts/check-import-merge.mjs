@@ -27,9 +27,9 @@ import { load as tsLoad, resolve as tsResolve } from './lib/ts-extension-hook.mj
 // Synchronous, so it is in force before the first import below is resolved.
 registerHooks({ resolve: tsResolve, load: tsLoad });
 
-const { importedAdditions } = await import('../src/utils/importMerge.ts');
-const { mergeSyncStates, normalizeSyncState } = await import('../src/utils/syncMerge.ts');
-const { applyLegacyAnalyteToPayload, normalizeImportedAnalyte, normalizeImportUnit } = await import('../src/utils/labAnalyteImport.ts');
+const { importedAdditions } = await import('../src/utils/backup/importMerge.ts');
+const { mergeSyncStates, normalizeSyncState } = await import('../src/utils/backup/syncMerge.ts');
+const { applyLegacyAnalyteToPayload, normalizeImportedAnalyte, normalizeImportUnit } = await import('../src/utils/backup/labAnalyteImport.ts');
 
 const results = [];
 const failures = [];

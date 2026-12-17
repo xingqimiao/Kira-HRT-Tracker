@@ -4,7 +4,7 @@ import { ExternalLink } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
 import { HeaderBack } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
-import { openExternalUrl } from '../utils/externalLinks';
+import { openExternalUrl } from '../utils/native/externalLinks';
 
 interface LicenceSettingsProps {
     onBack: () => void;

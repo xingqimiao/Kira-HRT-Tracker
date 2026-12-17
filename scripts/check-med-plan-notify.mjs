@@ -23,7 +23,7 @@ import {
     pruneLedger,
     LEDGER_MAX_AGE_MS,
     LEDGER_MAX_SIZE,
-} from '../src/utils/medPlanNotifyLedger.ts';
+} from '../src/utils/medPlan/medPlanNotifyLedger.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

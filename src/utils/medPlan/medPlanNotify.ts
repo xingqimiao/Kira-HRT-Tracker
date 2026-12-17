@@ -13,8 +13,8 @@
  * The dose source is registered by the app at startup (the events live in the
  * app's data layer, not here), so this module never reaches into React state.
  */
-import { Ester, Route } from '../../logic';
-import type { DoseEvent, HRTMode } from '../../logic';
+import { Ester, Route } from '../../../logic';
+import type { DoseEvent, HRTMode } from '../../../logic';
 import {
     cancel,
     createChannel,
@@ -26,12 +26,12 @@ import {
     sendNotification,
     Visibility,
 } from '@choochmeque/tauri-plugin-notifications-api';
-import { isNativeApp } from './platform';
+import { isNativeApp } from '../native/platform';
 import { applyNotifFallbacks, notifFallbacks, type NotifFallbacks } from './notifLocale';
 import { readMedPlans, writeMedPlans, medPlanUpdatedAt, medPlanClearedAt, sanitizeMedPlans, nextPlanOccurrences, matchesPlan, planStatuses, planScheduleRevision, plansForMode, localDateKey, isSavedTemplate, type MedPlan, type PlanStatus, type PlanTime } from './medPlan';
-import { get, set } from './secureStore';
+import { get, set } from '../security/secureStore';
 import { occurrenceKey, readLedger, serializeLedger, pruneLedger } from './medPlanNotifyLedger';
-import { deviceTimeContext } from '../../shared/timezone';
+import { deviceTimeContext } from '../../../shared/timezone';
 
 // --- Migration: the old name+time reminders become plans ---------------------
 

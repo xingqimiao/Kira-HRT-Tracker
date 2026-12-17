@@ -22,8 +22,8 @@ import {
     isPlanNotificationGranted, requestPlanNotificationPermission, openNativeNotificationSettings,
     canScheduleExactAlarms, openNativeExactAlarmSettings, maybePromptExactAlarms,
     arePlanNotificationsMuted, resumePlanNotifications, stopPlanWebNotifications,
-} from '../utils/medPlanNotify';
-import { plansForMode, initializePlanAnchor, localDateKey, nextPlanOccurrences, planStatuses, MED_PLAN_CHANGED_EVENT, type PlanDoseRef } from '../utils/medPlan';
+} from '../utils/medPlan/medPlanNotify';
+import { plansForMode, initializePlanAnchor, localDateKey, nextPlanOccurrences, planStatuses, MED_PLAN_CHANGED_EVENT, type PlanDoseRef } from '../utils/medPlan/medPlan';
 import {
     categoriesOf,
     categoryForEster,
@@ -35,9 +35,9 @@ import {
     type CatId,
     type DoseMode,
 } from './dose_form/catalog';
-import { reschedulePlanNotifications } from '../utils/medPlanNotify';
-import { syncPushRegistration } from '../utils/pushRegister';
-import { isNativeApp } from '../utils/platform';
+import { reschedulePlanNotifications } from '../utils/medPlan/medPlanNotify';
+import { syncPushRegistration } from '../utils/native/pushRegister';
+import { isNativeApp } from '../utils/native/platform';
 import { useCoreSession } from '../hooks/useCoreSession';
 import { useHRTMode } from '../contexts/HRTModeContext';
 

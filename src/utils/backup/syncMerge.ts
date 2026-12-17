@@ -1,4 +1,4 @@
-import { isTimeZone, withUtcTime } from '../../shared/timezone';
+import { isTimeZone, withUtcTime } from '../../../shared/timezone';
 /**
  * Two-way merge between this device's records and the newest cloud backup.
  *
@@ -32,9 +32,9 @@ import { isTimeZone, withUtcTime } from '../../shared/timezone';
  * it never had (see `resolvePlan`).
  */
 
-import { isTestosteroneEster, isTestosteroneLab } from '../../logic';
-import { mergePlanReminderVersions, sanitizeMedPlans, type MedPlan } from './medPlan';
-import type { GelProduct } from './gelProducts';
+import { isTestosteroneEster, isTestosteroneLab } from '../../../logic';
+import { mergePlanReminderVersions, sanitizeMedPlans, type MedPlan } from '../medPlan/medPlan';
+import type { GelProduct } from '../gelProducts';
 
 export type ModeKey = 'transfem' | 'transmasc';
 export const MODE_KEYS: readonly ModeKey[] = ['transfem', 'transmasc'];

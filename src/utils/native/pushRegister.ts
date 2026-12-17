@@ -1,6 +1,6 @@
-import { deviceTimeZone } from '../../shared/timezone';
-import { get as secureGet, set as secureSet, remove as secureRemove } from './secureStore';
-import { apiEndpoint, apiFetch } from '../services/apiClient';
+import { deviceTimeZone } from '../../../shared/timezone';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../security/secureStore';
+import { apiEndpoint, apiFetch } from '../../services/apiClient';
 import { isNativeApp } from './platform';
 
 /**
@@ -86,7 +86,7 @@ async function requestWebToken(): Promise<string | null> {
     if (VAPID_KEY === '') return null;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return null;
     try {
-        const { getFirebaseApp } = await import('./firebase');
+        const { getFirebaseApp } = await import('../firebase');
         const { getMessaging, getToken } = await import('firebase/messaging');
         const registration = await navigator.serviceWorker?.getRegistration();
         if (!registration) return null;
@@ -246,7 +246,7 @@ export async function unregisterPush(authToken: string | null, opts: { retryable
     }
     // Web: delete the token so a later getToken mints a fresh one only if re-enabled.
     try {
-        const { getFirebaseApp } = await import('./firebase');
+        const { getFirebaseApp } = await import('../firebase');
         const { getMessaging, deleteToken } = await import('firebase/messaging');
         await deleteToken(getMessaging(getFirebaseApp()));
     } catch {

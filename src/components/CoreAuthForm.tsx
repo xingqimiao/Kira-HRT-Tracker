@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import Icon from './Icon';
 import { GoogleBrand, XBrand } from '../icons/brand';
 import { AlertTriangle, X } from '../icons';
-import { Progress } from './ui';
+import { Progress } from '../ui';
 
 import TurnstileWidget, { TURNSTILE_CONFIGURED } from './TurnstileWidget';
 import {
@@ -16,8 +16,8 @@ import {
 } from '../services/coreAuth';
 import type { CoreSession } from '../hooks/useCoreSession';
 import { useTranslation } from '../contexts/LanguageContext';
-import { openExternalUrl } from '../utils/externalLinks';
-import { isNativeApp } from '../utils/platform';
+import { openExternalUrl } from '../utils/native/externalLinks';
+import { isNativeApp } from '../utils/native/platform';
 
 /**
  * Sign in or sign up against the Application Core.

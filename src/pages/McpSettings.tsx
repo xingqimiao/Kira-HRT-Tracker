@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from '../components/Icon';
 import { AlertTriangle, Check, Copy, Edit2, KeyRound, Plus, Trash2, X } from '../icons';
-import { Progress } from '../components/ui';
+import { Progress } from '../ui';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
 import { coreAuth, type ApiToken } from '../services/coreAuth';

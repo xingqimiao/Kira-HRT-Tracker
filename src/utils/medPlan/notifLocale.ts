@@ -1,4 +1,4 @@
-import { isNativeApp } from './platform';
+import { isNativeApp } from '../native/platform';
 
 /**
  * Localized text for the two notification paths that draw outside React.

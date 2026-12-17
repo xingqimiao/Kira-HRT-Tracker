@@ -7,7 +7,7 @@ import { useTranslation } from '../contexts/LanguageContext';
 import { useEscape } from '../hooks/useEscape';
 import { usePresence } from '../hooks/usePresence';
 import { AdaptiveSheet, useMediaQuery } from '../ui/proto';
-import { saveTextFile } from '../utils/saveFile';
+import { saveTextFile } from '../utils/native/saveFile';
 import type { RestorePreview } from '../hooks/useCoreSync';
 
 /**

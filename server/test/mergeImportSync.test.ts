@@ -5,7 +5,7 @@ import type { Server } from 'node:http';
 import { bootPostgres, useDatabase, startApiServer, teardown, call, type PostgresHandle } from './pg.ts';
 import { registerAccount, TEST_KMS_CONFIG } from './helpers.ts';
 import { setConfigForTesting } from '../src/config.ts';
-import { normalizeSyncState, mergeSyncStates } from '../../src/utils/syncMerge.ts';
+import { normalizeSyncState, mergeSyncStates } from '../../src/utils/backup/syncMerge.ts';
 import { toLocalPayload } from '../../src/services/coreSync.ts';
 
 let pg: PostgresHandle;

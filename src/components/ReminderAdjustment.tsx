@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Switch from './Switch';
 import { TimePage } from './TimePage';
 import { Icon } from '../ui/SvgDefs';
-import { adjustPlanReminder, readMedPlanState, writeMedPlans, type MedPlan } from '../utils/medPlan';
+import { adjustPlanReminder, readMedPlanState, writeMedPlans, type MedPlan } from '../utils/medPlan/medPlan';
 import { addCalendarDays, calendarDateIn, deviceTimeContext, parseCalendarDate, wallClockIn, zonedTimeToEpoch } from '../../shared/timezone';
 import { syncTimestamp } from '../utils/syncClock';
 

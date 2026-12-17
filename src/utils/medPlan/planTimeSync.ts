@@ -1,7 +1,7 @@
 import { initializePlanAnchor, clearConsumedPlanOverrides } from './medPlan';
-import { deviceTimeContext } from '../../shared/timezone';
-import { syncTimestamp } from './syncClock';
-import type { SyncState } from './syncMerge';
+import { deviceTimeContext } from '../../../shared/timezone';
+import { syncTimestamp } from '../syncClock';
+import type { SyncState } from '../backup/syncMerge';
 
 export function initializePlanAnchorForSync(state: SyncState): boolean {
     if (!state.medPlan?.length) return false;

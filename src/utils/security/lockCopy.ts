@@ -1,4 +1,4 @@
-import type { Lang } from '../i18n/types';
+import type { Lang } from '../../i18n/types';
 
 /**
  * Copy for the two screens that render before the app (and its lazy language

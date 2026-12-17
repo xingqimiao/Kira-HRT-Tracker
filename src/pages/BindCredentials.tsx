@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../components/Icon';
 import { AlertTriangle } from '../icons';
-import { Progress } from '../components/ui';
+import { Progress } from '../ui';
 
 import { coreAuth, CoreAuthError } from '../services/coreAuth';
 import type { CoreSession } from '../hooks/useCoreSession';

@@ -19,9 +19,9 @@ import { load as tsLoad, resolve as tsResolve } from './lib/ts-extension-hook.mj
 
 registerHooks({ resolve: tsResolve, load: tsLoad })
 
-const { normalizeSyncState } = await import('../src/utils/syncMerge.ts')
+const { normalizeSyncState } = await import('../src/utils/backup/syncMerge.ts')
 const { payloadToRecords } = await import('../src/services/recordDocs.ts')
-const { convertForeignPayload } = await import('../src/utils/foreignImport.ts')
+const { convertForeignPayload } = await import('../src/utils/backup/foreignImport.ts')
 
 let pass = 0
 const check = (name, fn) => {

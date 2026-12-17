@@ -1,4 +1,4 @@
-import { get as secureGet, set as secureSet, setDurably as secureSetDurably, remove as secureRemove } from './secureStore';
+import { get as secureGet, set as secureSet, setDurably as secureSetDurably, remove as secureRemove } from './security/secureStore';
 /**
  * The account's own gel products — the catalogue a `gelProductId` ≥ 1000 points at.
  *

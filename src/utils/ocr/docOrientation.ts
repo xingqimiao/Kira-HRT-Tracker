@@ -4,7 +4,7 @@
  */
 import * as ort from 'onnxruntime-web/wasm';
 import { createImage } from './cropImage';
-import { isNativeApp } from './platform';
+import { isNativeApp } from '../native/platform';
 import { readOrientationModelBytes } from './ocrModels';
 
 const INPUT_SIZE = 224;

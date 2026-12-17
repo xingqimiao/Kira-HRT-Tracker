@@ -1,4 +1,4 @@
-import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/security/secureStore';
 /**
  * Client for the Application Core's authentication API.
  *

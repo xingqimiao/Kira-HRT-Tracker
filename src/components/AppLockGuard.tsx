@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import AppUnlockScreen from './AppUnlockScreen';
 import AppClockScreen from './AppClockScreen';
-import { initSecureStoreWithKey, isSecureStoreReady } from '../utils/secureStore';
-import { isAppLockEnabled, onLockState } from '../utils/appLock';
+import { initSecureStoreWithKey, isSecureStoreReady } from '../utils/security/secureStore';
+import { isAppLockEnabled, onLockState } from '../utils/security/appLock';
 
 /**
  * Native background re-lock, drawn over the running app.

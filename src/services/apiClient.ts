@@ -1,5 +1,5 @@
 import { observeServerClock } from '../utils/syncClock';
-import { isNativeApp } from '../utils/platform';
+import { isNativeApp } from '../utils/native/platform';
 import { APP_VERSION } from '../constants';
 
 const configuredApiOrigin = (() => {

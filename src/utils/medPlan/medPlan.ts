@@ -1,14 +1,14 @@
-import { type TimeContext } from '../../shared/timezone';
+import { type TimeContext } from '../../../shared/timezone.ts';
 import {
     initializePlanAnchor,
     sanitizeIgnoredDue,
     sanitizeMedPlans,
     type MedPlan,
     type MedPlanState,
-} from '../../shared/medPlan';
-import { get as secureGet, set as secureSet, remove as secureRemove } from './secureStore';
+} from '../../../shared/medPlan.ts';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../security/secureStore.ts';
 
-export * from '../../shared/medPlan';
+export * from '../../../shared/medPlan.ts';
 
 /**
  * Browser storage & change-event adapter for medication plans.

@@ -1,6 +1,6 @@
 import { openExternalUrl } from './externalLinks';
 import { isNativeApp } from './platform';
-import { APP_VERSION } from '../constants';
+import { APP_VERSION } from '../../constants';
 
 /**
  * Whether this build is allowed to update itself.

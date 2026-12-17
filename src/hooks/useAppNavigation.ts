@@ -2,8 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { Home, ListTodo, Settings as SettingsIcon, UserCircle, CalibrationCurve } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
-import { useBackHandler, setWebPopStateFallback } from '../utils/nativeBack';
-import { isNativeApp } from '../utils/platform';
+import { useBackHandler, setWebPopStateFallback } from '../utils/native/nativeBack';
+import { isNativeApp } from '../utils/native/platform';
 
 export type ViewKey = 'home' | 'share' | 'history' | 'lab' | 'lab-calibration' | 'settings' | 'account' | 'pk-params' | 'settings-language' | 'settings-appearance' | 'settings-weight' | 'settings-export' | 'settings-import' | 'settings-security' | 'settings-mcp' | 'settings-licences' | 'settings-donate' | 'settings-donate-supporters';
 

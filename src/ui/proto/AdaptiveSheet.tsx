@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../SvgDefs';
 import { useEscape } from '../../hooks/useEscape';
-import { useBackHandler } from '../../utils/nativeBack';
+import { useBackHandler } from '../../utils/native/nativeBack';
 import { useBackPose } from '../../utils/backPose';
 
 /**

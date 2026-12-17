@@ -1,4 +1,4 @@
-import type { LabResult } from '../../logic';
+import type { LabResult } from '../../../logic';
 
 /** The unit → analyte rule the app used for every observation before 2.3.0. */
 function unitAnalyte(unit: string): 'E2' | 'T' | null {

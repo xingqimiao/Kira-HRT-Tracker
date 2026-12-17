@@ -40,7 +40,7 @@ import {
   recordsToPayload,
   type RecordDoc,
 } from './recordDocs';
-import { toAppState, RECORD_KINDS, type SyncState } from '../utils/syncMerge';
+import { toAppState, RECORD_KINDS, type SyncState } from '../utils/backup/syncMerge';
 
 /** The app's own payload shape, as `normalizeSyncState` reads it. */
 export interface SyncPayload {

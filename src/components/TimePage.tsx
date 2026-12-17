@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '../ui/SvgDefs';
 import { useTranslation } from '../contexts/LanguageContext';
 import { LOCALE_MAP } from '../utils/helpers';
-import { useBackHandler } from '../utils/nativeBack';
+import { useBackHandler } from '../utils/native/nativeBack';
 import { useBackPose } from '../utils/backPose';
 
 /**

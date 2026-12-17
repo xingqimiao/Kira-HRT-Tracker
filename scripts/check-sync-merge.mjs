@@ -34,10 +34,10 @@ const {
   APP_SETTING_KEYS,
   SYNC_SCALARS,
   RECORD_KINDS,
-} = await import('../src/utils/syncMerge.ts');
+} = await import('../src/utils/backup/syncMerge.ts');
 const { payloadToRecords, recordsToPayload, changedRecords, remoteDiffers, identitiesOf } = await import('../src/services/recordDocs.ts');
 const { toLocalPayload, withRemoteTombstones } = await import('../src/services/coreSync.ts');
-const { sanitizeMedPlans } = await import('../src/utils/medPlan.ts');
+const { sanitizeMedPlans } = await import('../src/utils/medPlan/medPlan.ts');
 
 // --- helpers ----------------------------------------------------------------
 

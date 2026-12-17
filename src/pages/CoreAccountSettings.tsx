@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Icon from '../components/Icon';
 import { useTranslation } from '../contexts/LanguageContext';
 import { AlertTriangle, Check, LogOut, RefreshCw, Trash2, Unlink, DevicePhone, DeviceTablet, DeviceDesktop, DeviceBrowser, DeviceAgent, UserCircle, X } from '../icons';
-import { Progress } from '../components/ui';
+import { Progress } from '../ui';
 import { HeaderBack } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 import { GoogleBrand, XBrand } from '../icons/brand';
@@ -11,10 +11,10 @@ import { GoogleBrand, XBrand } from '../icons/brand';
 import { coreAuth, CoreAuthError, PROVIDER_NAMES, type AccountSummary, type LoginMethods, type OAuthLink, type SessionInfo } from '../services/coreAuth';
 import type { CoreSession } from '../hooks/useCoreSession';
 import { getCachedAvatar, refreshCachedAvatar } from '../utils/avatarCache';
-import { openExternalUrl } from '../utils/externalLinks';
-import { forgetLocalPushToken, syncPushRegistration } from '../utils/pushRegister';
-import { isPlanNotificationGranted } from '../utils/medPlanNotify';
-import { isNativeApp } from '../utils/platform';
+import { openExternalUrl } from '../utils/native/externalLinks';
+import { forgetLocalPushToken, syncPushRegistration } from '../utils/native/pushRegister';
+import { isPlanNotificationGranted } from '../utils/medPlan/medPlanNotify';
+import { isNativeApp } from '../utils/native/platform';
 
 interface CoreAccountSettingsProps {
   session: CoreSession;

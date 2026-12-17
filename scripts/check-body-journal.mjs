@@ -21,7 +21,7 @@
 import assert from 'node:assert/strict';
 
 const { sanitizeJournalEntries } = await import('../src/utils/bodyJournal.ts');
-const { mergeSyncStates, emptySyncState } = await import('../src/utils/syncMerge.ts');
+const { mergeSyncStates, emptySyncState } = await import('../src/utils/backup/syncMerge.ts');
 const { payloadToRecords, recordsToPayload } = await import('../src/services/recordDocs.ts');
 
 const results = [];

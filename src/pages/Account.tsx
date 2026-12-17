@@ -1,4 +1,4 @@
-import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove } from '../utils/security/secureStore';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import {

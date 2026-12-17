@@ -2,7 +2,7 @@ import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './SvgDefs';
 import { rememberTransformSource } from './ContainerTransform';
-import { hasViewBack, onBackGesture, overlayFollowsGesture, useBackHandler } from '../utils/nativeBack';
+import { hasViewBack, onBackGesture, overlayFollowsGesture, useBackHandler } from '../utils/native/nativeBack';
 import { springTo, SPRING } from '../utils/spring';
 
 /**

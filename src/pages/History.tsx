@@ -13,13 +13,13 @@ import { Icon as SpriteIcon } from '../ui/SvgDefs';
 import BloodVial from '../components/BloodVial';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { FullScreenSheet } from '../ui/FullScreenSheet';
-import { useBackHandler } from '../utils/nativeBack';
+import { useBackHandler } from '../utils/native/nativeBack';
 import { DoseTemplate } from '../components/DoseFormModal';
 import { DoseDayGroup } from '../hooks/useAppData';
 import { useScrollParent } from '../hooks/useScrollParent';
 import { FloatingToolbar, FloatingToolbarAction } from '../ui/proto';
 import { rememberTransformSource } from '../ui/ContainerTransform';
-import { isNativeApp } from '../utils/platform';
+import { isNativeApp } from '../utils/native/platform';
 
 // Trim trailing zeros so wear durations read "3.5" / "7" rather than "3.50".
 const formatWearDays = (days: number): string =>

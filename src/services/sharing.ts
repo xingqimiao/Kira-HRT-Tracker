@@ -5,8 +5,8 @@ import {
     sealShareSnapshot,
     withShareKey,
     type SealedSnapshot,
-} from '../utils/shareCrypto';
-import { forgetShareKey, recallShareKey, rememberShareKey } from '../utils/shareKeyStore';
+} from '../utils/security/shareCrypto';
+import { forgetShareKey, recallShareKey, rememberShareKey } from '../utils/security/shareKeyStore';
 
 export interface SharedDosageSnapshot {
     version: 1;
