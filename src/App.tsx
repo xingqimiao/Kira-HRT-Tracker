@@ -14,6 +14,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { APP_VERSION, AppTheme, ChartStyle, KeyColor, normalizeChartStyle } from './constants';
 import { DoseEvent, decompressData, encryptData, decryptData } from '../logic';
 import { detectForeignFormat, convertForeignPayload, type ForeignSource } from './utils/foreignImport';
+import { parseBackupImport } from './utils/parseBackupImport';
 import { applyLegacyAnalyteToPayload, countLegacyLabs } from './utils/labAnalyteImport';
 import { toLegacyExport } from './utils/legacyExport';
 import { gelProductsForMerge, readGelProducts, writeGelProductsDurably } from './utils/gelProducts';
@@ -714,17 +715,10 @@ const AppContent = () => {
      */
     const previewImport = async (input: string | ArrayBuffer): Promise<{ source: string; doses: number; labs: number; legacyLabs: number } | null> => {
         try {
-            const detection = detectForeignFormat(input);
-            if (detection.source === 'featherline' || detection.problem === 'unreadable') return null;
-
-            let parsed: any = detection.parsed;
-            if (parsed && typeof parsed === 'object' && typeof parsed.c === 'string') {
-                parsed = JSON.parse(await decompressData(parsed.c));
-            }
-            if (parsed && parsed.encrypted && parsed.iv && parsed.salt && parsed.data) return null;
-
-            const source = detection.source ?? detectForeignFormat(JSON.stringify(parsed)).source;
-            const { payload } = convertForeignPayload(parsed, source ?? 'kira');
+            const backup = await parseBackupImport(input);
+            if (backup.kind !== 'plaintext') return null;
+            const source = backup.source ?? 'kira';
+            const { payload } = convertForeignPayload(backup.parsed, source);
             const counted = payload as {
                 events?: unknown[];
                 labResults?: unknown[];
@@ -737,7 +731,7 @@ const AppContent = () => {
             // the import preview offers a user-confirmed unit mapping for exactly
             // these rows. Explicit unknown is left alone.
             return {
-                source: source ?? 'kira',
+                source,
                 doses: counted.modes ? Object.values(counted.modes).reduce((n, b) => n + (Array.isArray(b?.events) ? b.events.length : 0), 0) : counted.events?.length ?? 0,
                 labs: labs.length,
                 legacyLabs: countLegacyLabs(payload),
@@ -754,17 +748,9 @@ const AppContent = () => {
      */
     const restorePreviewFor = async (input: string | ArrayBuffer) => {
         try {
-            const detection = detectForeignFormat(input);
-            if (detection.source === 'featherline' || detection.problem === 'unreadable') return null;
-
-            let parsed: any = detection.parsed;
-            if (parsed && typeof parsed === 'object' && typeof parsed.c === 'string') {
-                parsed = JSON.parse(await decompressData(parsed.c));
-            }
-            if (parsed && parsed.encrypted && parsed.iv && parsed.salt && parsed.data) return null;
-
-            const source = detection.source ?? detectForeignFormat(JSON.stringify(parsed)).source;
-            const { payload } = convertForeignPayload(parsed, source ?? 'kira');
+            const backup = await parseBackupImport(input);
+            if (backup.kind !== 'plaintext') return null;
+            const { payload } = convertForeignPayload(backup.parsed, backup.source ?? 'kira');
             return coreSyncState.previewRestore(normalizeSyncState(payload), mode);
         } catch {
             return null;
@@ -776,44 +762,22 @@ const AppContent = () => {
         opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
     ): Promise<boolean> => {
         try {
-            const detection = detectForeignFormat(input);
-
-            // A Featherline backup is a binary envelope, so it has no JSON to inspect:
-            // it goes straight to the password prompt, and its Argon2/decrypt path
-            // runs in `handlePasswordSubmit`.
-            if (detection.source === 'featherline' && detection.bytes) {
-                setPendingImport({ kind: 'featherline', bytes: detection.bytes });
-                setIsPasswordInputOpen(true);
-                return true;
-            }
-
-            if (detection.problem === 'unreadable') {
+            const backup = await parseBackupImport(input);
+            if (backup.kind === 'unreadable') {
                 showDialog('alert', t('drawer.import_error'));
                 return false;
             }
-
-            let parsed: any = detection.parsed;
-
-            // Handle Compression
-            if (parsed && typeof parsed === 'object' && typeof parsed.c === 'string') {
-                parsed = JSON.parse(await decompressData(parsed.c));
-            }
-
-            // Handle Encryption. This now also catches Oyama's and Transmtf's
-            // password envelopes: both use the `encrypted`/`iv`/`salt`/`data` keys
-            // this guard looks for, and `decryptData` reads Transmtf's 100000
-            // iterations through its own default. The branch is unchanged in
-            // behaviour; the *output* is what the conversion below adds.
-            if (parsed && parsed.encrypted && parsed.iv && parsed.salt && parsed.data) {
-                setPendingImport({ kind: 'json', text: JSON.stringify(parsed) });
+            if (backup.kind === 'featherline') {
+                setPendingImport({ kind: 'featherline', bytes: backup.bytes });
                 setIsPasswordInputOpen(true);
                 return true;
             }
-
-            // Re-detect on the decompressed object: a compressed envelope hid the
-            // real shape from the first pass.
-            const source = detection.source ?? detectForeignFormat(JSON.stringify(parsed)).source;
-            return applyImportedPayload(parsed, source, opts);
+            if (backup.kind === 'encrypted') {
+                setPendingImport({ kind: 'json', text: backup.text });
+                setIsPasswordInputOpen(true);
+                return true;
+            }
+            return applyImportedPayload(backup.parsed, backup.source, opts);
         } catch (err) {
             console.error(err);
             showDialog('alert', t('drawer.import_error'));

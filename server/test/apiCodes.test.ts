@@ -8,7 +8,7 @@
  * compared here rather than trusted.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { API_CODES } from '../src/types.ts';
@@ -58,21 +58,29 @@ test('an unmapped message still gets a code, from its status', () => {
  * old contract — no code — and the client would fall back to string matching for
  * that one path, which is the failure this refactor removed. `fail()` is the only
  * place allowed to build a failure body, so these patterns must not appear
- * anywhere in the routing file.
+ * anywhere in the route modules.
  */
 test('no route builds a failure body by hand', () => {
-  const source = readFileSync(new URL('../src/http.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /\{\s*error:\s*'/, 'a literal error field must go through fail()');
+  const entry = new URL('../src/http.ts', import.meta.url);
+  const directory = new URL('../src/http/', import.meta.url);
+  const files = [entry, ...readdirSync(directory)
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => new URL(name, directory))];
 
-  // Every `send()` after `fail()` is defined must name a success status, except the
-  // one inside `fail` itself, which is the only caller allowed a computed status.
-  const sends = [...source.slice(source.indexOf('function fail(')).matchAll(/send\(res,\s*([^,)]+),/g)]
-    .map((match) => match[1].trim());
-  assert.equal(sends.filter((status) => status === 'status').length, 1,
-    'only fail() may answer with a computed status');
-  assert.deepEqual(
-    sends.filter((status) => status !== 'status' && !/^[23]\d\d$/.test(status)),
-    [],
-    'a failure status must be sent by fail(), never by send() directly',
-  );
+  let computedStatuses = 0;
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /\{\s*error:\s*'/, `a literal error field must go through fail(): ${file.pathname}`);
+
+    // Match calls with a response variable as the first argument.
+    for (const match of source.matchAll(/send\(res,\s*([^,)]+),/g)) {
+      const status = match[1].trim();
+      if (file.pathname.endsWith('/response.ts') && status === 'status') {
+        computedStatuses++;
+        continue;
+      }
+      assert.match(status, /^[23]\d\d$/, `a failure status must go through fail(): ${file.pathname}`);
+    }
+  }
+  assert.equal(computedStatuses, 1, 'only fail() may answer with a computed status');
 });
