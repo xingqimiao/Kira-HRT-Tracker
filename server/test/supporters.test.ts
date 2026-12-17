@@ -23,6 +23,7 @@ let server: Server | undefined;
 let base = '';
 
 const WEBHOOK_SECRET = 'test-webhook-secret-0123456789';
+const KOFI_TOKEN = 'test-kofi-verification-token-012345';
 const ADMIN_TOKEN = 'test-admin-token-0123456789abcdef';
 
 const TX_EVM = `0x${'a'.repeat(64)}`;
@@ -93,6 +94,31 @@ function webhook(body: unknown, signature?: string) {
   });
 }
 
+function kofiWebhook(payload: Record<string, unknown>) {
+  const body = new URLSearchParams({ data: JSON.stringify(payload) }).toString();
+  return call(base, '/api/supporters/kofi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+}
+
+function kofiDonation(overrides: Record<string, unknown> = {}) {
+  return {
+    verification_token: KOFI_TOKEN,
+    message_id: 'msg-001',
+    timestamp: '2026-12-17T07:00:00Z',
+    type: 'Donation',
+    is_public: true,
+    from_name: 'KofiUser',
+    message: 'Keep going!',
+    amount: '5.00',
+    currency: 'USD',
+    kofi_transaction_id: 'kofi-tx-001',
+    ...overrides,
+  };
+}
+
 function donation(overrides: Record<string, unknown> = {}) {
   return {
     event_id: 1001,
@@ -132,6 +158,7 @@ before(async () => {
     fcm: null,
     x: null,
     bmcWebhookSecret: WEBHOOK_SECRET,
+    kofiVerificationToken: KOFI_TOKEN,
     supportersAdminToken: ADMIN_TOKEN,
     afdianPublicKey,
     sessionTtlMinutes: 30,
@@ -286,6 +313,33 @@ test('the admin can delete a published entry', async () => {
 
   const afterDelete = await call(base, '/api/supporters');
   assert.deepEqual(afterDelete.body.supporters, []);
+});
+
+test('a Ko-fi webhook with a valid token is published once, and a retry is idempotent', async () => {
+  const bad = await kofiWebhook(kofiDonation({ verification_token: 'wrong-token' }));
+  assert.equal(bad.status, 401);
+
+  const priv = await kofiWebhook(kofiDonation({ is_public: false, kofi_transaction_id: 'kofi-tx-priv' }));
+  assert.equal(priv.status, 200);
+  assert.equal(priv.body.ignored, 'private');
+
+  const first = await kofiWebhook(kofiDonation());
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, { ok: true });
+
+  const retry = await kofiWebhook(kofiDonation({ from_name: 'KofiUser (retry)' }));
+  assert.equal(retry.status, 200);
+
+  const list = await call(base, '/api/supporters');
+  const kofi = list.body.supporters.filter((s: { source: string }) => s.source === 'kofi');
+  assert.equal(kofi.length, 1);
+  assert.equal(kofi[0].name, 'KofiUser');
+
+  // Clean up so subsequent tests see an empty list.
+  await call(base, `/api/supporters/admin/${kofi[0].id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+  });
 });
 
 test('an Afdian order with a valid signature is queued, renamed and approved', async () => {
@@ -483,6 +537,7 @@ test('the admin surface is invisible without the token configured', async () => 
     fcm: null,
     x: null,
     bmcWebhookSecret: WEBHOOK_SECRET,
+    kofiVerificationToken: KOFI_TOKEN,
     supportersAdminToken: ADMIN_TOKEN,
     sessionTtlMinutes: 30,
     rateLimits: { register: 1000, login: 1000, windowMs: 60_000 },

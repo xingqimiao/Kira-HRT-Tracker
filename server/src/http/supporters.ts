@@ -4,12 +4,15 @@ import {
   acceptAfdianOrder,
   acceptBmcDonation,
   acceptBmcSubscription,
+  acceptKofiDonation,
   adminTokenMatches,
   afdianSignatureMatches,
   apply as applySupporter,
   approve as approveSupporter,
   bmcSignatureMatches,
   cleanBmcName,
+  cleanKofiName,
+  kofiTokenMatches,
   listApproved,
   listPending,
   removeBmcRecord,
@@ -92,8 +95,48 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
 
   // A browser GET on a webhook URL is a common way to "test" it. Answer with the
   // actual reason instead of the generic 404, which reads like the route is missing.
-  if ((path === '/api/supporters/bmc' || path === '/api/supporters/afdian') && req.method !== 'POST') {
+  if ((path === '/api/supporters/kofi' || path === '/api/supporters/bmc' || path === '/api/supporters/afdian') && req.method !== 'POST') {
     return fail(res, 405, 'method not allowed; webhooks are POST only');
+  }
+
+  if (path === '/api/supporters/kofi' && req.method === 'POST') {
+    const secret = getConfig().kofiVerificationToken ?? null;
+    if (!secret) return fail(res, 503, 'webhook not configured');
+
+    const raw = await readRawBody(req, 64_000);
+    const params = new URLSearchParams(raw.toString('utf8'));
+    const dataRaw = params.get('data');
+    if (!dataRaw) return fail(res, 400, 'missing data field');
+
+    let payload: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(dataRaw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return fail(res, 400, 'data is not a JSON object');
+      }
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return fail(res, 400, 'data is not valid JSON');
+    }
+
+    if (!kofiTokenMatches(payload.verification_token, secret)) {
+      return fail(res, 401, 'invalid verification token');
+    }
+
+    if (payload.is_public !== true) {
+      return send(res, 200, { ok: true, ignored: 'private' });
+    }
+
+    const name = cleanKofiName(payload.from_name);
+    const transactionId = typeof payload.kofi_transaction_id === 'string'
+      ? payload.kofi_transaction_id.trim()
+      : '';
+    if (!name || !transactionId) {
+      return send(res, 200, { ok: true, ignored: 'anonymous' });
+    }
+
+    await acceptKofiDonation({ name, transactionId });
+    return send(res, 200, { ok: true });
   }
 
   if (path === '/api/supporters/bmc' && req.method === 'POST') {

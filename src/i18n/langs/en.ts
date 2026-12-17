@@ -671,6 +671,7 @@ const PACK: LangPack = {
     "donate.supporters_loading": "Loading supporters…",
     "donate.latest_supporter": "Latest supporter",
     "donate.view_all": "See all {n}",
+    "donate.source_kofi": "via Ko-fi",
     "donate.source_bmc": "via Buy Me a Coffee",
     "donate.source_crypto": "via crypto",
     "donate.source_afdian": "via Afdian",

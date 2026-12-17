@@ -36,7 +36,7 @@ const BMC_NAME_MAX = 48;
 /** The list is a thank-you note, not an archive. */
 const LIST_LIMIT = 200;
 
-export type SupporterSource = 'bmc' | 'crypto' | 'afdian';
+export type SupporterSource = 'kofi' | 'bmc' | 'crypto' | 'afdian';
 
 export interface PublicSupporter {
   id: string;
@@ -110,6 +110,19 @@ export function parseTxHash(raw: unknown): Result<string> {
  */
 export function cleanBmcName(raw: unknown): string | null {
   return cleanSupporterName(raw, BMC_NAME_MAX);
+}
+
+/** A Ko-fi supporter name, cleaned and trimmed to the public list length. */
+export function cleanKofiName(raw: unknown): string | null {
+  return cleanSupporterName(raw, BMC_NAME_MAX);
+}
+
+/** Constant-time comparison for Ko-fi's `verification_token` payload field. */
+export function kofiTokenMatches(given: unknown, expected: string | null): boolean {
+  if (!expected || typeof given !== 'string' || given.length === 0) return false;
+  const givenBuf = Buffer.from(given);
+  const wantBuf = Buffer.from(expected);
+  return givenBuf.length === wantBuf.length && timingSafeEqual(givenBuf, wantBuf);
 }
 
 /** Constant-time comparison for the manager token. */
@@ -243,6 +256,23 @@ export async function approve(id: string): Promise<boolean> {
 /** Used by the maintainer for both rejection and removing a meme transfer. */
 export async function remove(id: string): Promise<boolean> {
   const { rowCount } = await getPool().query('DELETE FROM supporters WHERE id = $1', [id]);
+  return (rowCount ?? 0) > 0;
+}
+
+/**
+ * Record a Ko-fi donation/subscription. Returns whether a row was inserted, so
+ * retries with the same `kofi_transaction_id` are idempotent.
+ */
+export async function acceptKofiDonation(input: {
+  name: string;
+  transactionId: string;
+}): Promise<boolean> {
+  const { rowCount } = await getPool().query(
+    `INSERT INTO supporters (display_name, source, status, kofi_transaction_id, approved_at)
+     VALUES ($1, 'kofi', 'approved', $2, now())
+     ON CONFLICT (kofi_transaction_id) DO NOTHING`,
+    [input.name, input.transactionId],
+  );
   return (rowCount ?? 0) > 0;
 }
 

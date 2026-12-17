@@ -823,6 +823,7 @@ const PACK: LangPack = {
     "donate.supporters_loading": "サポーターを読み込み中…",
     "donate.latest_supporter": "最新のサポーター",
     "donate.view_all": "全 {n} 人を見る",
+    "donate.source_kofi": "Ko-fi 経由",
     "donate.source_bmc": "Buy Me a Coffee 経由",
     "donate.source_crypto": "暗号資産経由",
     "donate.source_afdian": "Afdian 経由",

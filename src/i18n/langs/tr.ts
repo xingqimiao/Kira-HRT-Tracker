@@ -635,6 +635,7 @@ const PACK: LangPack = {
     "donate.supporters_loading": "Destekçiler yükleniyor…",
     "donate.latest_supporter": "En son destekçi",
     "donate.view_all": "{n} kişinin tamamını gör",
+    "donate.source_kofi": "Ko-fi üzerinden",
     "donate.source_bmc": "Buy Me a Coffee üzerinden",
     "donate.source_crypto": "kripto para üzerinden",
     "donate.source_afdian": "Afdian üzerinden",

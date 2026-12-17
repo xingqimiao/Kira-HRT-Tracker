@@ -11,7 +11,7 @@ import { apiEndpoint, apiFetch } from './apiClient';
 export interface Supporter {
     id: string;
     name: string;
-    source: 'bmc' | 'crypto' | 'afdian';
+    source: 'kofi' | 'bmc' | 'crypto' | 'afdian';
     at: string;
 }
 
@@ -40,7 +40,7 @@ export async function fetchSupporters(): Promise<Supporter[]> {
         !!row && typeof row === 'object'
         && typeof (row as Supporter).id === 'string'
         && typeof (row as Supporter).name === 'string'
-        && ((row as Supporter).source === 'bmc' || (row as Supporter).source === 'crypto' || (row as Supporter).source === 'afdian'),
+        && ((row as Supporter).source === 'kofi' || (row as Supporter).source === 'bmc' || (row as Supporter).source === 'crypto' || (row as Supporter).source === 'afdian'),
     );
 }
 

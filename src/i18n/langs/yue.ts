@@ -354,6 +354,7 @@ const PACK: LangPack = {
     "donate.supporters_loading": "載緊感謝名單…",
     "donate.latest_supporter": "最新贊助者",
     "donate.view_all": "睇晒全部 {n} 位",
+    "donate.source_kofi": "透過 Ko-fi",
     "donate.source_bmc": "透過 Buy Me a Coffee",
     "donate.source_crypto": "透過加密貨幣",
     "donate.source_afdian": "透過愛發電",

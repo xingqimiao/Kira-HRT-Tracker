@@ -40,11 +40,13 @@ const SupportersList: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                                 <span className="t">
                                     <b>{supporter.name}</b>
                                     <span className="s">
-                                        {supporter.source === 'bmc'
-                                            ? t('donate.source_bmc')
-                                            : supporter.source === 'afdian'
-                                                ? t('donate.source_afdian')
-                                                : t('donate.source_crypto')}
+                                        {supporter.source === 'kofi'
+                                            ? t('donate.source_kofi')
+                                            : supporter.source === 'bmc'
+                                                ? t('donate.source_bmc')
+                                                : supporter.source === 'afdian'
+                                                    ? t('donate.source_afdian')
+                                                    : t('donate.source_crypto')}
                                     </span>
                                 </span>
                             </div>

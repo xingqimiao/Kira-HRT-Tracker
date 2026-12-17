@@ -116,6 +116,11 @@ export interface Config {
   /** FCM supplementary push. Absent = no push is sent (local notifications still run). */
   fcm: FcmConfig | null;
   /**
+   * Ko-fi webhook verification token, from Ko-fi Settings → Webhooks.
+   * Absent = webhook disabled (returns 503).
+   */
+  kofiVerificationToken?: string | null;
+  /**
    * Buy Me a Coffee webhook signing secret, from the BMC webhook details page.
    * Absent = the webhook route refuses every delivery (nothing is trusted unsigned).
    */
@@ -375,6 +380,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // The thank-you list's two secrets. Both optional; each is length-checked when
   // present, because a short HMAC key is guessable and a short admin token is a
   // password. A deployment that sets neither simply has no webhook and no admin API.
+  const kofiVerificationToken = env.KOFI_VERIFICATION_TOKEN?.trim() || null;
+  if (kofiVerificationToken && kofiVerificationToken.length < 16) {
+    throw new ConfigError('KOFI_VERIFICATION_TOKEN must be at least 16 characters');
+  }
   const bmcWebhookSecret = env.BMC_WEBHOOK_SECRET?.trim() || null;
   if (bmcWebhookSecret && bmcWebhookSecret.length < 16) {
     throw new ConfigError('BMC_WEBHOOK_SECRET must be at least 16 characters');
@@ -436,6 +445,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     localMasterKey,
     turnstile,
     fcm,
+    kofiVerificationToken,
     bmcWebhookSecret,
     supportersAdminToken,
     afdian,

@@ -7,7 +7,7 @@ import { applyForSupporter, type ApplyErrorCode } from '../services/supporters';
 import { useSupporters } from '../hooks/useSupporters';
 import TurnstileWidget, { TURNSTILE_CONFIGURED } from '../components/TurnstileWidget';
 import { isSupporterTxHash, validateSupporterName, type SupporterNameProblem } from '../utils/supporterValidation';
-import bmcButton from '../assets/brands/buymeacoffee.svg?url';
+import kofiButton from '../assets/brands/kofi.svg?url';
 import afdianButton from '../assets/brands/afdian.png?url';
 import btcMark from '../assets/brands/crypto/btc.svg?url';
 import ethMark from '../assets/brands/crypto/eth.svg?url';
@@ -17,7 +17,7 @@ import trxMark from '../assets/brands/crypto/trx.svg?url';
 import solMark from '../assets/brands/crypto/sol.svg?url';
 import arcMark from '../assets/brands/crypto/arc.svg?url';
 
-const BMC_URL = 'https://www.buymeacoffee.com/kiramyao';
+const KOFI_URL = 'https://ko-fi.com/kiramyao';
 
 interface CryptoOption {
     name: string;
@@ -28,10 +28,9 @@ interface CryptoOption {
 /**
  * The tip jar, kept entirely local.
  *
- * The Buy Me a Coffee button is the provider's own generated SVG, fetched once and
- * committed under `assets/brands/` rather than hot-linked: the app is served with
- * `img-src 'self'`, so an `<img>` pointing at `img.buymeacoffee.com` would render as
- * an empty box in production. Same reason the chain marks are local files.
+ * The Ko-fi button is a local SVG in `assets/brands/` rather than hot-linked: the
+ * app is served with `img-src 'self'`, so a remote `<img>` would render as an
+ * empty box in production. Same reason the chain marks are local files.
  */
 const CRYPTO: CryptoOption[] = [
     { name: 'Bitcoin', address: 'bc1qrnxdt89lhfatu52k66d9ycdx87uskeuqdhcwj3', mark: btcMark },
@@ -210,20 +209,20 @@ const DonateSettings: React.FC<{ onBack: () => void; onOpenSupporters: () => voi
                         {t('donate.intro')}
                     </p>
                     <a
-                        href={BMC_URL}
+                        href={KOFI_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="Buy me a Kamaboko"
+                        aria-label="Support me on Ko-fi"
                         style={{ display: 'block', width: '100%', maxWidth: 280 }}
                     >
                         <img
-                            src={bmcButton}
-                            alt="Buy me a Kamaboko"
+                            src={kofiButton}
+                            alt="Support me on Ko-fi"
                             style={{ display: 'block', width: '100%', height: 'auto' }}
                         />
                     </a>
                     {/* Afdian's own button artwork, bundled for the same CSP reason as
-                        the BMC one. The source PNG has transparent corners; using it
+                        the Ko-fi one. The source PNG has transparent corners; using it
                         as-is avoids the white matte a `background:#fff` wrapper would
                         paint behind the rounded shape. */}
                     <a

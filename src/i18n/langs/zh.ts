@@ -675,6 +675,7 @@ const PACK: LangPack = {
     "donate.supporters_loading": "正在载入感谢名单…",
     "donate.latest_supporter": "最新赞助者",
     "donate.view_all": "查看全部 {n} 位",
+    "donate.source_kofi": "通过 Ko-fi",
     "donate.source_bmc": "通过 Buy Me a Coffee",
     "donate.source_crypto": "通过加密货币",
     "donate.source_afdian": "通过爱发电",

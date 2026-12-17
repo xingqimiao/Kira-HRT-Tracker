@@ -664,7 +664,7 @@ CREATE INDEX IF NOT EXISTS idx_push_log_sent ON push_log(sent_at);
 CREATE TABLE IF NOT EXISTS supporters (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     display_name   text NOT NULL,
-    source         text NOT NULL CHECK (source IN ('bmc', 'crypto', 'afdian')),
+    source         text NOT NULL CHECK (source IN ('kofi', 'bmc', 'crypto', 'afdian')),
     status         text NOT NULL DEFAULT 'approved' CHECK (status IN ('pending', 'approved')),
     tx_hash        text,
     bmc_payment_id text,
@@ -705,6 +705,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_afdian ON supporters (afdian_or
 -- one row no matter how many times the poll sees them.
 ALTER TABLE supporters ADD COLUMN IF NOT EXISTS afdian_user_id text;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_afdian_user ON supporters (afdian_user_id);
+
+-- Ko-fi webhook support (migrated from Buy Me a Coffee).
+ALTER TABLE supporters ADD COLUMN IF NOT EXISTS kofi_transaction_id text;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supporters_kofi ON supporters (kofi_transaction_id);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'supporters'::regclass
+                 AND conname = 'supporters_source_v2') THEN
+    ALTER TABLE supporters DROP CONSTRAINT IF EXISTS supporters_source_check;
+    ALTER TABLE supporters ADD CONSTRAINT supporters_source_v2 CHECK
+      (source IN ('kofi', 'bmc', 'crypto', 'afdian'));
+  END IF;
+END $$;
 
 -- When the Afdian API poll first ran. The first pass records "now" and imports
 -- nothing, so supporters from before this feature existed are never retroactively

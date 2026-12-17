@@ -1,6 +1,6 @@
 # 赞助者名单 · Webhook 接入与日常操作
 
-面向维护者。三件事：**Buy Me a Coffee 自动入榜**、**爱发电 API 轮询自动入榜（历史赞助者不导入）**、**审核 / 改名 / 删除**。
+面向维护者。三件事：**Ko-fi 自动入榜**、**爱发电 API 轮询自动入榜（历史赞助者不导入）**、**审核 / 改名 / 删除**。
 
 ## 0. 端点一览
 
@@ -8,7 +8,8 @@
 |---|---|---|
 | 公开名单 | GET | `https://api.kiramyao.com/hrt/api/supporters` |
 | 加密货币申请 | POST | `https://api.kiramyao.com/hrt/api/supporters/apply` |
-| BMC webhook | POST | `https://api.kiramyao.com/hrt/api/supporters/bmc` |
+| Ko-fi webhook | POST | `https://api.kiramyao.com/hrt/api/supporters/kofi` |
+| BMC webhook（已停用/保留兼容） | POST | `https://api.kiramyao.com/hrt/api/supporters/bmc` |
 | 爱发电 webhook（旧方案，可选） | POST | `https://api.kiramyao.com/hrt/api/supporters/afdian` |
 | 待审核列表 | GET | `https://api.kiramyao.com/hrt/api/supporters/admin/pending` |
 | 改名 | PATCH | `https://api.kiramyao.com/hrt/api/supporters/admin/<id>` |
@@ -32,7 +33,7 @@ openssl rand -hex 24        # → SUPPORTERS_ADMIN_TOKEN
 ```
 
 ```ini
-Environment=BMC_WEBHOOK_SECRET=<第一步生成的值>
+Environment=KOFI_VERIFICATION_TOKEN=<Ko-fi 后台 Webhooks 页面复制的 Verification Token>
 Environment=SUPPORTERS_ADMIN_TOKEN=<第二步生成的值>
 
 # 可选：爱发电 Open API（开发者后台的 user_id 与 API Token）。
@@ -53,11 +54,28 @@ curl -s https://api.kiramyao.com/hrt/api/supporters
 # 期望：{"supporters":[]} 或已有名单
 ```
 
-> 没配 `BMC_WEBHOOK_SECRET` 时，BMC 端点返回 **503**；没配 `SUPPORTERS_ADMIN_TOKEN` 时，管理端点返回 **404**（等于关闭）。这是故意的，避免误以为已经接好。
+> 没配 `KOFI_VERIFICATION_TOKEN` 时，Ko-fi 端点返回 **503**；没配 `SUPPORTERS_ADMIN_TOKEN` 时，管理端点返回 **404**（等于关闭）。这是故意的，避免误以为已经接好。
 
 ---
 
-## 2. Buy Me a Coffee：自动入榜
+## 2. Ko-fi：自动入榜
+
+### 2.1 在 Ko-fi 后台配置 webhook
+
+1. 登录 [ko-fi.com](https://ko-fi.com/) → **Settings** → **API / Webhooks**（或 More → API）。
+2. **Webhook URL** 填：
+
+   ```
+   https://api.kiramyao.com/hrt/api/supporters/kofi
+   ```
+
+3. 展开 **Advanced**，复制里面的 **Verification Token**。
+4. 把它填到服务端的 `KOFI_VERIFICATION_TOKEN`，重启 `hrt-server`。
+5. 在 Ko-fi 页面点 **Update** 保存，并用 **Send Test** 发送测试事件。
+
+> Ko-fi 发送 `application/x-www-form-urlencoded`，字段 `data` 为 JSON 字符串，里面包含 `verification_token`、`from_name`、`kofi_transaction_id` 与 `is_public`。`is_public: false` 的私密赞助会被跳过，不会公开显示。
+
+*(原 Buy Me a Coffee `/api/supporters/bmc` 路由仍保留代码兼容，但前端已全面切换至 Ko-fi。)*
 
 ### 2.1 在 BMC 后台创建 webhook
 

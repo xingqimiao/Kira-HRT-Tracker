@@ -824,6 +824,7 @@ const PACK: LangPack = {
     "donate.supporters_loading": "후원자 목록을 불러오는 중…",
     "donate.latest_supporter": "최신 후원자",
     "donate.view_all": "전체 {n}명 보기",
+    "donate.source_kofi": "Ko-fi 통해",
     "donate.source_bmc": "Buy Me a Coffee 통해",
     "donate.source_crypto": "암호화폐 통해",
     "donate.source_afdian": "Afdian 통해",
