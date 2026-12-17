@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createServer, request } from 'node:http';
-import { once } from 'node:events';
+import { request } from 'node:http';
 import { test } from 'node:test';
 import { setConfigForTesting } from '../src/config.ts';
-import { createRequestHandler, resetRateLimits } from '../src/http.ts';
+import { startServer, resetRateLimits } from '../src/http.ts';
 
 test('HTTP ingress enforces identity boundaries and consistently reports oversized bodies', async () => {
     setConfigForTesting({
@@ -22,14 +21,20 @@ test('HTTP ingress enforces identity boundaries and consistently reports oversiz
         rateLimits: { login: 2, register: 10, windowMs: 60_000 },
     });
     resetRateLimits();
-    const handle = createRequestHandler();
-    const server = createServer((req, res) => void handle(req, res));
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
+    const app = await startServer(0, '127.0.0.1');
+    const server = app.server;
     const address = server.address();
     assert.ok(address && typeof address === 'object');
     const base = `http://127.0.0.1:${address.port}`;
     try {
+        for (const path of ['/HEALTH', '/health/', '/api/tokens-extra']) {
+            const response = await fetch(base + path);
+            assert.equal(response.status, 404, path);
+            assert.equal(response.headers.has('x-powered-by'), false);
+            assert.equal(response.headers.get('cache-control'), 'no-store');
+            await response.json();
+        }
+
         for (const provider of ['x', 'google']) {
             for (const [method, path] of [
                 ['GET', `/auth/${provider}/start?purpose=link`],
@@ -76,7 +81,7 @@ test('HTTP ingress enforces identity boundaries and consistently reports oversiz
             assert.match(result.body, /PAYLOAD_TOO_LARGE/);
         }
     } finally {
-        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        await app.close();
         resetRateLimits();
     }
 });

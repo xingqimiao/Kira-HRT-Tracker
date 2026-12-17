@@ -113,7 +113,7 @@ async function main(): Promise<void> {
       `hrt-server: public=${config.publicOrigin} api=${config.apiOrigin} x_login=${config.x ? 'on' : 'off'}
 `,
     );
-    startServer(config.port);
+    await startServer(config.port);
     // Supplementary push only runs when a service account is configured; the
     // scanner is a no-op otherwise, so a deployment that opted out spins no timer.
     startPushScanner();

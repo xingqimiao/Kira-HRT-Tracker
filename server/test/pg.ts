@@ -181,6 +181,10 @@ export async function bootPostgres(opts: {
   );
 }
 
+// Pool.end() can resolve while individual client sockets are still closing.
+// Wait for their end events before stopping the embedded server.
+const pendingDisconnects = new Set<Promise<void>>();
+
 /**
  * Point the pool at the cluster and apply the schema.
  *
@@ -189,17 +193,21 @@ export async function bootPostgres(opts: {
  */
 export async function useDatabase(pg: PostgresHandle): Promise<void> {
   process.env.DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${pg.port}/${pg.database}`;
-  const { migrate } = await import('../src/db.ts');
+  const { migrate, getPool } = await import('../src/db.ts');
+  getPool().on('connect', client => {
+    const disconnected = new Promise<void>(resolve => client.once('end', resolve));
+    pendingDisconnects.add(disconnected);
+    void disconnected.then(() => pendingDisconnects.delete(disconnected));
+  });
   await migrate();
 }
 
 /** Start the request handler on an ephemeral port. Returns its base URL. */
 export async function startApiServer(): Promise<{ server: Server; base: string }> {
-  const http = await import('node:http');
-  const { createRequestHandler } = await import('../src/http.ts');
-  const handler = createRequestHandler();
-  const server = http.createServer((req, res) => void handler(req, res));
-  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { createApp } = await import('../src/http.ts');
+  const app = createApp();
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const server = app.server;
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
   return { server, base: `http://127.0.0.1:${port}` };
@@ -207,9 +215,10 @@ export async function startApiServer(): Promise<{ server: Server; base: string }
 
 /** Close the pool and the cluster. Safe to call when either is already down. */
 export async function teardown(server?: Server, pg?: PostgresHandle): Promise<void> {
-  server?.close();
+  if (server?.listening) await new Promise<void>(resolve => server.close(() => resolve()));
   const { closePool } = await import('../src/db.ts');
   await closePool().catch(() => undefined);
+  await Promise.all(pendingDisconnects);
   await pg?.stop();
 }
 

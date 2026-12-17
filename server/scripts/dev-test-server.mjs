@@ -82,7 +82,7 @@ setConfigForTesting(config);
 const { migrate } = await import('../src/db.ts');
 await migrate();
 const { startServer } = await import('../src/http.ts');
-startServer(8788);
+await startServer(8788);
 
 process.stdout.write(`hrt-local: http://127.0.0.1:8788  public=${config.publicOrigin}\n`);
 process.stdout.write(`hrt-local: database ${DB} on ${DB_PORT}, data ${DIR}\n`);
