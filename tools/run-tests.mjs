@@ -7,17 +7,17 @@
  * which looks exactly like a hung suite. Piping through a Node process that owns the
  * file descriptors means the output lands even if the runner is interrupted.
  *
- *   pwsh -File tools/run-restricted.ps1 -App 'C:\Program Files\nodejs\node.exe' \
- *       -CommandLine 'C:\Program Files\nodejs\node.exe E:\HRT\tools\run-tests.mjs' -WorkDir E:\HRT\server
- *
  * Results: `server/t.out`, `server/t.err`, and `server/t.exit` with the code.
  */
 import { spawn } from 'node:child_process';
 import { openSync, writeSync } from 'node:fs';
 
-const root = 'E:/HRT/server';
-const out = openSync(root + '/t.out', 'w');
-const err = openSync(root + '/t.err', 'w');
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../server', import.meta.url));
+const out = openSync(join(root, 't.out'), 'w');
+const err = openSync(join(root, 't.err'), 'w');
 
 const child = spawn(process.execPath, [
     '--experimental-transform-types',
@@ -27,6 +27,6 @@ const child = spawn(process.execPath, [
 ], { cwd: root, stdio: ['ignore', out, err] });
 
 child.on('exit', (code, signal) => {
-    const marker = openSync(root + '/t.exit', 'w');
+    const marker = openSync(join(root, 't.exit'), 'w');
     writeSync(marker, 'code=' + code + ' signal=' + signal + '\n');
 });

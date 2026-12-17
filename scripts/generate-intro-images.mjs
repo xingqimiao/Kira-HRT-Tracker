@@ -1,14 +1,13 @@
 /**
  * Generate the two image assets the intro flow shows.
  *
- *   node scripts/generate-intro-images.mjs [mcpSource] [avatarSource]
+ *   node scripts/generate-intro-images.mjs <mcpSource> <avatarSource>
  *
  * Both originals are 1.0–1.7 MB exports — an order of magnitude heavier than an
  * intro step in a PWA should carry — so each is resized to the size it is actually
  * drawn at and encoded as WebP. `sharp` already renders `public/og.png`, so this adds
- * no dependency. The generated files are committed; the camera originals are the
- * user's own downloads and are not in the repository, which is why they are arguments
- * with defaults.
+ * no dependency. The generated files are committed; the camera originals are external
+ * source images are supplied as arguments.
  *
  * ── The MCP illustration, and why it is flood-filled rather than keyed ────────
  *
@@ -23,12 +22,14 @@
  * anti-aliasing instead of a jagged rim.
  */
 import { statSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
-const [
-    mcpSrc = 'C:/Users/fkxw2/Downloads/MCP.jpeg',
-    avatarSrc = 'C:/Users/fkxw2/Downloads/CA1959E8BFE9B7BD749049517E229E4E.png',
-] = process.argv.slice(2);
+const [mcpSrc, avatarSrc] = process.argv.slice(2);
+if (!mcpSrc || !avatarSrc) {
+    console.error('Usage: node scripts/generate-intro-images.mjs <mcpSource> <avatarSource>');
+    process.exit(1);
+}
 
 /** The long-edge cap in px. 900 is ~2x the width the card ever draws an image at. */
 const MAX = 900;
@@ -107,6 +108,6 @@ async function cutoutOnBlack(src, out, { longEdge, quality }) {
 }
 
 // The MCP page draws the illustration full-width in the card, so it gets the whole 900.
-await cutoutOnBlack(mcpSrc, 'public/mcp.webp', { longEdge: MAX, quality: 82 });
+await cutoutOnBlack(mcpSrc, fileURLToPath(new URL('../public/mcp.webp', import.meta.url)), { longEdge: MAX, quality: 82 });
 // The avatar is drawn as a 64–96 px circle; 512 px covers a 3x display with room.
-await plain(avatarSrc, 'public/intro-avatar.webp', { longEdge: 512, quality: 82 });
+await plain(avatarSrc, fileURLToPath(new URL('../public/intro-avatar.webp', import.meta.url)), { longEdge: 512, quality: 82 });

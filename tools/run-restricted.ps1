@@ -11,13 +11,12 @@
   CreateProcessAsUser starts the child with it: same user, same profile, no
   Administrators group. The elevated shell never has to be closed.
 
-  Usage:
-    pwsh -File tools/run-restricted.ps1 -CommandLine 'C:\Windows\System32\cmd.exe /c E:\HRT\tools\run-tests.cmd' -WorkDir 'E:\HRT\server'
+  See tools/README.md for usage.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$CommandLine,
     [string]$WorkDir = (Get-Location).Path,
-    [string]$App = 'C:\Windows\System32\cmd.exe',
+    [string]$App = (Join-Path ([Environment]::SystemDirectory) "cmd.exe"),
     [string]$LogPath = ''
 )
 
