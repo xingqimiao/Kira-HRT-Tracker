@@ -69,12 +69,11 @@ async function bootPostgres() {
   await instance.start();
   await instance.createDatabase(PG_DB);
   process.env.DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PG_PORT}/${PG_DB}`;
-  return instance;
 }
 
 async function main() {
   console.log('dev-local: booting embedded Postgres …');
-  const pg = await bootPostgres();
+  await bootPostgres();
   await installFakeKms();
 
   const { setConfigForTesting } = await import('../server/src/config.ts');
@@ -104,14 +103,11 @@ async function main() {
     },
   });
 
-  const { migrate } = await import('../server/src/db.ts');
+  const { migrate, getPool, closePool } = await import('../server/src/db.ts');
   await migrate();
 
-  const { createRequestHandler } = await import('../server/src/http.ts');
-  const http = await import('node:http');
-  const handler = createRequestHandler();
-  const server = http.createServer((req, res) => void handler(req, res));
-  await new Promise((r) => server.listen(API_PORT, '127.0.0.1', r));
+  const { startServer } = await import('../server/src/http.ts');
+  const app = await startServer(API_PORT, '127.0.0.1');
 
   // Seed the account (idempotent — registering a taken name is a harmless 409).
   const reg = await fetch(`http://127.0.0.1:${API_PORT}/auth/register`, {
@@ -126,8 +122,15 @@ async function main() {
   console.log('  Start the UI with:  VITE_API_ORIGIN=' + `http://127.0.0.1:${API_PORT}` + ' npx vite --port 5175');
   console.log('  Stop this with Ctrl-C (the throwaway cluster is under .pgdata-dev).\n');
 
+  // embedded-postgres already stops its cluster on these signals. An idle
+  // pool client can receive PostgreSQL's shutdown notice during that race.
   for (const sig of ['SIGINT', 'SIGTERM']) {
-    process.on(sig, () => { void pg.stop().finally(() => process.exit(0)); });
+    process.prependOnceListener(sig, () => {
+      getPool().on('error', error => {
+        if (error.code !== '57P01') console.error('dev-local pool error', error.message);
+      });
+      void app.close().then(closePool).catch(error => console.error('dev-local shutdown failed', error.message));
+    });
   }
 }
 
