@@ -1,12 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { readRecord, readBatch, readRestore, readTimezone, readSettings } from './schemas/records.ts';
-import { raw } from './route.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
 import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
 import { send, fail } from './response.ts';
-import { requireCtx, requireBoundCtx, requireSessionCtx } from './credentials.ts';
+import { accountRoute, boundRoute, sessionRoute } from './credentials.ts';
 
 export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // --- Records (encrypted payloads) ------------------------------------
@@ -14,9 +13,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // The client sends and receives plaintext JSON; sealing and opening happen here.
   // `user_id` and `taken_at` are the only things the database can read.
 
-  app.get('/api/records', raw(async (req, res, _params, url) => {
-    const ctx = await requireBoundCtx(req, res);
-    if (!ctx) return;
+  app.get('/api/records', boundRoute(async (ctx, _req, res, _params, url) => {
     const beforeRaw = url.searchParams.get('before');
     // `before` arrives either as epoch milliseconds or as an ISO instant — the app
     // pages with the `taken_at` **string** this route itself returns, while a
@@ -104,9 +101,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
     });
   }));
 
-  app.post('/api/records', raw(async (req, res) => {
-    const ctx = await requireBoundCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/records', boundRoute(async (ctx, req, res) => {
     const body = await readRecord(req);
     const result = await RecordService.put(ctx, body);
     if (!result.ok) return fail(res, 400, result.error);
@@ -120,9 +115,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // caller does not have to fetch what it just stored — unless it says
   // `echoState: false`, which the incremental sync does because it merged against
   // its own read and reassembly decrypts every row the account owns.
-  app.post('/api/records/batch', raw(async (req, res) => {
-    const ctx = await requireBoundCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/records/batch', boundRoute(async (ctx, req, res) => {
     const body = await readBatch(req);
     const result = await RecordService.putMany(ctx, body.records);
     if (!result.ok) return fail(res, 400, result.error);
@@ -150,9 +143,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // locked for the whole replacement so no write can slip in between the check and
   // the commit. Both counters advance together; every other write path refuses a
   // device still holding the old generation (see `lockRestoreGeneration`).
-  app.post('/api/restore', raw(async (req, res) => {
-    const ctx = await requireBoundCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/restore', boundRoute(async (ctx, req, res) => {
     // Off unless the deployment opts in: replacing an account changes what every
     // other client may write until it re-reads. The generation gate is a separate
     // mechanism and stays on, so disabling this route is the rollback that keeps a
@@ -165,9 +156,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 200, result);
   }));
 
-  app.delete('/api/records/:id', raw(async (req, res, { id }) => {
-    const ctx = await requireBoundCtx(req, res);
-    if (!ctx) return;
+  app.delete('/api/records/:id', boundRoute(async (ctx, _req, res, { id }) => {
     const removed = await RecordService.remove(ctx, id);
     // `removed` stays in the body on both answers: it is the route's own
     // statement about what happened, not part of the error envelope.
@@ -177,22 +166,16 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   // --- Settings --------------------------------------------------------
-  app.post('/api/settings/device-timezone', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/settings/device-timezone', sessionRoute(async (ctx, req, res) => {
     const body = await readTimezone(req);
     if (!isTimeZone(body.zone)) return fail(res, 400, 'zone: expected an IANA time zone');
     if (!await AccountService.observeDeviceTimezone(ctx, body.zone)) return fail(res, 400, 'could not save device time zone');
     return send(res, 200, { ok: true });
   }));
-  app.get('/api/settings', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.get('/api/settings', accountRoute(async (ctx, _req, res) => {
     return send(res, 200, await AccountService.getSettings(ctx));
   }));
-  app.patch('/api/settings', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.patch('/api/settings', accountRoute(async (ctx, req, res) => {
     const body = await readSettings(req);
     const result = await AccountService.updateSettings(ctx, body);
     if (!result.ok) return fail(res, 400, result.error);
@@ -204,9 +187,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // The account's records in the app's own payload shape. One route, because the
   // app already knows how to merge that shape and a second reader of records would
   // be a second implementation of the same rules.
-  app.get('/api/export', raw(async (req, res) => {
-    const ctx = await requireBoundCtx(req, res);
-    if (!ctx) return;
+  app.get('/api/export', boundRoute(async (ctx, _req, res) => {
     return send(res, 200, await buildExportPayload(ctx));
   }));
 };

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
+import type { FastifyInstance, RouteHandlerMethod, RouteShorthandOptionsWithHandler, onRequestAsyncHookHandler } from 'fastify';
 import { fail } from './response.ts';
 
 // Match the original public identifier format before running authentication.
@@ -19,6 +19,35 @@ export function raw(handler: Handler): RouteHandlerMethod {
     // Errors thrown above still reach Fastify's error handler.
     reply.hijack();
   };
+}
+
+type Guard<T> = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<T | null>;
+type GuardedHandler<T> = (context: T, ...args: Parameters<Handler>) => Promise<void>;
+
+/**
+ * Register the guard and its handler together. A guard must answer the request
+ * on denial. Keep key material off enumerable request properties and release
+ * the reference as soon as the handler takes ownership.
+ */
+export function guarded<T extends object>(guard: Guard<T>) {
+  const contexts = new WeakMap<IncomingMessage, T>();
+  return (handler: GuardedHandler<T>, onRequest?: onRequestAsyncHookHandler): RouteShorthandOptionsWithHandler => ({
+    onRequest,
+    async preHandler(request, reply) {
+      const context = await guard(request.raw, reply.raw, request.getDecorator<URL>('targetUrl'));
+      if (context === null) {
+        if (!reply.sent) throw new Error('Request guard did not send a denial');
+        return;
+      }
+      contexts.set(request.raw, context);
+    },
+    handler: raw(async (req, res, params, url) => {
+      const context = contexts.get(req);
+      contexts.delete(req);
+      if (!context) throw new Error('Missing request authorization');
+      await handler(context, req, res, params, url);
+    }),
+  });
 }
 
 /** Only endpoints that previously advertised a method error opt in to 405. */

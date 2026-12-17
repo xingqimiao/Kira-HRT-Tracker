@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AccountService } from '../accounts.ts';
 import type { AuthContext } from '../types.ts';
 import { touchSession } from '../session.ts';
+import { guarded } from './route.ts';
 import { fail } from './response.ts';
 import { clientIp } from './rateLimit.ts';
 
@@ -52,8 +53,7 @@ export async function contextFor(req: IncomingMessage): Promise<AuthContext | nu
   return { ...ctx, restoreGeneration: typeof generation === 'string' ? generation : undefined };
 }
 
-
-// Live-web-session credential gate (hoisted): identity and destructive operations
+// Identity and destructive operations
 // are documented web-only (server/MCP.md) — a durable agent token must not reach
 // them, or it could mint successors, replace the password, or lock its owner out.
 export async function requireSessionCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
@@ -66,14 +66,8 @@ export async function requireSessionCtx(req: IncomingMessage, res: ServerRespons
     fail(res, 403, 'this operation requires signing in through the web app');
     return null;
   }
-  const resolved = await contextFor(req);
-  if (!resolved) {
-    fail(res, 401, 'missing or invalid credentials, or the account is locked');
-    return null;
-  }
-  return resolved;
+  return requireCtx(req, res);
 }
-
 
 /** Resolve the caller, or answer 401 and return null. */
 export async function requireCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
@@ -106,3 +100,15 @@ export async function requireBoundCtx(req: IncomingMessage, res: ServerResponse)
   }
   return resolved;
 }
+
+// Identity endpoints historically use a shorter 401 message than REST data routes.
+export async function requireIdentity(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
+  const ctx = await contextFor(req);
+  if (!ctx) fail(res, 401, 'authentication required');
+  return ctx;
+}
+
+export const sessionRoute = guarded(requireSessionCtx);
+export const accountRoute = guarded(requireCtx);
+export const boundRoute = guarded(requireBoundCtx);
+export const identityRoute = guarded(requireIdentity);

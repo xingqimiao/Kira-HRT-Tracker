@@ -3,7 +3,7 @@ import {
   readRegistration, readLogin, readPasswordChange, readRotation,
   readExchange, readRevocation, readDeletion, readBinding,
 } from './schemas/auth.ts';
-import { raw, uuidParam } from './route.ts';
+import { guarded, raw, uuidParam } from './route.ts';
 import type { ServerResponse } from 'node:http';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
@@ -13,8 +13,8 @@ import { getPool } from '../db.ts';
 import { listUserSessions, revokeSessions, revokeOtherSessions } from '../session.ts';
 import { verifyTurnstile } from '../turnstile.ts';
 import { send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
-import { bearer, contextFor, requireSessionCtx } from './credentials.ts';
+import { clientIp, ipLimits, accountLimited } from './rateLimit.ts';
+import { bearer, identityRoute, requireIdentity, requireSessionCtx, sessionRoute } from './credentials.ts';
 
 function oauthReturnUri(raw: string | null): string | undefined {
   return raw === 'kira-hrt://oauth/callback' ? raw : undefined;
@@ -90,13 +90,55 @@ function withProviderAvatarPaths<T extends { provider: string; hasAvatar: boolea
   }));
 }
 
+// Password changes count every authenticated attempt. Rotation has an additional
+// IP budget, and counts against the account only after reading a valid body.
+const passwordRoute = guarded(async (req, res) => {
+  const ctx = await requireSessionCtx(req, res);
+  if (!ctx) return null;
+  if (accountLimited('password', ctx.userId, res)) return null;
+  return ctx;
+});
+
+const rotationRoute = guarded(async (req, res) => {
+  const ctx = await requireIdentity(req, res);
+  if (!ctx) return null;
+  const { password } = await readRotation(req);
+  if (accountLimited('rotate-account', ctx.userId, res)) return null;
+  return { ctx, password };
+});
+
+const oauthStartRoute = guarded(async (req, res, url) => {
+  if (url.searchParams.get('purpose') === 'link') {
+    const ctx = await requireSessionCtx(req, res);
+    if (!ctx) return null;
+    return { purpose: 'link' as const, sessionToken: bearer(req), userId: ctx.userId };
+  }
+  // A provider may be the account's only sign-in method. Challenge registration
+  // intent only, so an unavailable Turnstile cannot block ordinary sign-in.
+  if (url.searchParams.get('intent') === 'register') {
+    const human = await verifyTurnstile(url.searchParams.get('turnstile_token'), ['oauth', 'register'], clientIp(req));
+    if (!human.ok) {
+      fail(res, 403, human.error);
+      return null;
+    }
+  }
+  return { purpose: 'login' as const };
+});
+
+function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
+  return oauthStartRoute(async (identity, _req, res, _params, url) => {
+    const result = await start({
+      ...identity,
+      returnUri: oauthReturnUri(url.searchParams.get('return_uri')),
+    });
+    if (!result.ok) return fail(res, 400, result.error);
+    return send(res, 200, { authorize_url: result.value.authorizeUrl });
+  }, ipLimits.oauthStart);
+}
+
 export const authRoutes: FastifyPluginAsync = async (app) => {
   // --- Auth: registration -----------------------------------------------
-  app.post('/auth/register', raw(async (req, res) => {
-    const limits = getConfig().rateLimits;
-    if (rateLimited(`register:${clientIp(req)}`, limits.register, limits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
+  app.post('/auth/register', { onRequest: ipLimits.register }, raw(async (req, res) => {
     const body = await readRegistration(req);
     // Human verification first: it is the cheapest rejection and it must gate
     // account creation, not sit after it.
@@ -118,11 +160,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   // --- Auth: sign-in ---------------------------------------------------
-  app.post('/auth/login', raw(async (req, res) => {
-    const limits = getConfig().rateLimits;
-    if (rateLimited(`login:${clientIp(req)}`, limits.login, limits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
+  app.post('/auth/login', { onRequest: ipLimits.login }, raw(async (req, res) => {
     const body = await readLogin(req);
     const result = await AccountService.unlock(body.username, body.password, {
       persistent: body.persistent === true,
@@ -146,17 +184,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   // --- Auth: password ---------------------------------------------------
-  app.post('/auth/password', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
-    // A session is not a licence to guess the password. This route bcrypt-checks
-    // `current_password`, so without a bucket a stolen token is a password oracle at
-    // whatever rate the socket allows. Keyed by account rather than address: the
-    // attacker can change address, and everyone behind one carrier NAT would share
-    // the address's budget.
-    if (rateLimited(`password:${ctx.userId}`, 10, 60_000)) {
-      return fail(res, 429, 'too many attempts, try again later');
-    }
+  app.post('/auth/password', passwordRoute(async (ctx, req, res) => {
     const body = await readPasswordChange(req);
     const result = await AccountService.changePassword(ctx, body.current_password, body.new_password);
     if (!result.ok) return fail(res, 400, result.error);
@@ -169,67 +197,18 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // the old key that a compromised server might have leaked from memory. It
   // verifies a password, which puts it on the credential-guessing surface — so it
   // rides the login rate bucket, not an unbounded one.
-  app.post('/auth/keys/rotate', raw(async (req, res) => {
-    const limits = getConfig().rateLimits;
-    if (rateLimited(`rotate-ip:${clientIp(req)}`, limits.login, limits.windowMs)) {
-      return fail(res, 429, 'too many attempts, try again later');
-    }
-    const ctx = await contextFor(req);
-    if (!ctx) return fail(res, 401, 'authentication required');
-    const body = await readRotation(req);
-    if (rateLimited(`rotate-account:${ctx.userId}`, limits.login, limits.windowMs)) {
-      return fail(res, 429, 'too many attempts, try again later');
-    }
-    const result = await AccountService.rotateKeys(ctx, body.password);
+  app.post('/auth/keys/rotate', rotationRoute(async ({ ctx, password }, _req, res) => {
+    const result = await AccountService.rotateKeys(ctx, password);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true, records: result.value.records, unreadable: result.value.unreadable });
-  }));
+  }, ipLimits.rotate));
 
   // --- Auth: Google OAuth ----------------------------------------------
   //
   // Same shape as X's pair, and deliberately so: the app decides how to present the
   // URL, and the callback hands back a one-time code rather than a session, so a
   // URL that leaks from a browser history is not a credential.
-  app.get('/auth/google/start', raw(async (req, res, _params, url) => {
-    // Unauthenticated and it writes a row per call, so it takes the register
-    // bucket rather than none at all.
-    const startLimits = getConfig().rateLimits;
-    if (rateLimited(`oauth-start:${clientIp(req)}`, startLimits.register, startLimits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
-    const wantsLink = url.searchParams.get('purpose') === 'link';
-    let userId: string | undefined;
-    if (wantsLink) {
-      const ctx = await requireSessionCtx(req, res);
-      if (!ctx) return;
-      userId = ctx.userId;
-    } else if (url.searchParams.get('intent') === 'register') {
-      // Human verification, asked for only when the caller says it is signing up.
-      //
-      // Not on every login start, deliberately: a provider sign-in is the *only*
-      // way into an account created through a provider, and those accounts have
-      // no password. Gating that would mean a blocked or adblocked Turnstile
-      // locks the account's owner out of their own records. So the challenge is
-      // tied to the path that creates an account, where bulk abuse actually is —
-      // and `intent` is a claim the client makes, so a script that omits it skips
-      // this check. That is the honest bound of this gate: it stops form-driven
-      // abuse and scripted signup from the app, not a determined client.
-      const human = await verifyTurnstile(
-        url.searchParams.get('turnstile_token'),
-        ['oauth', 'register'],
-        clientIp(req),
-      );
-      if (!human.ok) return fail(res, 403, human.error);
-    }
-    const result = await AccountService.startGoogleAuthorization({
-      purpose: wantsLink ? 'link' : 'login',
-      sessionToken: wantsLink ? bearer(req) : undefined,
-      userId,
-      returnUri: oauthReturnUri(url.searchParams.get('return_uri')),
-    });
-    if (!result.ok) return fail(res, 400, result.error);
-    return send(res, 200, { authorize_url: result.value.authorizeUrl });
-  }));
+  app.get('/auth/google/start', oauthStart(AccountService.startGoogleAuthorization));
 
   app.get('/auth/google/callback', raw(async (_req, res, _params, url) => {
     const returnUri = await oauthReturnUriForState(url.searchParams.get('state'));
@@ -263,40 +242,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   }));
 
   // --- Auth: X OAuth ---------------------------------------------------
-  app.get('/auth/x/start', raw(async (req, res, _params, url) => {
-    // Same reasoning as the Google route above: unauthenticated and it writes a
-    // row, so it rides the register bucket.
-    const xStartLimits = getConfig().rateLimits;
-    if (rateLimited(`oauth-start:${clientIp(req)}`, xStartLimits.register, xStartLimits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
-    const wantsLink = url.searchParams.get('purpose') === 'link';
-    let userId: string | undefined;
-    if (wantsLink) {
-      const ctx = await requireSessionCtx(req, res);
-      if (!ctx) return;
-      userId = ctx.userId;
-    } else if (url.searchParams.get('intent') === 'register') {
-      // See the Google route above: same gate, same reason, and the same
-      // deliberate exemption for a plain sign-in.
-      const human = await verifyTurnstile(
-        url.searchParams.get('turnstile_token'),
-        ['oauth', 'register'],
-        clientIp(req),
-      );
-      if (!human.ok) return fail(res, 403, human.error);
-    }
-    const result = await AccountService.startXAuthorization({
-      purpose: wantsLink ? 'link' : 'login',
-      sessionToken: wantsLink ? bearer(req) : undefined,
-      userId,
-      returnUri: oauthReturnUri(url.searchParams.get('return_uri')),
-    });
-    if (!result.ok) return fail(res, 400, result.error);
-    // JSON rather than a 302: the app decides how to present it, and a redirect
-    // from an API host is awkward to recover from.
-    return send(res, 200, { authorize_url: result.value.authorizeUrl });
-  }));
+  app.get('/auth/x/start', oauthStart(AccountService.startXAuthorization));
 
   app.get('/auth/x/callback', raw(async (_req, res, _params, url) => {
     const returnUri = await oauthReturnUriForState(url.searchParams.get('state'));
@@ -335,15 +281,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // Listing and revocation, both scoped to the caller by `contextFor`. Nothing here
   // returns a token or a key: the list names devices so a person can *end* access,
   // not so anyone can resume it.
-  app.get('/auth/sessions', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.get('/auth/sessions', sessionRoute(async (ctx, req, res) => {
     return send(res, 200, { sessions: await listUserSessions(ctx.userId, bearer(req) ?? null) });
   }));
 
-  app.post('/auth/sessions/revoke', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/auth/sessions/revoke', sessionRoute(async (ctx, req, res) => {
     const token = bearer(req) ?? null;
     const body = await readRevocation(req);
 
@@ -360,14 +302,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 200, { revoked: await revokeSessions(ctx.userId, ids) });
   }));
 
-  app.post('/auth/account/delete', raw(async (req, res) => {
-    // Rate limited like sign-in: guessing a password here is the same attack, and
-    // the per-account lockout in `deleteAccount` is the other half of the pair.
-    if (rateLimited(`delete:${clientIp(req)}`, getConfig().rateLimits.login, getConfig().rateLimits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/auth/account/delete', sessionRoute(async (ctx, req, res) => {
     const body = await readDeletion(req);
     const result = await AccountService.deleteAccount(ctx, body.password, {
       reason: body.reason,
@@ -376,16 +311,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return fail(res, 400, result.error);
     }
     return send(res, 200, { deleted: true });
-  }));
+  }, ipLimits.deleteAccount));
 
-  app.get('/auth/account', raw(async (req, res) => {
+  app.get('/auth/account', identityRoute(async (ctx, _req, res) => {
     // What the account currently holds, so a client can show it before deleting
     // and so a user can reconcile counts against their own export. Deliberately
     // counts rather than contents: the contents are already available through the
     // export and record endpoints, and this endpoint's job is to answer "is this
     // the account I think it is".
-    const ctx = await contextFor(req);
-    if (!ctx) return fail(res, 401, 'authentication required');
     const counts = await RecordService.countByCategory(ctx);
     // The row type is an alias rather than an inline `query<{ ... }>` literal, which
     // Node's type-stripper mis-reads across lines as a TSX element and then fails on
@@ -438,16 +371,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // because it is a real one: anyone who learns a user's id can fetch that user's
   // picture. Adding a signed per-image token would close it, at the cost of a URL
   // that changes on a schedule and therefore of a request per expiry.
-  app.get(`/auth/avatar/${uuidParam}`, raw(async (req, res, { id }, url) => {
-    // Unauthenticated by design (see above), which means it is the one account-data
-    // route with no natural brake: a caller can mint ids as fast as it likes. 300
-    // per minute is far more than a page of avatars costs — a browser revalidates
-    // one per image and the 304 is the common case — while still bounding a host
-    // that is walking the space or using us as a bandwidth amplifier.
-    if (rateLimited(`avatar:${clientIp(req)}`, 300, 60_000)) {
-      res.setHeader('Retry-After', '60');
-      return fail(res, 429, 'too many requests; try again shortly');
-    }
+  app.get(`/auth/avatar/${uuidParam}`, { onRequest: ipLimits.avatar }, raw(async (req, res, { id }, url) => {
     // `?p=` picks one provider's picture. An unknown value is a 404 rather
     // than a silent fall back to the account's newest image, which would
     // answer a question nobody asked.
@@ -478,16 +402,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return;
   }));
 
-  app.get('/auth/x/links', raw(async (req, res) => {
-    const ctx = await contextFor(req);
-    if (!ctx) return fail(res, 401, 'authentication required');
+  app.get('/auth/x/links', identityRoute(async (ctx, _req, res) => {
     const links = await AccountService.listXLinks(ctx.userId);
     return send(res, 200, { links: withProviderAvatarPaths(ctx.userId, links) });
   }));
 
-  app.post('/auth/x/unlink', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/auth/x/unlink', sessionRoute(async (ctx, _req, res) => {
     const result = await AccountService.unlinkX(ctx);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
@@ -501,9 +421,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // bind an account name and password while the social login still works, and
   // unlink later without ever being stranded.
 
-  app.post('/auth/credentials/bind', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/auth/credentials/bind', sessionRoute(async (ctx, req, res) => {
     const body = await readBinding(req);
     const result = await AccountService.bindCredentials(ctx, body.username, body.password, body.current_password);
     if (!result.ok) {
@@ -515,9 +433,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return send(res, 200, { ok: true, username: result.value.username });
   }));
 
-  app.get('/auth/login-methods', raw(async (req, res) => {
-    const ctx = await contextFor(req);
-    if (!ctx) return fail(res, 401, 'authentication required');
+  app.get('/auth/login-methods', identityRoute(async (ctx, _req, res) => {
     const overview = await AccountService.loginOverview(ctx.userId);
     return send(res, 200, {
       username: overview.username,
@@ -529,9 +445,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     });
   }));
 
-  app.post('/auth/oauth/:provider/unlink', raw(async (req, res, { provider }) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/auth/oauth/:provider/unlink', sessionRoute(async (ctx, _req, res, { provider }) => {
     const result = await AccountService.unlinkProvider(ctx, provider);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });

@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { readTokenCreation, readTokenRename } from './schemas/tokens.ts';
-import { raw, uuidParam } from './route.ts';
+import { uuidParam } from './route.ts';
 import { AccountService } from '../accounts.ts';
 import { send, fail } from './response.ts';
-import { requireSessionCtx } from './credentials.ts';
+import { sessionRoute } from './credentials.ts';
 
 export const tokensRoutes: FastifyPluginAsync = async (app) => {
   // --- Agent tokens ----------------------------------------------------
@@ -11,14 +11,10 @@ export const tokensRoutes: FastifyPluginAsync = async (app) => {
   // Tokens are permanent by default; the user manages the set rather than
   // waiting for an expiry. See `mintApiToken` for why an expiry is the wrong
   // default for a credential pasted into an agent's config.
-  app.get('/api/tokens', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.get('/api/tokens', sessionRoute(async (ctx, _req, res) => {
     return send(res, 200, { tokens: await AccountService.listApiTokens(ctx.userId) });
   }));
-  app.post('/api/tokens', raw(async (req, res) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/tokens', sessionRoute(async (ctx, req, res) => {
     const body = await readTokenCreation(req);
     const name = (body.name && body.name.length <= 64 && body.name.trim()) || 'agent';
     const token = await AccountService.mintApiToken(ctx.userId, name);
@@ -26,9 +22,7 @@ export const tokensRoutes: FastifyPluginAsync = async (app) => {
     // afterwards — only its hash is stored.
     return send(res, 201, { token, name });
   }));
-  app.delete(`/api/tokens/${uuidParam}`, raw(async (req, res, { id }) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.delete(`/api/tokens/${uuidParam}`, sessionRoute(async (ctx, _req, res, { id }) => {
     const removed = await AccountService.revokeApiToken(ctx.userId, id);
     if (!removed) return fail(res, 404, 'no such token');
     return send(res, 200, { ok: true });
@@ -36,9 +30,7 @@ export const tokensRoutes: FastifyPluginAsync = async (app) => {
   // Rename a token. The name is a label with no security meaning, so it is the
   // one thing about an issued credential the user can still change after the
   // plaintext is gone.
-  app.patch(`/api/tokens/${uuidParam}`, raw(async (req, res, { id }) => {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return;
+  app.patch(`/api/tokens/${uuidParam}`, sessionRoute(async (ctx, req, res, { id }) => {
     const body = await readTokenRename(req);
     const name = typeof body.name === 'string' ? body.name.trim() || 'agent' : '';
     if (name === '' || name.length > 64) return fail(res, 400, 'a name between 1 and 64 characters is required');

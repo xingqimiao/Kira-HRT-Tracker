@@ -1,11 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { readPushRegistration, readPushRemoval } from './schemas/push.ts';
-import { raw } from './route.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
 import { AccountService } from '../accounts.ts';
 import { PushStore, pushTimezoneKey } from '../push.ts';
 import { send, fail } from './response.ts';
-import { requireCtx } from './credentials.ts';
+import { accountRoute } from './credentials.ts';
 
 export const pushRoutes: FastifyPluginAsync = async (app) => {
   // --- Push (FCM supplementary) ----------------------------------------
@@ -13,12 +12,9 @@ export const pushRoutes: FastifyPluginAsync = async (app) => {
   // A device binds its FCM token here after the user enables notifications; the
   // server then has somewhere to send a catch-up nudge. The token is the address
   // FCM delivers to, so it is scoped to the account and removed on sign-out (or
-  // when FCM reports it dead during a scan). `requireCtx` — not `requireBoundCtx`
-  // — because a device that can sign in should be able to register for push even
-  // before it has bound fallback credentials.
-  app.post('/api/push/register', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  // when FCM reports it dead during a scan). The account gate allows push
+  // registration before a signed-in user binds fallback credentials.
+  app.post('/api/push/register', accountRoute(async (ctx, req, res) => {
     const body = await readPushRegistration(req);
     const token = body.token.trim();
     if (token === '' || token.length > 4096) return fail(res, 400, 'a device token is required');
@@ -31,9 +27,7 @@ export const pushRoutes: FastifyPluginAsync = async (app) => {
     await PushStore.register(ctx.userId, token, platform);
     return send(res, 200, { ok: true });
   }));
-  app.post('/api/push/unregister', raw(async (req, res) => {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.post('/api/push/unregister', accountRoute(async (ctx, req, res) => {
     const body = await readPushRemoval(req);
     const token = body.token.trim();
     if (token === '') return fail(res, 400, 'a device token is required');
