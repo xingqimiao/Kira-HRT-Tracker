@@ -17,7 +17,7 @@
  *     a single-use code, because a token in a URL lands in browser history, in
  *     `Referer` headers, and in the logs of every hop.
  */
-import { createServer as createHttpServer } from 'node:http';
+import Fastify, { type RouteHandlerMethod } from 'fastify';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { getConfig } from './config.ts';
@@ -131,102 +131,119 @@ function stripBasePath(pathname: string): string | null {
   return null;
 }
 
-export function createRequestHandler() {
-  return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+export function createApp() {
+  const app = Fastify({ exposeHeadRoutes: false, routerOptions: { querystringParser: () => ({}) } });
+  const prefix = getConfig().basePath || '';
+
+  // MCP and the REST readers own their streams and enforce distinct body limits.
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('*', (_request, stream, done) => done(null, stream));
+
+  type Target = { path: string; url: URL };
+  app.decorateRequest('target', null);
+  app.addHook('onRequest', async (request, reply) => {
+    const req = request.raw;
+    const res = reply.raw;
+    applyCommonHeaders(req, res);
+    let url: URL;
     try {
-      applyCommonHeaders(req, res);
-      let url: URL;
-      try {
-        url = new URL(req.url ?? '/', 'http://localhost');
-      } catch {
-        return fail(res, 400, 'invalid request target');
-      }
-      const path = stripBasePath(url.pathname);
-
-      // A request outside the mount is not ours. Answering 404 rather than falling
-      // through matters when a sibling service shares the host: serving `/health`
-      // from this process would shadow the comment API's own health endpoint.
-      if (path === null) {
-        fail(res, 404, 'not found');
-        return;
-      }
-
-      // --- CORS preflight --------------------------------------------------
-      if (req.method === 'OPTIONS') {
-        const cors = corsHeaders(req.headers.origin);
-        if (!cors) {
-          // An origin that is not allowed gets a refusal without a hint of what is.
-          res.writeHead(403).end();
-          return;
-        }
-        res.writeHead(204, {
-          ...cors,
-          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kira-Client, X-HRT-Restore-Generation',
-          'Access-Control-Max-Age': '600',
-        });
-        res.end();
-        return;
-      }
-
-      // Route groups authenticate only after matching a route, so unknown paths return 404.
-      if (path.startsWith('/auth/')) return await authRoutes(req, res, path, url);
-      if (path === '/api/tokens' || path.startsWith('/api/tokens/')) return await tokensRoutes(req, res, path);
-      if (path.startsWith('/api/push/')) return await pushRoutes(req, res, path);
-      if (path === '/api/shares' || path.startsWith('/api/shares/')) return await sharesRoutes(req, res, path);
-      if (path === '/api/supporters' || path.startsWith('/api/supporters/')) return await supportersRoutes(req, res, path);
-      if (path.startsWith('/api/')) return await recordsRoutes(req, res, path, url);
-      return await publicRoutes(req, res, path);
-    } catch (error) {
-      if (error instanceof RequestBodyTooLarge) {
-        if (!res.headersSent) {
-          res.setHeader('Connection', 'close');
-          fail(res, 413, error.message);
-        }
-        return;
-      }
-      if (error instanceof InvalidJsonBody) return fail(res, 400, error.message);
-      if (error instanceof RestoreGenerationConflict) {
-        if (!res.headersSent) fail(res, 409, 'restore generation mismatch');
-        return;
-      }
-      // The account was replaced from a backup, or another write landed between this
-      // caller's read and its restore. Both are retryable; the message says which.
-      if (error instanceof RestoreVersionConflict) {
-        if (!res.headersSent) fail(res, 409, 'restore version mismatch');
-        return;
-      }
-      if (error instanceof RestoreUnsupportedRecordError) {
-        if (!res.headersSent) fail(res, 409, error.message);
-        return;
-      }
-      if (error instanceof RestoreInputError) {
-        if (!res.headersSent) fail(res, 400, error.message);
-        return;
-      }
-      // Log the whole thing, answer with nothing. A thrown driver or DNS error
-      // carries hostnames, database names and query fragments — useful to us,
-      // reconnaissance to a caller. The audit's example was a malformed uuid that
-      // reached Postgres and echoed "invalid input syntax for type uuid" back.
-      console.error('[hrt] unhandled request error:', error);
-      if (!res.headersSent) fail(res, 500, 'internal error');
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      return fail(res, 400, 'invalid request target');
     }
-  };
+    const path = stripBasePath(url.pathname);
+
+    // A request outside the mount is not ours. Answering 404 rather than falling
+    // through matters when a sibling service shares the host: serving `/health`
+    // from this process would shadow the comment API's own health endpoint.
+    if (path === null) {
+      fail(res, 404, 'not found');
+      return;
+    }
+
+    request.setDecorator<Target>('target', { path, url });
+
+    // --- CORS preflight --------------------------------------------------
+    if (req.method === 'OPTIONS') {
+      const cors = corsHeaders(req.headers.origin);
+      if (!cors) {
+        // An origin that is not allowed gets a refusal without a hint of what is.
+        res.writeHead(403).end();
+        return;
+      }
+      res.writeHead(204, {
+        ...cors,
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kira-Client, X-HRT-Restore-Generation',
+        'Access-Control-Max-Age': '600',
+      });
+      res.end();
+      return;
+    }
+  });
+
+  // Preserve the existing raw response writers, including streaming MCP responses.
+  type Group = (req: IncomingMessage, res: ServerResponse, path: string, url: URL) => Promise<void>;
+  function group(handler: Group): RouteHandlerMethod {
+    return async (request, reply) => {
+      const { path, url } = request.getDecorator<Target>('target');
+      await handler(request.raw, reply.raw, path, url);
+      reply.hijack();
+    };
+  }
+
+  app.all(prefix + '/auth/*', group(authRoutes));
+  app.all(prefix + '/api/push/*', group(pushRoutes));
+  for (const [name, handler] of Object.entries({ tokens: tokensRoutes, shares: sharesRoutes, supporters: supportersRoutes })) {
+    const root = prefix + '/api/' + name;
+    app.all(root, group(handler));
+    app.all(root + '/*', group(handler));
+  }
+  app.all(prefix + '/api/*', group(recordsRoutes));
+  app.all(prefix + '/*', group(publicRoutes));
+  if (prefix) app.all(prefix, group(publicRoutes));
+  app.setNotFoundHandler((_request, reply) => fail(reply.raw, 404, 'not found'));
+
+  app.setErrorHandler((error, _request, reply) => {
+    const res = reply.raw;
+    if (res.headersSent) return res.destroy();
+    if (error instanceof RequestBodyTooLarge) {
+      res.setHeader('Connection', 'close');
+      fail(res, 413, error.message);
+      return;
+    }
+    if (error instanceof InvalidJsonBody) return fail(res, 400, error.message);
+    if (error instanceof RestoreGenerationConflict) {
+      fail(res, 409, 'restore generation mismatch');
+      return;
+    }
+    // The account was replaced from a backup, or another write landed between this
+    // caller's read and its restore. Both are retryable; the message says which.
+    if (error instanceof RestoreVersionConflict) {
+      fail(res, 409, 'restore version mismatch');
+      return;
+    }
+    if (error instanceof RestoreUnsupportedRecordError) {
+      fail(res, 409, error.message);
+      return;
+    }
+    if (error instanceof RestoreInputError) {
+      fail(res, 400, error.message);
+      return;
+    }
+    // Log the whole thing, answer with nothing. A thrown driver or DNS error
+    // carries hostnames, database names and query fragments — useful to us,
+    // reconnaissance to a caller. The audit's example was a malformed uuid that
+    // reached Postgres and echoed "invalid input syntax for type uuid" back.
+    console.error('[hrt] unhandled request error:', error);
+    fail(res, 500, 'internal error');
+  });
+  return app;
 }
 
-export function startServer(port = getConfig().port): ReturnType<typeof createHttpServer> {
-  const handle = createRequestHandler();
-  const server = createHttpServer((req, res) => {
-    void handle(req, res).catch(() => {
-      // A failure while conveying an error must stay local to this connection.
-      res.destroy();
-    });
-  });
-  // Bind to loopback by default: the reverse proxy is the only ingress, so the
-  // service is never directly reachable and `X-Forwarded-For` cannot be spoofed.
-  const host = process.env.BIND_HOST ?? '127.0.0.1';
-  server.listen(port, host, () => {
-    process.stdout.write(`hrt-server listening on ${host}:${port}\n`);
-  });
-  return server;
+export async function startServer(port = getConfig().port, host = process.env.BIND_HOST ?? '127.0.0.1') {
+  const app = createApp();
+  const address = await app.listen({ port, host });
+  process.stdout.write(`hrt-server listening on ${address}\n`);
+  return app;
 }
