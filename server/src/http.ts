@@ -20,7 +20,9 @@
 import Fastify from 'fastify';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { getConfig } from './config.ts';
+import { getConfig, resourceLimits } from './config.ts';
+import { Capacity, CapacityExceeded } from './capacity.ts';
+import { isPoolTimeout } from './db.ts';
 import {
   RestoreGenerationConflict,
   RestoreInputError,
@@ -116,12 +118,17 @@ function applyCommonHeaders(req: IncomingMessage, res: ServerResponse): void {
 }
 
 export function createApp() {
+  const prefix = getConfig().basePath || '';
+  const limits = resourceLimits();
+  const requests = new Capacity();
   const app = Fastify({
+    requestTimeout: limits.requestTimeoutMs,
     exposeHeadRoutes: false,
     // Record IDs can contain 200 characters. Query values come from URLSearchParams.
     routerOptions: { maxParamLength: 200, querystringParser: () => ({}) },
   });
-  const prefix = getConfig().basePath || '';
+
+  app.server.headersTimeout = Math.min(app.server.headersTimeout, limits.requestTimeoutMs);
 
   // MCP and the REST readers own their streams and enforce distinct body limits.
   app.removeAllContentTypeParsers();
@@ -168,6 +175,16 @@ export function createApp() {
     }
   });
 
+  // Reserve capacity before authentication or body reads. Only the two
+  // lightweight probes and completed CORS preflights bypass this budget.
+  app.addHook('onRequest', async (request, reply) => {
+    const route = request.routeOptions.url;
+    if (route === prefix + '/health' || route === prefix + '/mcp/health') return;
+    const release = requests.acquire(limits.httpConcurrency);
+    reply.raw.once('finish', release);
+    reply.raw.once('close', release);
+  });
+
   app.register(authRoutes, { prefix });
   app.register(recordsRoutes, { prefix });
   app.register(pushRoutes, { prefix });
@@ -178,9 +195,14 @@ export function createApp() {
   app.register(mcpRoutes, { prefix });
   app.setNotFoundHandler((_request, reply) => fail(reply.raw, 404, 'not found'));
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     const res = reply.raw;
     if (res.headersSent) return res.destroy();
+    if (error instanceof CapacityExceeded || isPoolTimeout(error)) {
+      res.setHeader('Retry-After', '1');
+      if (!request.raw.complete) res.setHeader('Connection', 'close');
+      return fail(res, 503, 'service busy; try again shortly');
+    }
     if (error instanceof RequestBodyTooLarge) {
       res.setHeader('Connection', 'close');
       fail(res, 413, error.message);

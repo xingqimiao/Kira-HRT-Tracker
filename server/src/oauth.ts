@@ -19,7 +19,9 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 
-import type { XOAuthConfig } from './config.ts';
+import { readCapped } from './responseBody.ts';
+import { Capacity, CapacityExceeded } from './capacity.ts';
+import { resourceLimits, type XOAuthConfig } from './config.ts';
 
 const AUTHORIZE_ENDPOINT = 'https://twitter.com/i/oauth2/authorize';
 const TOKEN_ENDPOINT = 'https://api.twitter.com/2/oauth2/token';
@@ -52,6 +54,28 @@ export class XOAuthError extends Error {
   ) {
     super(message);
     this.name = 'XOAuthError';
+  }
+}
+
+const xRequests = new Capacity();
+const googleRequests = new Capacity();
+const MAX_OAUTH_BYTES = 256 * 1024;
+
+// Keep a slow provider from consuming the other provider's slots. The deadline
+// covers the response stream as well as the initial connection and headers.
+async function requestOAuth(provider: Capacity, url: string, init: RequestInit) {
+  const { oauthConcurrency, oauthTimeoutMs } = resourceLimits();
+  try {
+    return await provider.run(oauthConcurrency, async () => {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(oauthTimeoutMs) });
+      const bytes = await readCapped(res, MAX_OAUTH_BYTES);
+      if (!bytes) throw new Error('Invalid OAuth response');
+      return { res, text: bytes.toString('utf8') };
+    });
+  } catch (error) {
+    // The callback redirects with this message. Never include transport details.
+    if (error instanceof CapacityExceeded) throw error;
+    throw new Error('OAuth provider unavailable; please start sign-in again');
   }
 }
 
@@ -112,7 +136,7 @@ export async function exchangeCode(
     client_id: config.clientId,
   });
 
-  const res = await fetch(TOKEN_ENDPOINT, {
+  const { res, text } = await requestOAuth(xRequests, TOKEN_ENDPOINT, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -121,7 +145,6 @@ export async function exchangeCode(
     body: body.toString(),
   });
 
-  const text = await res.text();
   if (!res.ok) {
     // The body is passed through as `detail` because X's error payload names the
     // actual problem (bad verifier, used code, redirect mismatch) while the status
@@ -160,8 +183,7 @@ export async function fetchProfile(accessToken: string): Promise<XProfile> {
   // requested — see the scope note above on asking only for what identifies an
   // account.
   const url = `${PROFILE_ENDPOINT}?user.fields=username,name,profile_image_url`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-  const text = await res.text();
+  const { res, text } = await requestOAuth(xRequests, url, { headers: { Authorization: `Bearer ${accessToken}` } });
 
   if (!res.ok) {
     throw new XOAuthError(`X profile fetch failed (${res.status})`, 'profile_failed', text.slice(0, 500));
@@ -386,13 +408,12 @@ export async function exchangeGoogleCode(
     redirect_uri: config.redirectUri,
   });
 
-  const res = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+  const { res, text } = await requestOAuth(googleRequests, GOOGLE_TOKEN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   });
 
-  const text = await res.text();
   if (!res.ok) {
     // Google's error body names the real problem (`redirect_uri_mismatch`,
     // `invalid_grant`), while the status is only ever 400. Without it, a misconfigured

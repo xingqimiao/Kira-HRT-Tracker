@@ -5,6 +5,7 @@ import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import type { PoolClient } from 'pg';
 
+import { runPasswordWork } from '../capacity.ts';
 import { getPool } from '../db.ts';
 import { getConfig } from '../config.ts';
 import { unwrapKey } from '../keyProvider.ts';
@@ -17,7 +18,7 @@ import {
 } from '../session.ts';
 import type { Result } from '../domain.ts';
 
-const scryptAsync = promisify(scrypt);
+const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, size: number) => Promise<Buffer>;
 
 /** Failed unlocks before the account locks. */
 export const MAX_FAILED_UNLOCKS = 5;
@@ -73,7 +74,7 @@ export function devicePassValid(user: AccountRow, candidate: unknown): boolean {
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  const derived = await runPasswordWork(() => scryptAsync(password, salt, 64));
   return `scrypt$16384$8$1$${salt.toString('base64')}$${derived.toString('base64')}`;
 }
 
@@ -83,7 +84,7 @@ export async function verifyPassword(password: string, stored: string | null): P
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const salt = Buffer.from(parts[4], 'base64');
   const expected = Buffer.from(parts[5], 'base64');
-  const derived = (await scryptAsync(password, salt, expected.length)) as Buffer;
+  const derived = await runPasswordWork(() => scryptAsync(password, salt, expected.length));
   return derived.length === expected.length && timingSafeEqual(derived, expected);
 }
 

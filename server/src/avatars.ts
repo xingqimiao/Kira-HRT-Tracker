@@ -29,6 +29,7 @@
  * Not on the CDN either, for a second reason: the image is served by our own server, so
  * the request the browser makes reveals nothing to X or Google.
  */
+import { readCapped } from './responseBody.ts';
 import { getPool } from './db.ts';
 import { isBlockedHost } from './urlGuard.ts';
 
@@ -65,38 +66,6 @@ export interface AvatarProfile {
 
 export interface ProfileLike {
   avatarUrl: string | null;
-}
-
-/**
- * Read at most `limit` bytes, and refuse rather than truncate past it.
- *
- * A truncated image is not a smaller avatar, it is a corrupt one, so exceeding the cap
- * has to be a refusal. The reader is cancelled on the way out so the connection does not
- * stay open behind a decision already made.
- */
-async function readCapped(res: Response, limit: number): Promise<Buffer | null> {
-  const length = Number(res.headers.get('content-length') ?? '');
-  if (Number.isFinite(length) && length > limit) {
-    await res.body?.cancel().catch(() => undefined);
-    return null;
-  }
-  const reader = res.body?.getReader();
-  if (!reader) return null;
-
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks);
 }
 
 /**
