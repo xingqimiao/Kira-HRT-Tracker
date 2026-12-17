@@ -1,6 +1,7 @@
-import type { MouseEvent, ReactNode, RefObject } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode, RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './SvgDefs';
+import { FloatingToolbar, FloatingToolbarAction } from './proto/FloatingToolbar';
 import { rememberTransformSource } from './ContainerTransform';
 import { hasViewBack, onBackGesture, overlayFollowsGesture, useBackHandler } from '../utils/native/nativeBack';
 import { springTo, SPRING } from '../utils/spring';
@@ -162,12 +163,26 @@ export interface ShellItem {
     label: string;
 }
 
+export interface ShellFabToolbarAction {
+    icon?: ReactNode;
+    label: string;
+    onClick: () => void;
+    disabled?: boolean;
+    danger?: boolean;
+}
+
 export interface ShellFab {
     label: string;
     icon: string;
     onClick?: () => void;
     /** When present the FAB opens the `#fm` speed dial instead of acting. */
     menu?: { label: string; icon: string; onClick: () => void }[];
+    /** When present and open, the mobile FAB stretches into a full-width action toolbar. */
+    toolbar?: {
+        open: boolean;
+        label: string;
+        actions: ShellFabToolbarAction[];
+    };
 }
 
 /**
@@ -196,9 +211,24 @@ export function PrototypeShell({
 }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const hasMenu = Boolean(fab?.menu?.length);
+    const hasToolbar = Boolean(fab?.toolbar);
+    const barOpen = Boolean(fab?.toolbar?.open);
+    const [restWidth, setRestWidth] = useState<number | null>(null);
+    const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
     const phoneRef = useRef<HTMLDivElement | null>(null);
     const fallbackScrollRef = useRef<HTMLDivElement | null>(null);
     useShellPeek(scrollRef ?? fallbackScrollRef, phoneRef);
+
+    useLayoutEffect(() => {
+        if (!hasToolbar) {
+            setRestWidth(null);
+            return;
+        }
+        const btn = primaryBtnRef.current;
+        if (!btn) return;
+        const w = Math.ceil(btn.getBoundingClientRect().width);
+        if (w > 0) setRestWidth(w);
+    }, [hasToolbar, fab?.label]);
 
     // System back closes the speed-dial. Without this the gesture fell through
     // to the view handler and navigated with the menu still floating — and since
@@ -258,26 +288,86 @@ export function PrototypeShell({
             ) : null}
 
             {fab ? (
-                <button
-                    className={`fab on${hasMenu ? ' fab-morph' : ''}${hasMenu && menuOpen ? ' open' : ''}`}
-                    data-m
-                    style={{ '--mo': '16px' } as never}
-                    onClick={onFabClick}
-                    aria-label={fab.label}
-                    aria-expanded={hasMenu ? menuOpen : undefined}
-                >
-                    {/* Both glyphs stay mounted so the crossfade can run: the plus
-                        turns into the close mark rather than being swapped. */}
-                    <span className="fab-ico" aria-hidden="true">
-                        <Icon id={fab.icon} />
-                        {hasMenu ? <Icon id="x" /> : null}
-                    </span>
-                    {/* The label collapses to its own width through a grid track,
-                        so the pill shrinks to a 56px square without a magic number. */}
-                    <span className="fab-txt-wrap">
-                        <span className="fab-txt">{fab.label}</span>
-                    </span>
-                </button>
+                hasToolbar ? (
+                    <>
+                        <div
+                            className={`fab on fab-bar-morph${barOpen ? ' bar-open' : ''}`}
+                            style={restWidth ? ({ '--fab-rest-w': `${restWidth}px` } as CSSProperties) : undefined}
+                        >
+                            <button
+                                ref={primaryBtnRef}
+                                type="button"
+                                className="fab-primary"
+                                data-m
+                                style={{ '--mo': '16px' } as CSSProperties}
+                                onClick={onFabClick}
+                                aria-label={fab.label}
+                                aria-hidden={barOpen || undefined}
+                                tabIndex={barOpen ? -1 : 0}
+                            >
+                                <span className="fab-ico" aria-hidden="true">
+                                    <Icon id={fab.icon} />
+                                </span>
+                                <span className="fab-txt-wrap">
+                                    <span className="fab-txt">{fab.label}</span>
+                                </span>
+                            </button>
+                            <div
+                                className="fab-bar-actions"
+                                role="toolbar"
+                                aria-label={fab.toolbar!.label}
+                                aria-hidden={!barOpen || undefined}
+                            >
+                                {fab.toolbar!.actions.map(action => (
+                                    <button
+                                        key={action.label}
+                                        type="button"
+                                        className={`fab-bar-btn${action.danger ? ' danger' : ''}`}
+                                        onClick={action.onClick}
+                                        disabled={action.disabled || !barOpen}
+                                        tabIndex={barOpen ? 0 : -1}
+                                    >
+                                        {action.icon}
+                                        <span>{action.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <FloatingToolbar open={barOpen} label={fab.toolbar!.label} className="desktop-only">
+                            {fab.toolbar!.actions.map(action => (
+                                <FloatingToolbarAction
+                                    key={action.label}
+                                    icon={action.icon}
+                                    label={action.label}
+                                    onClick={action.onClick}
+                                    disabled={action.disabled}
+                                    danger={action.danger}
+                                />
+                            ))}
+                        </FloatingToolbar>
+                    </>
+                ) : (
+                    <button
+                        className={`fab on${hasMenu ? ' fab-morph' : ''}${hasMenu && menuOpen ? ' open' : ''}`}
+                        data-m
+                        style={{ '--mo': '16px' } as never}
+                        onClick={onFabClick}
+                        aria-label={fab.label}
+                        aria-expanded={hasMenu ? menuOpen : undefined}
+                    >
+                        {/* Both glyphs stay mounted so the crossfade can run: the plus
+                            turns into the close mark rather than being swapped. */}
+                        <span className="fab-ico" aria-hidden="true">
+                            <Icon id={fab.icon} />
+                            {hasMenu ? <Icon id="x" /> : null}
+                        </span>
+                        {/* The label collapses to its own width through a grid track,
+                            so the pill shrinks to a 56px square without a magic number. */}
+                        <span className="fab-txt-wrap">
+                            <span className="fab-txt">{fab.label}</span>
+                        </span>
+                    </button>
+                )
             ) : null}
 
             {/* Replacement for the FAB in the rail's top slot on pages that do

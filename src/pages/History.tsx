@@ -18,6 +18,7 @@ import { DoseTemplate } from '../components/DoseFormModal';
 import { DoseDayGroup } from '../hooks/useAppData';
 import { useScrollParent } from '../hooks/useScrollParent';
 import { FloatingToolbar, FloatingToolbarAction } from '../ui/proto';
+import type { ShellFab } from '../ui/PrototypeShell';
 import { rememberTransformSource } from '../ui/ContainerTransform';
 import { isNativeApp } from '../utils/native/platform';
 
@@ -166,6 +167,7 @@ interface HistoryProps {
     /** The engine in use, so the dose form can hide the gel fields it does not read. */
     activeEngine?: PkEngineId;
     isSignedIn?: boolean;
+    onToolbarChange?: (toolbar: ShellFab['toolbar']) => void;
 }
 
 // Remember dismissal for the current app session without adding localStorage keys.
@@ -184,6 +186,7 @@ const History: React.FC<HistoryProps> = ({
     groupedEvents,
     activeEngine = 'builtin',
     isSignedIn = false,
+    onToolbarChange,
 }) => {
     const { isTransmasc } = useHRTMode();
     const { showDialog } = useDialog();
@@ -313,20 +316,46 @@ const History: React.FC<HistoryProps> = ({
         return true;
     });
 
-    const toggleSelectAll = () => {
+    const toggleSelectAll = React.useCallback(() => {
         setSelectedIds(prev =>
             prev.size === totalRecords ? new Set() : new Set(allEvents.map(e => e.id)),
         );
-    };
+    }, [totalRecords, allEvents]);
 
-    const handleDeleteSelected = () => {
+    const handleDeleteSelected = React.useCallback(() => {
         if (!selectedIds.size) return;
         const msg = t('timeline.batch_delete_confirm').replace('{n}', String(selectedIds.size));
         showDialog('confirm', msg, () => {
             onDeleteEvents([...selectedIds]);
             exitSelectMode();
         });
-    };
+    }, [selectedIds, t, showDialog, onDeleteEvents]);
+
+    useEffect(() => {
+        if (!onToolbarChange) return;
+        onToolbarChange({
+            open: selectMode,
+            label: t('timeline.select'),
+            actions: [
+                {
+                    icon: <Icon icon={ListChecks} size={17} />,
+                    label: t('timeline.select_all'),
+                    onClick: toggleSelectAll,
+                },
+                {
+                    icon: <Icon icon={Trash2} size={17} />,
+                    label: t('btn.delete'),
+                    onClick: handleDeleteSelected,
+                    disabled: selectedIds.size === 0,
+                },
+            ],
+        });
+    }, [onToolbarChange, selectMode, selectedIds.size, t, toggleSelectAll, handleDeleteSelected]);
+
+    useEffect(() => {
+        if (!onToolbarChange) return;
+        return () => onToolbarChange(undefined);
+    }, [onToolbarChange]);
 
     return (
         <div className="pg on long relative" id="p1" ref={rootRef}>
@@ -510,10 +539,12 @@ const History: React.FC<HistoryProps> = ({
                 </div>
             </div>
 
-            <FloatingToolbar open={selectMode} label={t('timeline.select')}>
-                <FloatingToolbarAction icon={<Icon icon={ListChecks} size={17} />} label={t('timeline.select_all')} onClick={toggleSelectAll} />
-                <FloatingToolbarAction icon={<Icon icon={Trash2} size={17} />} label={t('btn.delete')} onClick={handleDeleteSelected} disabled={selectedIds.size === 0} />
-            </FloatingToolbar>
+            {!onToolbarChange ? (
+                <FloatingToolbar open={selectMode} label={t('timeline.select')}>
+                    <FloatingToolbarAction icon={<Icon icon={ListChecks} size={17} />} label={t('timeline.select_all')} onClick={toggleSelectAll} />
+                    <FloatingToolbarAction icon={<Icon icon={Trash2} size={17} />} label={t('btn.delete')} onClick={handleDeleteSelected} disabled={selectedIds.size === 0} />
+                </FloatingToolbar>
+            ) : null}
         </div>
     );
 };

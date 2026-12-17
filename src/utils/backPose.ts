@@ -57,6 +57,9 @@ export function useBackPose(
             if (p <= 0) {
                 el.style.transform = '';
                 el.style.borderRadius = '';
+                el.style.clipPath = '';
+                el.style.overflow = '';
+                el.style.transition = '';
                 el.style.willChange = '';
                 return;
             }
@@ -68,9 +71,13 @@ export function useBackPose(
                 el.style.transform = `translateY(${p * el.offsetHeight}px)`;
                 return;
             }
+            const radius = CARD_RADIUS * p;
+            el.style.transition = 'none';
+            el.style.overflow = 'hidden';
             el.style.transform =
                 `translate3d(${edge.current * p * CARD_SHIFT}px,0,0) scale(${1 - CARD_SCALE * p})`;
-            el.style.borderRadius = `${CARD_RADIUS * p}px`;
+            el.style.borderRadius = `${radius}px`;
+            el.style.clipPath = `inset(0px round ${radius}px)`;
         };
 
         const unsubscribe = onBackGesture({
@@ -105,6 +112,9 @@ export function useBackPose(
         if (!el) return;
         el.style.transform = '';
         el.style.borderRadius = '';
+        el.style.clipPath = '';
+        el.style.overflow = '';
+        el.style.transition = '';
         el.style.willChange = '';
     }, [open, ref]);
 }

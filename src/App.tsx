@@ -375,6 +375,7 @@ const AppContent = () => {
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingEvent, setEditingEvent] = useState<DoseEvent | null>(null);
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+    const [historyToolbar, setHistoryToolbar] = useState<ShellFab['toolbar']>(undefined);
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
     // The overview's FAB opens the saved-dose sheet; the page owns its contents.
     const [quickRecordOpen, setQuickRecordOpen] = useState(false);
@@ -766,6 +767,7 @@ const AppContent = () => {
                     label: t('timeline.add_title'),
                     icon: 'plus',
                     onClick: () => setIsQuickAddOpen(true),
+                    toolbar: historyToolbar,
                 };
             case 'lab':
                 return {
@@ -897,6 +899,7 @@ const AppContent = () => {
                             groupedEvents={groupedEvents}
                             activeEngine={engineInUse}
                             isSignedIn={Boolean(coreSession.user)}
+                            onToolbarChange={setHistoryToolbar}
                         />
                     )}
 

@@ -17,12 +17,13 @@ export interface FloatingToolbarProps {
     children: React.ReactNode;
     /** Accessible name, e.g. "Selection actions". */
     label?: string;
+    className?: string;
 }
 
 /** Matches the `.ftool` transition in proto-compat.css. */
 const EXIT_MS = 220;
 
-export function FloatingToolbar({ open, children, label }: FloatingToolbarProps) {
+export function FloatingToolbar({ open, children, label, className }: FloatingToolbarProps) {
     const [mounted, setMounted] = useState(open);
     const [shown, setShown] = useState(open);
 
@@ -39,7 +40,7 @@ export function FloatingToolbar({ open, children, label }: FloatingToolbarProps)
 
     if (!mounted) return null;
     return createPortal(
-        <div className={`ftool${shown ? ' on' : ''}`} role="toolbar" aria-label={label} aria-hidden={!open || undefined}>
+        <div className={`ftool${shown ? ' on' : ''}${className ? ` ${className}` : ''}`} role="toolbar" aria-label={label} aria-hidden={!open || undefined}>
             {children}
         </div>,
         document.body,

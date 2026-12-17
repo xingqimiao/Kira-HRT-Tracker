@@ -233,5 +233,6 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 .ftool button:disabled { opacity: .4; }
 .ftool button.danger { color: var(--err); }
+body:not(.desktop) .ftool.desktop-only { display: none; }
 body.desktop .ftool { left: 50%; right: auto; width: 460px; bottom: 24px; transform: translateX(-50%) translateY(18px) scale(.96); }
 body.desktop .ftool.on { transform: translateX(-50%); }
