@@ -35,7 +35,7 @@ export type BackPoseKind = 'sheet' | 'card';
 
 /** The card pose, matched against the system's predictive back preview. */
 const CARD_SCALE = 0.1;
-const CARD_RADIUS = 32;
+const CARD_RADIUS = 44;
 const CARD_SHIFT = 12;
 
 export function useBackPose(
@@ -71,7 +71,8 @@ export function useBackPose(
                 el.style.transform = `translateY(${p * el.offsetHeight}px)`;
                 return;
             }
-            const radius = CARD_RADIUS * p;
+            const easedRadiusProgress = 1 - (1 - p) * (1 - p);
+            const radius = CARD_RADIUS * easedRadiusProgress;
             el.style.transition = 'none';
             el.style.overflow = 'hidden';
             el.style.transform =

@@ -12,7 +12,7 @@ import { springTo, SPRING } from '../utils/spring';
  * over a dimmed surround).
  */
 const SCALE = 0.14;
-const RADIUS_PX = 32;
+const RADIUS_PX = 44;
 const SHIFT_PX = 12;
 /** How dark the surround gets. The destination page would be there natively. */
 const SCRIM = 0.35;
@@ -79,7 +79,8 @@ function useShellPeek(
             const dx = edge.current * value * SHIFT_PX;
             target.style.willChange = 'transform';
             target.style.transform = `translate3d(${dx}px,0,0) scale(${1 - SCALE * value})`;
-            target.style.borderRadius = `${RADIUS_PX * value}px`;
+            const radiusProgress = 1 - (1 - value) * (1 - value);
+            target.style.borderRadius = `${RADIUS_PX * radiusProgress}px`;
             target.style.background = 'var(--bg)';
             shell.style.setProperty('--back-scrim', String(value * SCRIM));
         };
@@ -244,9 +245,9 @@ export function PrototypeShell({
     }, [activeId]);
 
     const onFabClick = (e: MouseEvent<HTMLButtonElement>) => {
-        // The surface it opens measures this exact button. Recorded even for the
-        // speed-dial toggle; only a full-screen surface consumes it.
-        rememberTransformSource(e.currentTarget);
+        // Measure the outer `.fab` pill (which owns the surface color and radius),
+        // not the transparent `.fab-primary` button inside a morphing toolbar FAB.
+        rememberTransformSource(e.currentTarget.closest<HTMLElement>('.fab') ?? e.currentTarget);
         if (hasMenu) {
             setMenuOpen(open => !open);
             return;

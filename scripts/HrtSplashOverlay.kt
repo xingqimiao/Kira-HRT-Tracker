@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 
 /**
@@ -27,8 +28,10 @@ class HrtSplashOverlay(context: Context) : View(context) {
     private const val CANVAS_H = 42f
     private const val UNIT_DP = 5f
     private const val TARGET_FILL = 0.98f
-    private const val EXIT_START_FILL = 0.80f
-    private const val FILL_DURATION_MS = 550L
+    private const val PRIMARY_FILL = 0.82f
+    private const val CREEP_FILL = 0.96f
+    private const val PRIMARY_FILL_MS = 600L
+    private const val CREEP_FILL_MS = 1400L
     private const val EXIT_DURATION_MS = 240L
     private const val SAFETY_TIMEOUT_MS = 4500L
 
@@ -104,22 +107,31 @@ class HrtSplashOverlay(context: Context) : View(context) {
   private fun startFillAnimation() {
     if (animStarted || dismissed || !isAttachedToWindow) return
     animStarted = true
-    animator = ValueAnimator.ofFloat(0f, TARGET_FILL).apply {
-      duration = FILL_DURATION_MS
+    animator = ValueAnimator.ofFloat(0f, PRIMARY_FILL).apply {
+      duration = PRIMARY_FILL_MS
       interpolator = LinearInterpolator()
       addUpdateListener { anim ->
         fillFraction = anim.animatedValue as Float
         invalidate()
-        if (!animDone && fillFraction >= EXIT_START_FILL) {
-          animDone = true
-          maybeDismiss()
-        }
       }
       addListener(object : AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: Animator) {
-          if (!animDone) {
-            animDone = true
+          if (dismissed || !isAttachedToWindow) return
+          animDone = true
+          if (webReady) {
             maybeDismiss()
+          } else {
+            // Keep creeping smoothly upward while WebView finishes booting so the
+            // liquid never stalls visibly at full before fading out.
+            animator = ValueAnimator.ofFloat(fillFraction, CREEP_FILL).apply {
+              duration = CREEP_FILL_MS
+              interpolator = DecelerateInterpolator(2.2f)
+              addUpdateListener { creep ->
+                fillFraction = creep.animatedValue as Float
+                invalidate()
+              }
+              start()
+            }
           }
         }
       })
@@ -149,6 +161,19 @@ class HrtSplashOverlay(context: Context) : View(context) {
     if (isReducedMotion()) {
       (parent as? ViewGroup)?.removeView(this)
       return
+    }
+
+    // Finish rising smoothly into TARGET_FILL during the fade-out so the hand-off
+    // happens while the liquid is still moving upward.
+    animator?.cancel()
+    animator = ValueAnimator.ofFloat(fillFraction, TARGET_FILL).apply {
+      duration = EXIT_DURATION_MS
+      interpolator = DecelerateInterpolator(1.5f)
+      addUpdateListener { anim ->
+        fillFraction = anim.animatedValue as Float
+        invalidate()
+      }
+      start()
     }
 
     animate()

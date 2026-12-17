@@ -68,10 +68,10 @@ const HistoryRow: React.FC<HistoryRowProps> = ({
     const detail: string[] = [t(`route.${ev.route}`)];
     if (!ev.extras?.[ExtraKey.releaseRateUGPerDay] && ev.route !== Route.patchRemove) {
         if (ev.ester !== Ester.E2 && !isAntiandrogen(ev.ester) && !isTestosteroneEster(ev.ester) && !isUnmodelledCompound(ev.ester)) {
-            detail.push(`${t('label.e2')} eq ${(ev.doseMG * getToE2Factor(ev.ester)).toFixed(2)} mg`);
+            detail.push(`≈ ${(ev.doseMG * getToE2Factor(ev.ester)).toFixed(2)} mg E2`);
         }
         if (isTestosteroneEster(ev.ester) && ev.ester !== Ester.T) {
-            detail.push(`${t('label.t')} eq ${(ev.doseMG * getToE2Factor(ev.ester)).toFixed(2)} mg`);
+            detail.push(`≈ ${(ev.doseMG * getToE2Factor(ev.ester)).toFixed(2)} mg T`);
         }
     }
     if (ev.route === Route.patchApply && typeof ev.extras?.[ExtraKey.patchWearH] === 'number' && ev.extras[ExtraKey.patchWearH]! > 0) {
@@ -316,20 +316,23 @@ const History: React.FC<HistoryProps> = ({
         return true;
     });
 
-    const toggleSelectAll = React.useCallback(() => {
+    const toggleSelectAll = () => {
         setSelectedIds(prev =>
             prev.size === totalRecords ? new Set() : new Set(allEvents.map(e => e.id)),
         );
-    }, [totalRecords, allEvents]);
+    };
 
-    const handleDeleteSelected = React.useCallback(() => {
+    const handleDeleteSelected = () => {
         if (!selectedIds.size) return;
         const msg = t('timeline.batch_delete_confirm').replace('{n}', String(selectedIds.size));
         showDialog('confirm', msg, () => {
             onDeleteEvents([...selectedIds]);
             exitSelectMode();
         });
-    }, [selectedIds, t, showDialog, onDeleteEvents]);
+    };
+
+    const toolbarActionsRef = React.useRef({ toggleSelectAll, handleDeleteSelected });
+    toolbarActionsRef.current = { toggleSelectAll, handleDeleteSelected };
 
     useEffect(() => {
         if (!onToolbarChange) return;
@@ -340,17 +343,17 @@ const History: React.FC<HistoryProps> = ({
                 {
                     icon: <Icon icon={ListChecks} size={17} />,
                     label: t('timeline.select_all'),
-                    onClick: toggleSelectAll,
+                    onClick: () => toolbarActionsRef.current.toggleSelectAll(),
                 },
                 {
                     icon: <Icon icon={Trash2} size={17} />,
                     label: t('btn.delete'),
-                    onClick: handleDeleteSelected,
+                    onClick: () => toolbarActionsRef.current.handleDeleteSelected(),
                     disabled: selectedIds.size === 0,
                 },
             ],
         });
-    }, [onToolbarChange, selectMode, selectedIds.size, t, toggleSelectAll, handleDeleteSelected]);
+    }, [onToolbarChange, selectMode, selectedIds.size, t]);
 
     useEffect(() => {
         if (!onToolbarChange) return;
