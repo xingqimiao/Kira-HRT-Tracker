@@ -65,7 +65,7 @@ writeFileSync(resolve(drawable, 'launch_splash_vial.xml'), `<vector xmlns:androi
 </vector>\n`);
 writeFileSync(resolve(drawable, 'ic_medication_notification.xml'), `<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <group android:pivotX="12" android:pivotY="12" android:scaleX="0.65" android:scaleY="0.65">
+    <group android:pivotX="12" android:pivotY="12" android:scaleX="0.92" android:scaleY="0.92">
         <path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="${TEST_TUBE2_OUTLINE}" />
     </group>
 </vector>\n`);

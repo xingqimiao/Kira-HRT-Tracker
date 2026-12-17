@@ -59,11 +59,13 @@ const HistoryRow: React.FC<HistoryRowProps> = ({
             ? 'sec'
             : 'p';
     const title = ev.route === Route.patchRemove ? t('route.patchRemove') : t(`ester.${ev.ester}`);
+    const amountLabel = ev.extras?.[ExtraKey.releaseRateUGPerDay]
+        ? `${ev.extras[ExtraKey.releaseRateUGPerDay]} µg/d`
+        : ev.route !== Route.patchRemove
+            ? `${ev.doseMG.toFixed(2)} mg`
+            : null;
     const detail: string[] = [t(`route.${ev.route}`)];
-    if (ev.extras?.[ExtraKey.releaseRateUGPerDay]) {
-        detail.push(`${ev.extras[ExtraKey.releaseRateUGPerDay]} µg/d`);
-    } else if (ev.route !== Route.patchRemove) {
-        detail.push(`${ev.doseMG.toFixed(2)} mg`);
+    if (!ev.extras?.[ExtraKey.releaseRateUGPerDay] && ev.route !== Route.patchRemove) {
         if (ev.ester !== Ester.E2 && !isAntiandrogen(ev.ester) && !isTestosteroneEster(ev.ester) && !isUnmodelledCompound(ev.ester)) {
             detail.push(`${t('label.e2')} eq ${(ev.doseMG * getToE2Factor(ev.ester)).toFixed(2)} mg`);
         }
@@ -121,7 +123,12 @@ const HistoryRow: React.FC<HistoryRowProps> = ({
                     <span className="s">{detail.join(' · ')}</span>
                 </div>
                 <div className="r">
-                    {formatTime(new Date(recordInstant(ev)), zone)}
+                    {amountLabel ? (
+                        <b style={isSelected && selectMode ? { color: 'inherit' } : undefined}>{amountLabel}</b>
+                    ) : null}
+                    <span className="s" style={isSelected && selectMode ? { color: 'inherit', opacity: 0.85 } : undefined}>
+                        {formatTime(new Date(recordInstant(ev)), zone)}
+                    </span>
                 </div>
             </div>
         </div>

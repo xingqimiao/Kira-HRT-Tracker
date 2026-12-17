@@ -11,8 +11,9 @@ import {
 
 const TARGET_FILL = 0.98;
 const FILL_MS = 550;
-const HOLD_MS = 80;
-const EXIT_MS = 200;
+/** Start cross-fading while the liquid is still rising near the top instead of pausing at full. */
+const EXIT_START_PROGRESS = 0.82;
+const EXIT_MS = 240;
 const VIAL_WIDTH_PX = 90;
 const VIAL_HEIGHT_PX = 210;
 
@@ -39,7 +40,6 @@ interface SplashScreenProps {
 const SplashScreen: React.FC<SplashScreenProps> = ({ onReveal, onDone }) => {
     const clipId = `splash-vial-${useId().replace(/:/g, '')}`;
     const [fraction, setFraction] = useState(0);
-    const [fillDone, setFillDone] = useState(false);
     const [leaving, setLeaving] = useState(false);
 
     // Keep callback refs so parent re-renders never cancel the hold/exit timers.
@@ -65,27 +65,22 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ onReveal, onDone }) => {
 
         const started = performance.now();
         let raf = 0;
+        let exitTriggered = false;
         const tick = (now: number) => {
             const t = Math.min(1, (now - started) / FILL_MS);
             setFraction(TARGET_FILL * t);
+            if (!exitTriggered && t >= EXIT_START_PROGRESS) {
+                exitTriggered = true;
+                setLeaving(true);
+                onRevealRef.current?.();
+            }
             if (t < 1) {
                 raf = requestAnimationFrame(tick);
-            } else {
-                setFillDone(true);
             }
         };
         raf = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(raf);
     }, []);
-
-    useEffect(() => {
-        if (!fillDone) return;
-        const holdTimer = window.setTimeout(() => {
-            setLeaving(true);
-            onRevealRef.current?.();
-        }, HOLD_MS);
-        return () => window.clearTimeout(holdTimer);
-    }, [fillDone]);
 
     useEffect(() => {
         if (!leaving) return;

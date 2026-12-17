@@ -27,8 +27,9 @@ class HrtSplashOverlay(context: Context) : View(context) {
     private const val CANVAS_H = 42f
     private const val UNIT_DP = 5f
     private const val TARGET_FILL = 0.98f
+    private const val EXIT_START_FILL = 0.80f
     private const val FILL_DURATION_MS = 550L
-    private const val EXIT_DURATION_MS = 200L
+    private const val EXIT_DURATION_MS = 240L
     private const val SAFETY_TIMEOUT_MS = 4500L
 
     private const val PREFS_NAME = "hrt-prefs"
@@ -109,11 +110,17 @@ class HrtSplashOverlay(context: Context) : View(context) {
       addUpdateListener { anim ->
         fillFraction = anim.animatedValue as Float
         invalidate()
+        if (!animDone && fillFraction >= EXIT_START_FILL) {
+          animDone = true
+          maybeDismiss()
+        }
       }
       addListener(object : AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: Animator) {
-          animDone = true
-          maybeDismiss()
+          if (!animDone) {
+            animDone = true
+            maybeDismiss()
+          }
         }
       })
       start()
