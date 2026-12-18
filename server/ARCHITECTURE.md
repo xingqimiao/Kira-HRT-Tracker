@@ -458,17 +458,16 @@ with the configured `BASE_PATH`. Plugins declare methods and paths relative to t
 mount. The shared request hook checks the mount before handling CORS preflight.
 Supporter administration uses a nested plugin with its own authentication hook.
 
-The adapter in `src/http/route.ts` lets existing handlers consume the request stream
-and write the response directly. Fastify resolves path parameters, including
-percent decoding, before calling those handlers. The MCP transport lives in
-`src/http/mcp.ts` and passes the stream to the MCP SDK. Keep the stream available
-for that adapter and for webhooks that verify signatures over the original bytes.
+Fastify parses REST requests and sends responses through its reply lifecycle.
+Route schemas describe path and query parameters. Shared header validation runs
+before credential lookup. Webhooks receive bounded buffers for signature checks.
+Only the MCP SDK takes over the raw stream via `reply.hijack()`.
 
-For protected REST endpoints, register the handler with one of the helpers in
-`src/http/credentials.ts`. Each helper installs a Fastify `preHandler` and passes
-the resolved context to the handler. The context belongs to one request and
-includes the caller's restore generation. It contains key material, so it stays
-out of enumerable request properties.
+Protected REST routes use the `onRequest` hooks in `src/http/credentials.ts`.
+A denial throws `RequestDenied` and the error handler sends the response.
+Successful authentication stores context in a request-keyed WeakMap.
+Handlers retrieve it with `authorized(request)`, keeping key material out of
+enumerable request properties.
 
 | Helper | Accepted credentials | Examples |
 | --- | --- | --- |
@@ -484,10 +483,8 @@ change counts against its account after session authentication. Key rotation
 checks the source IP first, then the caller and request body, then the account
 budget. The tests in `test/httpIngress.test.ts` cover these boundaries.
 
-JSON request readers in `src/http/schemas/` use TypeBox and the shared
-`jsonInput` helper in `src/http/input.ts`. Call the reader at the point where the
-handler may consume the body, after its authentication and rate checks. Each
-reader declares its own byte limit when it differs from the default. Validation
+JSON routes declare their body schema and byte limit with `jsonInput`.
+Fastify parses the body after authentication and rate checks. TypeBox validation
 preserves extra client fields and checks types without coercion. Errors use
 the API's existing envelope and omit submitted values and validator diagnostics.
 

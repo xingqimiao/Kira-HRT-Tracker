@@ -1,61 +1,20 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { FastifyReply } from 'fastify';
 import type { ApiCode } from '../types.ts';
 
-const JSON_HEADERS = { 'Content-Type': 'application/json' };
+/** Throw from lifecycle hooks so a denial stops execution before the handler. */
+export class RequestDenied extends Error {
+  readonly statusCode: number;
+  readonly extra: Record<string, unknown>;
 
-/**
- * Buffer a request body without parsing it.
- *
- * The webhook signature is an HMAC over the *raw* bytes. Re-serialising the parsed
- * JSON would produce a different string for any client that formatted it
- * differently, and the comparison would fail for a genuine delivery.
- */
-export class RequestBodyTooLarge extends Error {}
-export class InvalidJsonBody extends Error {}
-
-export function readRawBody(req: IncomingMessage, limitBytes = 1_000_000): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length']) > limitBytes) {
-      reject(new RequestBodyTooLarge('request body too large'));
-      return;
-    }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const readChunk = (chunk: Buffer) => {
-      size += chunk.length;
-      // Cap before buffering: an unbounded JSON body is a trivial memory exhaustion
-      // vector on a public endpoint.
-      if (size > limitBytes) {
-        req.pause();
-        req.off('data', readChunk);
-        chunks.length = 0;
-        reject(new RequestBodyTooLarge('request body too large'));
-        return;
-      }
-      chunks.push(chunk);
-    };
-    req.on('data', readChunk);
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('aborted', () => reject(new Error('request aborted')));
-    req.on('error', reject);
-  });
-}
-
-export async function readBody(req: IncomingMessage, limitBytes = 1_000_000): Promise<unknown> {
-  const raw = await readRawBody(req, limitBytes);
-  if (!raw.length) return undefined;
-  try {
-    return JSON.parse(raw.toString('utf8'));
-  } catch {
-    throw new InvalidJsonBody('request body is not valid JSON');
+  constructor(status: number, message: string, extra: Record<string, unknown> = {}) {
+    super(message);
+    this.statusCode = status;
+    this.extra = extra;
   }
 }
 
-export function send(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body);
-  res.setHeader('X-Server-Time-Utc', String(Date.now()));
-  res.writeHead(status, JSON_HEADERS);
-  res.end(payload);
+export function send(res: FastifyReply, status: number, body: unknown) {
+  return res.header('X-Server-Time-Utc', String(Date.now())).code(status).send(body);
 }
 
 /**
@@ -217,13 +176,13 @@ export function apiCodeFor(message: string, status: number): ApiCode {
  * code (shares, supporters); any other key is merged into the body as before.
  */
 export function fail(
-  res: ServerResponse,
+  res: FastifyReply,
   status: number,
   message: string,
   extra: { code?: ApiCode } & Record<string, unknown> = {},
-): void {
+) {
   const { code: explicit, ...rest } = extra;
-  send(res, status, {
+  return send(res, status, {
     code: explicit ?? apiCodeFor(message, status),
     message,
     error: message,

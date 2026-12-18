@@ -18,7 +18,8 @@
  *     `Referer` headers, and in the logs of every hop.
  */
 import Fastify from 'fastify';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Check } from 'typebox/value';
+import { requestHeaders } from './http/schemas/request.ts';
 
 import { getConfig, resourceLimits } from './config.ts';
 import { Capacity, CapacityExceeded } from './capacity.ts';
@@ -29,7 +30,7 @@ import {
   RestoreUnsupportedRecordError,
   RestoreVersionConflict,
 } from './restoreGeneration.ts';
-import { fail, InvalidJsonBody, RequestBodyTooLarge } from './http/response.ts';
+import { fail, RequestDenied } from './http/response.ts';
 import { InvalidInput } from './http/input.ts';
 import { mcpRoutes } from './http/mcp.ts';
 import { publicRoutes } from './http/public.ts';
@@ -111,10 +112,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
 };
 
-function applyCommonHeaders(req: IncomingMessage, res: ServerResponse): void {
-  for (const [key, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(key, value);
-  const cors = corsHeaders(req.headers.origin);
-  if (cors) for (const [key, value] of Object.entries(cors)) res.setHeader(key, value);
+declare module 'fastify' {
+  interface FastifyContextConfig { rawWebhook?: boolean }
 }
 
 export function createApp() {
@@ -124,54 +123,55 @@ export function createApp() {
   const app = Fastify({
     requestTimeout: limits.requestTimeoutMs,
     exposeHeadRoutes: false,
-    // Record IDs can contain 200 characters. Query values come from URLSearchParams.
-    routerOptions: { maxParamLength: 200, querystringParser: () => ({}) },
+    routerOptions: { maxParamLength: 200 },
+    bodyLimit: 1_000_000,
+    // Convert numeric query parameters, but reject arrays for scalar fields.
+    // Body routes supply a non-coercing TypeBox validator.
+    ajv: { customOptions: { coerceTypes: true, removeAdditional: false, useDefaults: false } },
   });
 
   app.server.headersTimeout = Math.min(app.server.headersTimeout, limits.requestTimeoutMs);
 
-  // MCP and the REST readers own their streams and enforce distinct body limits.
+  // Older clients also send JSON as text/plain or without a media type.
+  // Fastify enforces each route's byte limit before invoking its JSON parser.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser('*', (_request, stream, done) => done(null, stream));
-
-  app.decorateRequest('targetUrl', null);
+  app.addContentTypeParser('*', { parseAs: 'buffer' }, (request, bytes, done) => {
+    if (request.routeOptions.config.rawWebhook) return done(null, bytes);
+    if (!bytes.length) return done(null, {});
+    parseJson(request, bytes.toString('utf8'), done);
+  });
+  app.addHook('preValidation', async request => {
+    if (request.body === undefined && request.routeOptions.schema?.body) request.body = {};
+  });
+  app.addHook('onRoute', route => {
+    route.schema = { headers: requestHeaders, ...route.schema };
+  });
   app.addHook('onRequest', async (request, reply) => {
-    const req = request.raw;
-    const res = reply.raw;
-    applyCommonHeaders(req, res);
-    let url: URL;
-    try {
-      url = new URL(req.url ?? '/', 'http://localhost');
-    } catch {
-      return fail(res, 400, 'invalid request target');
-    }
+    reply.headers(SECURITY_HEADERS);
+    const cors = corsHeaders(request.headers.origin);
+    if (cors) reply.headers(cors);
 
-    // A request outside the mount is not ours. Answering 404 rather than falling
-    // through matters when a sibling service shares the host: serving `/health`
-    // from this process would shadow the comment API's own health endpoint.
-    if (prefix && url.pathname !== prefix && !url.pathname.startsWith(prefix + '/')) {
-      fail(res, 404, 'not found');
-      return;
-    }
-
-    request.setDecorator('targetUrl', url);
-
-    // --- CORS preflight --------------------------------------------------
-    if (req.method === 'OPTIONS') {
-      const cors = corsHeaders(req.headers.origin);
-      if (!cors) {
-        // An origin that is not allowed gets a refusal without a hint of what is.
-        res.writeHead(403).end();
-        return;
+    // The router handles mounted endpoints. Preflight also covers unmatched
+    // paths, so check its mount before answering on a shared host.
+    if (request.method === 'OPTIONS') {
+      const path = request.url.split('?', 1)[0];
+      if (prefix && path !== prefix && !path.startsWith(prefix + '/')) {
+        throw new RequestDenied(404, 'not found');
       }
-      res.writeHead(204, {
-        ...cors,
+      if (!cors) return reply.code(403).send();
+      return reply.code(204).headers({
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Kira-Client, X-HRT-Restore-Generation',
         'Access-Control-Max-Age': '600',
-      });
-      res.end();
-      return;
+      }).send();
+    }
+
+    // Identity and IP hooks run before Fastify's normal validation phase.
+    // Node may discard repeated authorization values in the normalized map.
+    if ((request.raw.headersDistinct?.authorization?.length ?? 0) > 1 ||
+        !Check(requestHeaders, request.headers)) {
+      throw new RequestDenied(400, 'invalid request headers');
     }
   });
 
@@ -193,23 +193,28 @@ export function createApp() {
   app.register(supportersRoutes, { prefix });
   app.register(publicRoutes, { prefix });
   app.register(mcpRoutes, { prefix });
-  app.setNotFoundHandler((_request, reply) => fail(reply.raw, 404, 'not found'));
+  app.setNotFoundHandler((_request, reply) => fail(reply, 404, 'not found'));
 
-  app.setErrorHandler((error, request, reply) => {
-    const res = reply.raw;
-    if (res.headersSent) return res.destroy();
+  app.setErrorHandler<Error & { code?: string }>((error, request, res) => {
+    if (res.raw.headersSent) return res.raw.destroy();
+    if (error instanceof RequestDenied) return fail(res, error.statusCode, error.message, error.extra);
     if (error instanceof CapacityExceeded || isPoolTimeout(error)) {
-      res.setHeader('Retry-After', '1');
-      if (!request.raw.complete) res.setHeader('Connection', 'close');
+      res.header('Retry-After', '1');
+      if (!request.raw.complete) res.header('Connection', 'close');
       return fail(res, 503, 'service busy; try again shortly');
     }
-    if (error instanceof RequestBodyTooLarge) {
-      res.setHeader('Connection', 'close');
-      fail(res, 413, error.message);
+    if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      res.header('Connection', 'close');
+      fail(res, 413, 'request body too large');
       return;
     }
-    if (error instanceof InvalidInput) return fail(res, error.status, error.message, { code: error.code });
-    if (error instanceof InvalidJsonBody) return fail(res, 400, error.message);
+    if (error instanceof InvalidInput) return fail(res, error.status, error.message, { code: error.apiCode });
+    if (error.code === 'FST_ERR_VALIDATION') return fail(res, 400, 'invalid request parameters');
+    if (error.code === 'FST_ERR_CTP_INVALID_JSON_BODY' || error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY') {
+      return fail(res, 400, 'request body is not valid JSON');
+    }
+    if (error.code === 'FST_ERR_CTP_INVALID_CONTENT_LENGTH') return fail(res, 400, 'invalid content length');
+    if (error.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') return fail(res, 415, 'invalid media type');
     if (error instanceof RestoreGenerationConflict) {
       fail(res, 409, 'restore generation mismatch');
       return;

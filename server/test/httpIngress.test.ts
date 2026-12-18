@@ -199,3 +199,41 @@ test('rotation charges IP before authentication and account after body validatio
     assert.equal((await attempt('192.0.2.3')).statusCode, 429);
     assert.equal(rotate.mock.callCount(), 2);
 });
+
+test('denied requests never reach preHandler even when onSend is delayed', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    let entered = 0;
+    app.addHook('preHandler', async () => { entered++; });
+    app.addHook('onSend', async (_req, reply, payload) => {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        reply.header('x-send-hook', 'ran');
+        return payload;
+    });
+    const response = await app.inject({
+        method: 'POST', url: '/api/tokens', headers: { authorization: 'Bearer hrt_test' }, payload: {},
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.headers['x-send-hook'], 'ran');
+    assert.equal(entered, 0);
+});
+
+test('reject ambiguous query and header values before business logic', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    const resolve = t.mock.method(AccountService, 'resolveApiContext', async () => null);
+    for (const url of ['/auth/google/start?purpose=link&purpose=login', '/version?nonce=a%0Ab']) {
+        const response = await app.inject({ url });
+        assert.equal(response.statusCode, 400, url);
+        assert.equal(response.headers['x-probe-nonce'], undefined);
+    }
+    for (const headers of [
+        { authorization: 'Bearer hrt_test', 'x-hrt-restore-generation': '1, 2' },
+        { authorization: 'Bearer hrt_test, Bearer hrt_other' },
+    ]) {
+        assert.equal((await app.inject({ url: '/api/records', headers })).statusCode, 400);
+    }
+    assert.equal(resolve.mock.callCount(), 0);
+});

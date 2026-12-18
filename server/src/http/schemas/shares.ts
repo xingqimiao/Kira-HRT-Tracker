@@ -3,7 +3,7 @@ import { jsonInput } from '../input.ts';
 
 const optionalString = Type.Optional(Type.Union([Type.String(), Type.Null()]));
 
-export const readShareAccess = jsonInput(Type.Object({
+export const shareAccessInput = jsonInput(Type.Object({
   token: Type.String(), password: optionalString, viewerPass: optionalString,
 }), { limit: 16_384, status: 404, code: 'SHARE_NOT_FOUND', message: 'missing token' });
 
@@ -15,13 +15,13 @@ const payload = {
   mode: optionalString,
 };
 
-export const readNewShare = jsonInput(Type.Object({
+export const newShareInput = jsonInput(Type.Object({
   ...payload,
   password: optionalString,
   expiresAt: Type.Optional(Type.Union([Type.String(), Type.Number()])),
   live: Type.Optional(Type.Boolean()),
 }), { code: 'SHARE_REJECTED', message: 'invalid share parameters' });
 
-export const readLiveShare = jsonInput(Type.Object({
+export const liveShareInput = jsonInput(Type.Object({
   ...payload, shareId: Type.Optional(Type.String()),
 }), { code: 'SHARE_REJECTED', message: 'invalid live share parameters' });

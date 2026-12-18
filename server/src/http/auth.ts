@@ -1,10 +1,12 @@
-import type { FastifyPluginAsync } from 'fastify';
+import { avatarQuery, oauthCallbackQuery, oauthStartQuery } from './schemas/request.ts';
+import type { HttpPlugin } from './route.ts';
 import {
-  readRegistration, readLogin, readPasswordChange, readRotation,
-  readExchange, readRevocation, readDeletion, readBinding,
+  registrationInput, loginInput, passwordChangeInput, rotationInput,
+  exchangeInput, revocationInput, deletionInput, bindingInput,
 } from './schemas/auth.ts';
-import { guarded, raw, uuidParam } from './route.ts';
-import type { ServerResponse } from 'node:http';
+import { uuidParam, uuidParams, providerParams } from './route.ts';
+import type { Static } from 'typebox';
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
 import { avatarEtag, avatarForUser } from '../avatars.ts';
@@ -13,14 +15,14 @@ import { getPool } from '../db.ts';
 import { listUserSessions, revokeSessions, revokeOtherSessions } from '../session.ts';
 import { verifyTurnstile } from '../turnstile.ts';
 import { send, fail } from './response.ts';
-import { clientIp, ipLimits, accountLimited } from './rateLimit.ts';
-import { bearer, identityRoute, requireIdentity, requireSessionCtx, sessionRoute } from './credentials.ts';
+import { clientIp, ipLimits, checkAccountLimit } from './rateLimit.ts';
+import { authorized, bearer, identityRoute, requireSessionCtx, sessionRoute } from './credentials.ts';
 
-function oauthReturnUri(raw: string | null): string | undefined {
+function oauthReturnUri(raw: string | null | undefined): string | undefined {
   return raw === 'kira-hrt://oauth/callback' ? raw : undefined;
 }
 
-async function oauthReturnUriForState(state: string | null): Promise<string | undefined> {
+async function oauthReturnUriForState(state: string | undefined): Promise<string | undefined> {
   if (!state) return undefined;
   const { rows } = await getPool().query<{ return_uri: string | null }>(
     'SELECT return_uri FROM oauth_states WHERE state = $1 AND expires_at > now()',
@@ -37,9 +39,8 @@ function oauthAppRedirect(provider: 'x' | 'google', returnUri: string | undefine
   return target.toString();
 }
 
-function redirect(res: ServerResponse, location: string): void {
-  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
-  res.end();
+function redirect(res: FastifyReply, location: string) {
+  return res.header('Cache-Control', 'no-store').redirect(location, 302);
 }
 
 /** The device a request came from, as the session list describes it. */
@@ -90,56 +91,34 @@ function withProviderAvatarPaths<T extends { provider: string; hasAvatar: boolea
   }));
 }
 
-// Password changes count every authenticated attempt. Rotation has an additional
-// IP budget, and counts against the account only after reading a valid body.
-const passwordRoute = guarded(async (req, res) => {
-  const ctx = await requireSessionCtx(req, res);
-  if (!ctx) return null;
-  if (accountLimited('password', ctx.userId, res)) return null;
-  return ctx;
-});
-
-const rotationRoute = guarded(async (req, res) => {
-  const ctx = await requireIdentity(req, res);
-  if (!ctx) return null;
-  const { password } = await readRotation(req);
-  if (accountLimited('rotate-account', ctx.userId, res)) return null;
-  return { ctx, password };
-});
-
-const oauthStartRoute = guarded(async (req, res, url) => {
-  if (url.searchParams.get('purpose') === 'link') {
-    const ctx = await requireSessionCtx(req, res);
-    if (!ctx) return null;
-    return { purpose: 'link' as const, sessionToken: bearer(req), userId: ctx.userId };
-  }
-  // A provider may be the account's only sign-in method. Challenge registration
-  // intent only, so an unavailable Turnstile cannot block ordinary sign-in.
-  if (url.searchParams.get('intent') === 'register') {
-    const human = await verifyTurnstile(url.searchParams.get('turnstile_token'), ['oauth', 'register'], clientIp(req));
-    if (!human.ok) {
-      fail(res, 403, human.error);
-      return null;
-    }
-  }
-  return { purpose: 'login' as const };
-});
-
 function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
-  return oauthStartRoute(async (identity, _req, res, _params, url) => {
-    const result = await start({
-      ...identity,
-      returnUri: oauthReturnUri(url.searchParams.get('return_uri')),
-    });
-    if (!result.ok) return fail(res, 400, result.error);
-    return send(res, 200, { authorize_url: result.value.authorizeUrl });
-  }, ipLimits.oauthStart);
+  return {
+    schema: { querystring: oauthStartQuery },
+    onRequest: ipLimits.oauthStart,
+    async handler(req: FastifyRequest<{ Querystring: Static<typeof oauthStartQuery> }>, res: FastifyReply) {
+      const query = req.query;
+      const link = query.purpose === 'link';
+      const ctx = link ? await requireSessionCtx(req) : undefined;
+      if (!link && query.intent === 'register') {
+        const human = await verifyTurnstile(query.turnstile_token, ['oauth', 'register'], clientIp(req));
+        if (!human.ok) return fail(res, 403, human.error);
+      }
+      const result = await start({
+        purpose: link ? 'link' : 'login',
+        sessionToken: link ? bearer(req) : undefined,
+        userId: ctx?.userId,
+        returnUri: oauthReturnUri(query.return_uri),
+      });
+      if (!result.ok) return fail(res, 400, result.error);
+      return send(res, 200, { authorize_url: result.value.authorizeUrl });
+    },
+  };
 }
 
-export const authRoutes: FastifyPluginAsync = async (app) => {
+export const authRoutes: HttpPlugin = async (app) => {
   // --- Auth: registration -----------------------------------------------
-  app.post('/auth/register', { onRequest: ipLimits.register }, raw(async (req, res) => {
-    const body = await readRegistration(req);
+  app.post('/auth/register', { onRequest: ipLimits.register, ...registrationInput }, async (req, res) => {
+    const body = req.body;
     // Human verification first: it is the cheapest rejection and it must gate
     // account creation, not sit after it.
     const human = await verifyTurnstile(body.turnstile_token, 'register', clientIp(req));
@@ -157,11 +136,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       token: result.value.token,
       device_pass: result.value.devicePass,
     });
-  }));
+  });
 
   // --- Auth: sign-in ---------------------------------------------------
-  app.post('/auth/login', { onRequest: ipLimits.login }, raw(async (req, res) => {
-    const body = await readLogin(req);
+  app.post('/auth/login', { onRequest: ipLimits.login, ...loginInput }, async (req, res) => {
+    const body = req.body;
     const result = await AccountService.unlock(body.username, body.password, {
       persistent: body.persistent === true,
       devicePass: body.device_pass,
@@ -175,21 +154,28 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       token: result.value.token,
       device_pass: result.value.devicePass,
     });
-  }));
+  });
 
-  app.post('/auth/logout', raw(async (req, res) => {
+  app.post('/auth/logout', async (req, res) => {
     const token = bearer(req);
     if (token) await AccountService.lock(token);
     return send(res, 200, { ok: true });
-  }));
+  });
 
   // --- Auth: password ---------------------------------------------------
-  app.post('/auth/password', passwordRoute(async (ctx, req, res) => {
-    const body = await readPasswordChange(req);
+  app.post('/auth/password', {
+    ...passwordChangeInput,
+    // Count every authenticated attempt, including malformed bodies.
+    onRequest: [sessionRoute, async request => {
+      checkAccountLimit('password', authorized(request).userId);
+    }],
+  }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await AccountService.changePassword(ctx, body.current_password, body.new_password);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
-  }));
+  });
 
   // --- Auth: data-key rotation -------------------------------------------
   //
@@ -197,11 +183,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // the old key that a compromised server might have leaked from memory. It
   // verifies a password, which puts it on the credential-guessing surface — so it
   // rides the login rate bucket, not an unbounded one.
-  app.post('/auth/keys/rotate', rotationRoute(async ({ ctx, password }, _req, res) => {
+  app.post('/auth/keys/rotate', { onRequest: [ipLimits.rotate, identityRoute], ...rotationInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const { password } = req.body;
+    checkAccountLimit('rotate-account', ctx.userId);
     const result = await AccountService.rotateKeys(ctx, password);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true, records: result.value.records, unreadable: result.value.unreadable });
-  }, ipLimits.rotate));
+  });
 
   // --- Auth: Google OAuth ----------------------------------------------
   //
@@ -210,12 +199,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // URL that leaks from a browser history is not a credential.
   app.get('/auth/google/start', oauthStart(AccountService.startGoogleAuthorization));
 
-  app.get('/auth/google/callback', raw(async (_req, res, _params, url) => {
-    const returnUri = await oauthReturnUriForState(url.searchParams.get('state'));
+  app.get('/auth/google/callback', { schema: { querystring: oauthCallbackQuery } }, async (req, res) => {
+    const returnUri = await oauthReturnUriForState(req.query.state);
     const result = await AccountService.completeGoogleCallback({
-      code: url.searchParams.get('code') ?? undefined,
-      state: url.searchParams.get('state') ?? undefined,
-      error: url.searchParams.get('error') ?? undefined,
+      code: req.query.code,
+      state: req.query.state,
+      error: req.query.error,
     });
     if (!result.ok) {
       return redirect(res, oauthAppRedirect('google', returnUri, { error: result.error }));
@@ -226,10 +215,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     // No setup leg, unlike X: a Google account is usable immediately. The anti-ban
     // prompt is driven by `/auth/login-methods` reporting `recovery_risk`.
     return redirect(res, oauthAppRedirect('google', returnUri, { code: result.value.oneTimeCode ?? '' }));
-  }));
+  });
 
-  app.post('/auth/google/exchange', raw(async (req, res) => {
-    const body = await readExchange(req);
+  app.post('/auth/google/exchange', { ...exchangeInput }, async (req, res) => {
+    const body = req.body;
     const result = await AccountService.completeProviderSignIn('google', body.code, {
       persistent: body.persistent === true,
     });
@@ -239,17 +228,17 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       username: result.value.username,
       token: result.value.token,
     });
-  }));
+  });
 
   // --- Auth: X OAuth ---------------------------------------------------
   app.get('/auth/x/start', oauthStart(AccountService.startXAuthorization));
 
-  app.get('/auth/x/callback', raw(async (_req, res, _params, url) => {
-    const returnUri = await oauthReturnUriForState(url.searchParams.get('state'));
+  app.get('/auth/x/callback', { schema: { querystring: oauthCallbackQuery } }, async (req, res) => {
+    const returnUri = await oauthReturnUriForState(req.query.state);
     const result = await AccountService.completeXCallback({
-      code: url.searchParams.get('code') ?? undefined,
-      state: url.searchParams.get('state') ?? undefined,
-      error: url.searchParams.get('error') ?? undefined,
+      code: req.query.code,
+      state: req.query.state,
+      error: req.query.error,
     });
     if (!result.ok) {
       return redirect(res, oauthAppRedirect('x', returnUri, { error: result.error }));
@@ -261,10 +250,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     // An X account is usable the moment it exists; the prompt to bind a fallback
     // gates records, not the account.
     return redirect(res, oauthAppRedirect('x', returnUri, { code: outcome.oneTimeCode }));
-  }));
+  });
 
-  app.post('/auth/x/exchange', raw(async (req, res) => {
-    const body = await readExchange(req);
+  app.post('/auth/x/exchange', { ...exchangeInput }, async (req, res) => {
+    const body = req.body;
     const result = await AccountService.completeProviderSignIn('x', body.code, {
       persistent: body.persistent === true,
     });
@@ -274,20 +263,22 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       username: result.value.username,
       token: result.value.token,
     });
-  }));
+  });
 
   // --- Auth: live sessions ----------------------------------------------
   //
   // Listing and revocation, both scoped to the caller by `contextFor`. Nothing here
   // returns a token or a key: the list names devices so a person can *end* access,
   // not so anyone can resume it.
-  app.get('/auth/sessions', sessionRoute(async (ctx, req, res) => {
+  app.get('/auth/sessions', { onRequest: sessionRoute }, async (req, res) => {
+    const ctx = authorized(req);
     return send(res, 200, { sessions: await listUserSessions(ctx.userId, bearer(req) ?? null) });
-  }));
+  });
 
-  app.post('/auth/sessions/revoke', sessionRoute(async (ctx, req, res) => {
+  app.post('/auth/sessions/revoke', { onRequest: sessionRoute, ...revocationInput }, async (req, res) => {
+    const ctx = authorized(req);
     const token = bearer(req) ?? null;
-    const body = await readRevocation(req);
+    const body = req.body;
 
     if (body.all_others === true) {
       return send(res, 200, { revoked: await revokeOtherSessions(ctx.userId, token) });
@@ -300,10 +291,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     // Revoking the caller's own session is allowed rather than refused: a client that
     // asked for it is a client that is about to drop its token anyway.
     return send(res, 200, { revoked: await revokeSessions(ctx.userId, ids) });
-  }));
+  });
 
-  app.post('/auth/account/delete', sessionRoute(async (ctx, req, res) => {
-    const body = await readDeletion(req);
+  app.post('/auth/account/delete', { onRequest: [ipLimits.deleteAccount, sessionRoute], ...deletionInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await AccountService.deleteAccount(ctx, body.password, {
       reason: body.reason,
     });
@@ -311,9 +303,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return fail(res, 400, result.error);
     }
     return send(res, 200, { deleted: true });
-  }, ipLimits.deleteAccount));
+  });
 
-  app.get('/auth/account', identityRoute(async (ctx, _req, res) => {
+  app.get('/auth/account', { onRequest: identityRoute }, async (req, res) => {
+    const ctx = authorized(req);
     // What the account currently holds, so a client can show it before deleting
     // and so a user can reconcile counts against their own export. Deliberately
     // counts rather than contents: the contents are already available through the
@@ -352,7 +345,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       // person's picture to another.
       avatar_url: row?.has_avatar ? avatarPath(ctx.userId) : null,
     });
-  }));
+  });
 
   // --- Auth: stored avatar ---------------------------------------------
   //
@@ -371,12 +364,13 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // because it is a real one: anyone who learns a user's id can fetch that user's
   // picture. Adding a signed per-image token would close it, at the cost of a URL
   // that changes on a schedule and therefore of a request per expiry.
-  app.get(`/auth/avatar/${uuidParam}`, { onRequest: ipLimits.avatar }, raw(async (req, res, { id }, url) => {
+  app.get(`/auth/avatar/${uuidParam}`, { onRequest: ipLimits.avatar, schema: { params: uuidParams, querystring: avatarQuery } }, async (req, res) => {
+    const { id } = req.params;
     // `?p=` picks one provider's picture. An unknown value is a 404 rather
     // than a silent fall back to the account's newest image, which would
     // answer a question nobody asked.
-    const requested = url.searchParams.get('p');
-    if (requested !== null && requested !== 'x' && requested !== 'google') {
+    const requested = req.query.p;
+    if (requested !== undefined && requested !== 'x' && requested !== 'google') {
       return fail(res, 404, 'no avatar');
     }
     const avatar = await avatarForUser(id, requested ?? undefined);
@@ -388,30 +382,31 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     // because this is one account's picture, and `nosniff` is already applied to
     // every response by `applyCommonHeaders`.
     const etag = avatarEtag(avatar);
-    res.setHeader('ETag', etag);
-    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    res.header('ETag', etag);
+    res.header('Cache-Control', 'private, max-age=0, must-revalidate');
     if (req.headers['if-none-match'] === etag) {
-      res.writeHead(304).end();
+      res.code(304).send();
       return;
     }
 
     // The content type is one of png/jpeg/webp by construction — `fetchAvatarImage`
     // refuses anything else — so nothing here can be served as HTML or SVG.
-    res.writeHead(200, { 'Content-Type': avatar.contentType });
-    res.end(avatar.bytes);
+    return res.type(avatar.contentType).send(avatar.bytes);
     return;
-  }));
+  });
 
-  app.get('/auth/x/links', identityRoute(async (ctx, _req, res) => {
+  app.get('/auth/x/links', { onRequest: identityRoute }, async (req, res) => {
+    const ctx = authorized(req);
     const links = await AccountService.listXLinks(ctx.userId);
     return send(res, 200, { links: withProviderAvatarPaths(ctx.userId, links) });
-  }));
+  });
 
-  app.post('/auth/x/unlink', sessionRoute(async (ctx, _req, res) => {
+  app.post('/auth/x/unlink', { onRequest: sessionRoute }, async (req, res) => {
+    const ctx = authorized(req);
     const result = await AccountService.unlinkX(ctx);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
-  }));
+  });
 
   // --- Auth: fallback credentials (the anti-ban path) -------------------
   //
@@ -421,8 +416,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // bind an account name and password while the social login still works, and
   // unlink later without ever being stranded.
 
-  app.post('/auth/credentials/bind', sessionRoute(async (ctx, req, res) => {
-    const body = await readBinding(req);
+  app.post('/auth/credentials/bind', { onRequest: sessionRoute, ...bindingInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await AccountService.bindCredentials(ctx, body.username, body.password, body.current_password);
     if (!result.ok) {
       // A name another account holds is a conflict, not a bad request; the form
@@ -431,9 +427,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return fail(res, status, result.error);
     }
     return send(res, 200, { ok: true, username: result.value.username });
-  }));
+  });
 
-  app.get('/auth/login-methods', identityRoute(async (ctx, _req, res) => {
+  app.get('/auth/login-methods', { onRequest: identityRoute }, async (req, res) => {
+    const ctx = authorized(req);
     const overview = await AccountService.loginOverview(ctx.userId);
     return send(res, 200, {
       username: overview.username,
@@ -443,11 +440,13 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       recovery_risk: overview.recoveryRisk,
       accounts: withProviderAvatarPaths(ctx.userId, await AccountService.listOAuthLinks(ctx.userId)),
     });
-  }));
+  });
 
-  app.post('/auth/oauth/:provider/unlink', sessionRoute(async (ctx, _req, res, { provider }) => {
+  app.post('/auth/oauth/:provider/unlink', { onRequest: sessionRoute, schema: { params: providerParams } }, async (req, res) => {
+    const ctx = authorized(req);
+    const { provider } = req.params;
     const result = await AccountService.unlinkProvider(ctx, provider);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
-  }));
+  });
 };
