@@ -237,3 +237,34 @@ test('reject ambiguous query and header values before business logic', async t =
     }
     assert.equal(resolve.mock.callCount(), 0);
 });
+
+test('preflight follows the router mount even for unregistered paths', async t => {
+    configureIngress();
+    setConfigForTesting({ ...getConfig(), basePath: '/hrt' });
+    const app = createApp();
+    t.after(() => app.close());
+    const check = (url: string) => app.inject({
+        method: 'OPTIONS', url, headers: { origin: 'https://hrt.test' },
+    });
+    for (const url of ['/hrt', '/hrt/', '/hrt/unknown?path=/outside', '/hrt/health']) {
+        assert.equal((await check(url)).statusCode, 204, url);
+    }
+    for (const url of ['/hrt-other/auth/login', '/outside?path=/hrt']) {
+        assert.equal((await check(url)).statusCode, 404, url);
+    }
+});
+
+test('IP budget stops credential lookup before parsing a rotation body', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    const resolve = t.mock.method(AccountService, 'resolveApiContext', async () => null);
+    for (const status of [401, 401, 429]) {
+        const response = await app.inject({
+            method: 'POST', url: '/auth/keys/rotate', payload: '{',
+            headers: { authorization: 'Bearer hrt_test' },
+        });
+        assert.equal(response.statusCode, status);
+    }
+    assert.equal(resolve.mock.callCount(), 2);
+});

@@ -4,7 +4,7 @@ import { isTimeZone } from '../../../shared/timezone.ts';
 import { AccountService } from '../accounts.ts';
 import { PushStore, pushTimezoneKey } from '../push.ts';
 import { send, fail } from './response.ts';
-import { authorized, accountRoute } from './credentials.ts';
+import { authorized } from './credentials.ts';
 
 export const pushRoutes: HttpPlugin = async (app) => {
   // --- Push (FCM supplementary) ----------------------------------------
@@ -14,7 +14,7 @@ export const pushRoutes: HttpPlugin = async (app) => {
   // FCM delivers to, so it is scoped to the account and removed on sign-out (or
   // when FCM reports it dead during a scan). The account gate allows push
   // registration before a signed-in user binds fallback credentials.
-  app.post('/api/push/register', { onRequest: accountRoute, ...pushRegistrationInput }, async (req, res) => {
+  app.post('/api/push/register', { config: { access: 'account' }, ...pushRegistrationInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const token = body.token.trim();
@@ -28,7 +28,7 @@ export const pushRoutes: HttpPlugin = async (app) => {
     await PushStore.register(ctx.userId, token, platform);
     return send(res, 200, { ok: true });
   });
-  app.post('/api/push/unregister', { onRequest: accountRoute, ...pushRemovalInput }, async (req, res) => {
+  app.post('/api/push/unregister', { config: { access: 'account' }, ...pushRemovalInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const token = body.token.trim();

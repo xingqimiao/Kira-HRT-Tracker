@@ -8,7 +8,7 @@ import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
 import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
 import { send, fail } from './response.ts';
-import { authorized, accountRoute, boundRoute, sessionRoute } from './credentials.ts';
+import { authorized } from './credentials.ts';
 
 async function requireRestoreEnabled() {
   if (getConfig().restoreEnabled !== true) throw new RequestDenied(403, 'restore is disabled on this deployment');
@@ -20,7 +20,7 @@ export const recordsRoutes: HttpPlugin = async (app) => {
   // The client sends and receives plaintext JSON; sealing and opening happen here.
   // `user_id` and `taken_at` are the only things the database can read.
 
-  app.get('/api/records', { onRequest: boundRoute, schema: { querystring: recordQuery } }, async (req, res) => {
+  app.get('/api/records', { config: { access: 'bound' }, schema: { querystring: recordQuery } }, async (req, res) => {
     const ctx = authorized(req);
     const { before: beforeRaw, since, after_version: afterVersion, after_id: afterId, limit, category, before_id: beforeId } = req.query;
     // The app sends an ISO instant, API clients may send epoch milliseconds.
@@ -95,7 +95,7 @@ export const recordsRoutes: HttpPlugin = async (app) => {
     });
   });
 
-  app.post('/api/records', { onRequest: boundRoute, ...recordInput }, async (req, res) => {
+  app.post('/api/records', { config: { access: 'bound' }, ...recordInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await RecordService.put(ctx, body);
@@ -110,7 +110,7 @@ export const recordsRoutes: HttpPlugin = async (app) => {
   // caller does not have to fetch what it just stored — unless it says
   // `echoState: false`, which the incremental sync does because it merged against
   // its own read and reassembly decrypts every row the account owns.
-  app.post('/api/records/batch', { onRequest: boundRoute, ...batchInput }, async (req, res) => {
+  app.post('/api/records/batch', { config: { access: 'bound' }, ...batchInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await RecordService.putMany(ctx, body.records);
@@ -139,14 +139,14 @@ export const recordsRoutes: HttpPlugin = async (app) => {
   // locked for the whole replacement so no write can slip in between the check and
   // the commit. Both counters advance together; every other write path refuses a
   // device still holding the old generation (see `lockRestoreGeneration`).
-  app.post('/api/restore', { onRequest: [boundRoute, requireRestoreEnabled], ...restoreInput }, async (req, res) => {
+  app.post('/api/restore', { config: { access: 'bound' }, onRequest: requireRestoreEnabled, ...restoreInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await RecordService.replaceForRestore(ctx, String(body.expectedVersion), body.records);
     return send(res, 200, result);
   });
 
-  app.delete('/api/records/:id', { onRequest: boundRoute, schema: { params: recordParams } }, async (req, res) => {
+  app.delete('/api/records/:id', { config: { access: 'bound' }, schema: { params: recordParams } }, async (req, res) => {
     const ctx = authorized(req);
     const { id } = req.params;
     const removed = await RecordService.remove(ctx, id);
@@ -158,18 +158,18 @@ export const recordsRoutes: HttpPlugin = async (app) => {
   });
 
   // --- Settings --------------------------------------------------------
-  app.post('/api/settings/device-timezone', { onRequest: sessionRoute, ...timezoneInput }, async (req, res) => {
+  app.post('/api/settings/device-timezone', { config: { access: 'session' }, ...timezoneInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     if (!isTimeZone(body.zone)) return fail(res, 400, 'zone: expected an IANA time zone');
     if (!await AccountService.observeDeviceTimezone(ctx, body.zone)) return fail(res, 400, 'could not save device time zone');
     return send(res, 200, { ok: true });
   });
-  app.get('/api/settings', { onRequest: accountRoute }, async (req, res) => {
+  app.get('/api/settings', { config: { access: 'account' } }, async (req, res) => {
     const ctx = authorized(req);
     return send(res, 200, await AccountService.getSettings(ctx));
   });
-  app.patch('/api/settings', { onRequest: accountRoute, ...settingsInput }, async (req, res) => {
+  app.patch('/api/settings', { config: { access: 'account' }, ...settingsInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await AccountService.updateSettings(ctx, body);
@@ -182,7 +182,7 @@ export const recordsRoutes: HttpPlugin = async (app) => {
   // The account's records in the app's own payload shape. One route, because the
   // app already knows how to merge that shape and a second reader of records would
   // be a second implementation of the same rules.
-  app.get('/api/export', { onRequest: boundRoute }, async (req, res) => {
+  app.get('/api/export', { config: { access: 'bound' } }, async (req, res) => {
     const ctx = authorized(req);
     return send(res, 200, await buildExportPayload(ctx));
   });

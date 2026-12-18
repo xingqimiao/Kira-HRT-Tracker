@@ -455,7 +455,7 @@ covers the binding gate itself, including that binding unlocks it.
 `api.kiramyao.com` already serves a comment service at `/comments/*`, so this service
 lives at `/hrt/*`. The application in `src/http.ts` registers each Fastify plugin
 with the configured `BASE_PATH`. Plugins declare methods and paths relative to that
-mount. The shared request hook checks the mount before handling CORS preflight.
+mount. The router matches CORS preflight paths under the same mount.
 Supporter administration uses a nested plugin with its own authentication hook.
 
 Fastify parses REST requests and sends responses through its reply lifecycle.
@@ -463,18 +463,22 @@ Route schemas describe path and query parameters. Shared header validation runs
 before credential lookup. Webhooks receive bounded buffers for signature checks.
 Only the MCP SDK takes over the raw stream via `reply.hijack()`.
 
-Protected REST routes use the `onRequest` hooks in `src/http/credentials.ts`.
+Protected REST routes declare `config.access` and optional `config.ipLimit`.
+For example, key rotation uses `config: { ipLimit: 'rotate', access: 'identity' }`.
+The API plugin in `src/http/api.ts` runs IP checks before credential lookup,
+then Fastify runs any route-specific hooks before reading the body.
+The root error handler in `src/http/errors.ts` maps exceptions to API responses.
 A denial throws `RequestDenied` and the error handler sends the response.
 Successful authentication stores context in a request-keyed WeakMap.
 Handlers retrieve it with `authorized(request)`, keeping key material out of
 enumerable request properties.
 
-| Helper | Accepted credentials | Examples |
+| Access | Accepted credentials | Examples |
 | --- | --- | --- |
-| `sessionRoute` | Live web session | Token management, session revocation, account deletion |
-| `accountRoute` | Live session or agent token | Settings, shares, push registration |
-| `boundRoute` | Either credential plus a bound fallback credential | Records, restore, export |
-| `identityRoute` | Either credential, with the existing identity endpoint error message | Account overview, login methods |
+| `session` | Live web session | Token management, session revocation, account deletion |
+| `account` | Live session or agent token | Settings, shares, push registration |
+| `bound` | Either credential plus a bound fallback credential | Records, restore, export |
+| `identity` | Either credential, with the existing identity endpoint error message | Account overview, login methods |
 
 The hooks in `src/http/rateLimit.ts` enforce IP limits during `onRequest`, after
 the mount and preflight checks. Each process owns its counters. Google and X

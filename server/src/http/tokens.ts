@@ -3,7 +3,7 @@ import { tokenCreationInput, tokenRenameInput } from './schemas/tokens.ts';
 import { uuidParam, uuidParams } from './route.ts';
 import { AccountService } from '../accounts.ts';
 import { send, fail } from './response.ts';
-import { authorized, sessionRoute } from './credentials.ts';
+import { authorized } from './credentials.ts';
 
 export const tokensRoutes: HttpPlugin = async (app) => {
   // --- Agent tokens ----------------------------------------------------
@@ -11,11 +11,11 @@ export const tokensRoutes: HttpPlugin = async (app) => {
   // Tokens are permanent by default; the user manages the set rather than
   // waiting for an expiry. See `mintApiToken` for why an expiry is the wrong
   // default for a credential pasted into an agent's config.
-  app.get('/api/tokens', { onRequest: sessionRoute }, async (req, res) => {
+  app.get('/api/tokens', { config: { access: 'session' } }, async (req, res) => {
     const ctx = authorized(req);
     return send(res, 200, { tokens: await AccountService.listApiTokens(ctx.userId) });
   });
-  app.post('/api/tokens', { onRequest: sessionRoute, ...tokenCreationInput }, async (req, res) => {
+  app.post('/api/tokens', { config: { access: 'session' }, ...tokenCreationInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const name = (body.name && body.name.length <= 64 && body.name.trim()) || 'agent';
@@ -24,7 +24,7 @@ export const tokensRoutes: HttpPlugin = async (app) => {
     // afterwards — only its hash is stored.
     return send(res, 201, { token, name });
   });
-  app.delete(`/api/tokens/${uuidParam}`, { onRequest: sessionRoute, schema: { params: uuidParams } }, async (req, res) => {
+  app.delete(`/api/tokens/${uuidParam}`, { config: { access: 'session' }, schema: { params: uuidParams } }, async (req, res) => {
     const ctx = authorized(req);
     const { id } = req.params;
     const removed = await AccountService.revokeApiToken(ctx.userId, id);
@@ -34,7 +34,7 @@ export const tokensRoutes: HttpPlugin = async (app) => {
   // Rename a token. The name is a label with no security meaning, so it is the
   // one thing about an issued credential the user can still change after the
   // plaintext is gone.
-  app.patch(`/api/tokens/${uuidParam}`, { onRequest: sessionRoute, ...tokenRenameInput, schema: { ...tokenRenameInput.schema, params: uuidParams } }, async (req, res) => {
+  app.patch(`/api/tokens/${uuidParam}`, { config: { access: 'session' }, ...tokenRenameInput, schema: { ...tokenRenameInput.schema, params: uuidParams } }, async (req, res) => {
     const ctx = authorized(req);
     const { id } = req.params;
     const body = req.body;
