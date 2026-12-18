@@ -1,12 +1,12 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { getConfig } from '../config.ts';
+import type { HttpPlugin } from './route.ts';
+import { shareAccessInput, newShareInput, liveShareInput } from './schemas/shares.ts';
+import { uuidParam, uuidParams } from './route.ts';
 import { ShareService } from '../shares.ts';
 import type { ApiCode } from '../types.ts';
-import { readBody, send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
-import { requireCtx } from './credentials.ts';
+import { send, fail } from './response.ts';
+import { authorized } from './credentials.ts';
 
-export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+export const sharesRoutes: HttpPlugin = async (app) => {
   // --- Shares ----------------------------------------------------------
   //
   // `/api/shares/access` is the one route here that answers without a session: a
@@ -16,19 +16,13 @@ export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, pa
   //
   // It is rate-limited by IP with headroom for live-polling (60/min), while brute-force
   // password guessing is prevented by link-scoped exponential lockout on the share row.
-  if (path === '/api/shares/access' && req.method === 'POST') {
-    const limits = getConfig().rateLimits;
-    if (rateLimited(`share:${clientIp(req)}`, limits.login, limits.windowMs)) {
-      return fail(res, 429, 'too many attempts; try again shortly');
-    }
-    const body = (await readBody(req, 16_384)) as
-      | { token?: unknown; password?: unknown; viewerPass?: unknown }
-      | undefined;
-    const result = await ShareService.access(body?.token, body?.password, body?.viewerPass);
+  app.post('/api/shares/access', { config: { ipLimit: 'share' }, ...shareAccessInput }, async (req, res) => {
+    const body = req.body;
+    const result = await ShareService.access(body.token, body.password, body.viewerPass);
     if (!result.ok) {
       if (result.error === 'locked') {
-        const retryAfter = (result as { retryAfterSeconds?: number }).retryAfterSeconds ?? 900;
-        res.setHeader('Retry-After', String(retryAfter));
+        const retryAfter = 'retryAfterSeconds' in result ? result.retryAfterSeconds : 900;
+        res.header('Retry-After', String(retryAfter));
         return fail(res, 429, 'too many wrong passwords; share is temporarily locked', {
           code: 'SHARE_LOCKED',
           retryAfterSeconds: retryAfter,
@@ -51,55 +45,46 @@ export async function sharesRoutes(req: IncomingMessage, res: ServerResponse, pa
       });
     }
     return send(res, 200, result.value);
-  }
+  });
 
-  if (path === '/api/shares' && req.method === 'GET') {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
+  app.get('/api/shares', { config: { access: 'account' } }, async (req, res) => {
+    const ctx = authorized(req);
     return send(res, 200, { shares: await ShareService.list(ctx.userId) });
-  }
+  });
 
-  if (path === '/api/shares' && req.method === 'POST') {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
-    const body = (await readBody(req)) as
-      | { snapshot?: unknown; sealed?: unknown; mode?: unknown; password?: unknown; expiresAt?: unknown; live?: unknown }
-      | undefined;
+  app.post('/api/shares', { config: { access: 'account' }, ...newShareInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await ShareService.create(ctx.userId, {
-      snapshot: body?.snapshot,
-      sealed: body?.sealed,
-      mode: body?.mode,
-      password: body?.password,
-      expiresAt: body?.expiresAt,
-      live: body?.live,
+      snapshot: body.snapshot,
+      sealed: body.sealed,
+      mode: body.mode,
+      password: body.password,
+      expiresAt: body.expiresAt,
+      live: body.live,
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 201, result.value);
-  }
+  });
 
-  if (path === '/api/shares/live' && req.method === 'PUT') {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
-    const body = (await readBody(req)) as
-      | { shareId?: unknown; sealed?: unknown; mode?: unknown; snapshot?: unknown }
-      | undefined;
+  app.put('/api/shares/live', { config: { access: 'account' }, ...liveShareInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await ShareService.syncLive(ctx.userId, {
-      shareId: body?.shareId,
-      sealed: body?.sealed,
-      mode: body?.mode,
-      snapshot: body?.snapshot,
+      shareId: body.shareId,
+      sealed: body.sealed,
+      mode: body.mode,
+      snapshot: body.snapshot,
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 200, result.value);
-  }
+  });
 
-  const shareRevoke = path.match(/^\/api\/shares\/([0-9a-f-]{36})$/);
-  if (shareRevoke && req.method === 'DELETE') {
-    const ctx = await requireCtx(req, res);
-    if (!ctx) return;
-    const removed = await ShareService.revoke(ctx.userId, shareRevoke[1]);
+  app.delete(`/api/shares/${uuidParam}`, { config: { access: 'account' }, schema: { params: uuidParams } }, async (req, res) => {
+    const ctx = authorized(req);
+    const { id } = req.params;
+    const removed = await ShareService.revoke(ctx.userId, id);
     if (!removed) return fail(res, 404, 'no such share');
     return send(res, 200, { ok: true });
-  }
-  fail(res, 404, 'not found');
-}
+  });
+};

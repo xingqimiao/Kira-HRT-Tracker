@@ -1,4 +1,6 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { HttpPlugin } from './route.ts';
+import { applicationInput, supporterRenameInput } from './schemas/supporters.ts';
+import { rejectOtherMethods, uuidParam, uuidParams } from './route.ts';
 import { getConfig } from '../config.ts';
 import {
   acceptAfdianOrder,
@@ -22,8 +24,8 @@ import {
 } from '../supporters.ts';
 import type { ApiCode } from '../types.ts';
 import { verifyTurnstile } from '../turnstile.ts';
-import { RequestBodyTooLarge, readRawBody, readBody, send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
+import { RequestDenied, send, fail } from './response.ts';
+import { clientIp } from './rateLimit.ts';
 
 /**
  * Supporters already name their failures with a token rather than a sentence
@@ -42,42 +44,33 @@ const SUPPORTER_CODES: Record<string, ApiCode> = {
   verify_unavailable: 'VERIFY_UNAVAILABLE',
 };
 
-export async function supportersRoutes(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+export const supportersRoutes: HttpPlugin = async (app) => {
   // --- Supporters -------------------------------------------------------
   //
   // `/api/supporters` and `/api/supporters/apply` are public on purpose: the
   // thank-you list sits on the donation page, before anyone has an account.
   // The webhook is public too, but authenticated by its HMAC rather than by
   // anything a caller can replay.
-  if (path === '/api/supporters' && req.method === 'GET') {
+  app.get('/api/supporters', async (req, res) => {
     const supporters = await listApproved();
     // A minute of caching keeps the donation page from hitting the database on
     // every view without making a new supporter invisible for long.
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.header('Cache-Control', 'public, max-age=60');
     return send(res, 200, { supporters });
-  }
+  });
 
-  if (path === '/api/supporters/apply' && req.method === 'POST') {
+  app.post('/api/supporters/apply', { config: { ipLimit: 'applications' }, ...applicationInput }, async (req, res) => {
     const ip = clientIp(req);
-    // Two gates: a burst limit, then an hourly one. Each attempt can fan out to
-    // four RPC endpoints, so a single script must not be able to spend the shared
-    // chain-verification budget.
-    if (rateLimited(`supporters-burst:${ip}`, 3, 60_000)
-      || rateLimited(`supporters:${ip}`, 10, 3_600_000)) {
-      return fail(res, 429, 'too many applications; try again later', { code: 'RATE_LIMITED' });
-    }
-    const body = (await readBody(req, 8_192)) as
-      | { txHash?: unknown; name?: unknown; turnstileToken?: unknown }
-      | undefined;
+    const body = req.body;
 
     // Human check before any outbound chain call: Turnstile is configured in
     // production, and a bot should not be able to spend the RPC budget.
-    const human = await verifyTurnstile(body?.turnstileToken, 'donate', ip);
+    const human = await verifyTurnstile(body.turnstileToken, 'donate', ip);
     if (!human.ok) {
       return fail(res, 403, human.error, { code: 'TURNSTILE' });
     }
 
-    const result = await applySupporter(body?.txHash, body?.name);
+    const result = await applySupporter(body.txHash, body.name);
     if (!result.ok) {
       const status = result.code === 'duplicate_tx'
         ? 409
@@ -91,19 +84,19 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
       });
     }
     return send(res, 201, result);
-  }
+  });
 
   // A browser GET on a webhook URL is a common way to "test" it. Answer with the
   // actual reason instead of the generic 404, which reads like the route is missing.
-  if ((path === '/api/supporters/kofi' || path === '/api/supporters/bmc' || path === '/api/supporters/afdian') && req.method !== 'POST') {
-    return fail(res, 405, 'method not allowed; webhooks are POST only');
+  for (const provider of ['kofi', 'bmc', 'afdian']) {
+    rejectOtherMethods(app, `/api/supporters/${provider}`, 'POST', 'method not allowed; webhooks are POST only');
   }
 
-  if (path === '/api/supporters/kofi' && req.method === 'POST') {
+  app.post<{ Body: Buffer }>('/api/supporters/kofi', { config: { rawWebhook: true }, bodyLimit: 64_000 }, async (req, res) => {
     const secret = getConfig().kofiVerificationToken ?? null;
     if (!secret) return fail(res, 503, 'webhook not configured');
 
-    const raw = await readRawBody(req, 64_000);
+    const raw = req.body ?? Buffer.alloc(0);
     const params = new URLSearchParams(raw.toString('utf8'));
     const dataRaw = params.get('data');
     if (!dataRaw) return fail(res, 400, 'missing data field');
@@ -137,19 +130,18 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
 
     await acceptKofiDonation({ name, transactionId });
     return send(res, 200, { ok: true });
-  }
+  });
 
-  if (path === '/api/supporters/bmc' && req.method === 'POST') {
+  app.post<{ Body: Buffer }>('/api/supporters/bmc', { config: { rawWebhook: true }, bodyLimit: 64_000 }, async (req, res) => {
     const secret = getConfig().bmcWebhookSecret ?? null;
     // No secret means the deployment has not finished setting the webhook up.
     // Refusing is the only safe answer: accepting unsigned deliveries would let
     // anyone write a name onto the public list.
     if (!secret) return fail(res, 503, 'webhook not configured');
 
-    const raw = await readRawBody(req, 64_000);
-    const header = req.headers['x-signature-sha256'];
-    const signature = Array.isArray(header) ? header[0] : header;
-    if (!bmcSignatureMatches(raw, signature, secret)) {
+    const raw = req.body ?? Buffer.alloc(0);
+    const signature = req.headers['x-signature-sha256'];
+    if (typeof signature !== 'string' || !bmcSignatureMatches(raw, signature, secret)) {
       return fail(res, 401, 'invalid signature');
     }
 
@@ -219,18 +211,17 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
     // Every other event is acknowledged: a non-2xx makes BMC retry, and retrying
     // an event this service never intended to handle is noise.
     return send(res, 200, { ok: true, ignored: type || 'unknown' });
-  }
+  });
 
   // Afdian's webhook. It has no shared secret: every delivery is signed with
   // Afdian's RSA key over the order's four identifying fields. The order object
   // carries no display name, so a verified order is queued as `pending` for the
   // maintainer to name and approve.
-  if (path === '/api/supporters/afdian' && req.method === 'POST') {
+  app.post<{ Body: Buffer }>('/api/supporters/afdian', { config: { rawWebhook: true }, bodyLimit: 64_000 }, async (req, res) => {
     let body: unknown;
     try {
-      body = await readBody(req, 64_000);
+      body = JSON.parse(req.body.toString('utf8'));
     } catch (error) {
-      if (error instanceof RequestBodyTooLarge) throw error;
       return send(res, 200, { ec: 400003, em: 'params was not valid json string' });
     }
     const data = (body as { data?: Record<string, unknown> } | undefined)?.data;
@@ -258,52 +249,53 @@ export async function supportersRoutes(req: IncomingMessage, res: ServerResponse
     const name = await resolveAfdianSponsorName(fields.userId);
     await acceptAfdianOrder(fields.outTradeNo, name);
     return send(res, 200, { ec: 200, em: '' });
-  }
+  });
 
   // Maintainer surface. Token-only, no session: it is called from a shell, not
   // from a browser, and a missing token means the feature is off.
-  if (path.startsWith('/api/supporters/admin')) {
+  app.register(adminRoutes, { prefix: '/api/supporters/admin' });
+};
+
+const adminRoutes: HttpPlugin = async (app) => {
+  app.addHook('onRequest', async request => {
     const token = getConfig().supportersAdminToken ?? null;
-    if (!token) return fail(res, 404, 'not found');
-    if (!adminTokenMatches(req.headers.authorization, token)) {
-      return fail(res, 401, 'unauthorized');
+    if (!token) throw new RequestDenied(404, 'not found');
+    if (!adminTokenMatches(request.headers.authorization, token)) {
+      throw new RequestDenied(401, 'unauthorized');
     }
+  });
 
-    if (path === '/api/supporters/admin/pending' && req.method === 'GET') {
-      return send(res, 200, { pending: await listPending() });
+  app.get('/pending', async (req, res) => {
+    return send(res, 200, { pending: await listPending() });
+  });
+
+  app.post(`/${uuidParam}/approve`, { schema: { params: uuidParams } }, async (req, res) => {
+    const { id } = req.params;
+    const approved = await approveSupporter(id);
+    return approved
+      ? send(res, 200, { ok: true })
+      : fail(res, 404, 'no such pending supporter');
+  });
+
+  // Afdian orders arrive without a name and BMC names can be hostile; this is
+  // how a row is given the name that will actually be published.
+  app.patch(`/${uuidParam}`, { ...supporterRenameInput, schema: { ...supporterRenameInput.schema, params: uuidParams } }, async (req, res) => {
+    const { id } = req.params;
+    const body = req.body;
+    const renamed = await renameSupporter(id, body.name);
+    if (!renamed.ok) {
+      return fail(res, renamed.error === 'not_found' ? 404 : 400, renamed.message, {
+        code: SUPPORTER_CODES[renamed.error] ?? 'INVALID_REQUEST',
+      });
     }
+    return send(res, 200, { ok: true, name: renamed.name });
+  });
 
-    const approveMatch = path.match(/^\/api\/supporters\/admin\/([0-9a-f-]{36})\/approve$/);
-    if (approveMatch && req.method === 'POST') {
-      const approved = await approveSupporter(approveMatch[1]);
-      return approved
-        ? send(res, 200, { ok: true })
-        : fail(res, 404, 'no such pending supporter');
-    }
-
-    // Afdian orders arrive without a name and BMC names can be hostile; this is
-    // how a row is given the name that will actually be published.
-    const renameMatch = path.match(/^\/api\/supporters\/admin\/([0-9a-f-]{36})$/);
-    if (renameMatch && req.method === 'PATCH') {
-      const body = (await readBody(req, 4_096)) as { name?: unknown } | undefined;
-      const renamed = await renameSupporter(renameMatch[1], body?.name);
-      if (!renamed.ok) {
-        return fail(res, renamed.error === 'not_found' ? 404 : 400, renamed.message, {
-          code: SUPPORTER_CODES[renamed.error] ?? 'INVALID_REQUEST',
-        });
-      }
-      return send(res, 200, { ok: true, name: renamed.name });
-    }
-
-    const removeMatch = path.match(/^\/api\/supporters\/admin\/([0-9a-f-]{36})$/);
-    if (removeMatch && req.method === 'DELETE') {
-      const removed = await removeSupporter(removeMatch[1]);
-      return removed
-        ? send(res, 200, { ok: true })
-        : fail(res, 404, 'no such supporter');
-    }
-
-    return fail(res, 404, 'not found');
-  }
-  fail(res, 404, 'not found');
-}
+  app.delete(`/${uuidParam}`, { schema: { params: uuidParams } }, async (req, res) => {
+    const { id } = req.params;
+    const removed = await removeSupporter(id);
+    return removed
+      ? send(res, 200, { ok: true })
+      : fail(res, 404, 'no such supporter');
+  });
+};

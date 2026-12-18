@@ -1,13 +1,13 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { HttpPlugin } from './route.ts';
+import { rejectOtherMethods } from './route.ts';
+import type { FastifyReply } from 'fastify';
+import { probeQuery } from './schemas/request.ts';
 import { getConfig } from '../config.ts';
-import { buildServer, makeBearerResolver, MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from '../mcp.ts';
+import { MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from '../mcp.ts';
 import { AccountService } from '../accounts.ts';
 import { isGoogleConfigured } from '../oauth.ts';
 import { publicStats } from '../records.ts';
-import { send, fail } from './response.ts';
-import { clientIp, rateLimited } from './rateLimit.ts';
-import { bearer } from './credentials.ts';
+import { send } from './response.ts';
 
 /**
  * Headers for the status page's probe, and the nonce it must echo.
@@ -20,11 +20,10 @@ import { bearer } from './credentials.ts';
  *
  * Only the health routes call this. They are tokenless and say nothing about any account.
  */
-function probeHeaders(req: IncomingMessage, res: ServerResponse): void {
-  const nonce = new URL(req.url || '/', 'http://localhost').searchParams.get('nonce');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  if (nonce) res.setHeader('X-Probe-Nonce', nonce);
+function probeHeaders(nonce: string | undefined, res: FastifyReply): void {
+  res.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.header('Pragma', 'no-cache');
+  if (nonce) res.header('X-Probe-Nonce', nonce);
 }
 
 /**
@@ -90,56 +89,10 @@ async function getLatestSelfHostRelease(): Promise<{ latest: string | null; rele
   return { latest, releaseUrl };
 }
 
-export async function publicRoutes(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
-  // --- MCP (Streamable HTTP) -------------------------------------------
-  if (path === '/mcp') {
-    if (req.method !== 'POST') {
-      fail(res, 405, 'method not allowed; POST only on a stateless MCP endpoint');
-      return;
-    }
-    const token = bearer(req);
-    const generation = req.headers['x-hrt-restore-generation'];
-    const server = buildServer(makeBearerResolver(() => token, () => typeof generation === 'string' ? generation : undefined));
-    // Answer with a single JSON response rather than opening an SSE stream.
-    //
-    // Every tool here is one request, one answer -- initialize, tools/list,
-    // tools/call -- so a stream buys the client nothing and costs compatibility
-    // twice over. The spec lets a client send only `Accept: application/json`,
-    // and this endpoint answered 406 for that; and between the client and here
-    // sit proxies that treat `text/event-stream` as something to buffer, which
-    // turns a 1.7 s reply into a timeout. A plain JSON body has neither problem,
-    // and it is the shape every other call this server answers already has.
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-
-    // Accept either Accept header, then answer JSON either way.
-    //
-    // The SDK validates the header before the response mode is chosen, so a
-    // client that sends only `application/json` -- which the spec permits -- was
-    // still refused with 406 even though nothing about this server needs a
-    // stream. Widening it here rather than upstream keeps the refusal for a
-    // header that accepts neither, and changes nothing for a client that already
-    // sends both.
-    const accept = String(req.headers.accept || '');
-    const namesJson = accept.includes('application/json');
-    const namesSse = accept.includes('text/event-stream');
-    if (namesJson !== namesSse) {
-      req.headers.accept = 'application/json, text/event-stream';
-    }
-    res.on('close', () => {
-      void transport.close();
-      void server.close();
-    });
-    await server.connect(transport);
-    await transport.handleRequest(req, res);
-    return;
-  }
-
+export const publicRoutes: HttpPlugin = async (app) => {
   // --- Health ----------------------------------------------------------
-  if (path === '/health') {
-    probeHeaders(req, res);
+  app.all('/health', { schema: { querystring: probeQuery } }, async (req, res) => {
+    probeHeaders(req.query.nonce, res);
     send(res, 200, {
       ok: true,
       service: 'hrt',
@@ -148,15 +101,12 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
       google_login: googleLoginAvailable(),
     });
     return;
-  }
+  });
 
   // --- Self-host version & update status -------------------------------
-  if (path === '/version') {
-    if (req.method !== 'GET') {
-      fail(res, 405, 'method not allowed; GET on /version');
-      return;
-    }
-    probeHeaders(req, res);
+  rejectOtherMethods(app, '/version', 'GET', 'method not allowed; GET on /version');
+  app.get('/version', { schema: { querystring: probeQuery } }, async (req, res) => {
+    probeHeaders(req.query.nonce, res);
     const current = process.env.APP_VERSION?.trim() || null;
     if (process.env.SELF_HOST_UPDATE_CHECK !== '1') {
       send(res, 200, { version: current, latest: null, updateAvailable: false, releaseUrl: null });
@@ -166,7 +116,7 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
     const updateAvailable = Boolean(current && latest && compareSemver(latest, current) > 0);
     send(res, 200, { version: current, latest, updateAvailable, releaseUrl });
     return;
-  }
+  });
 
   // --- MCP readiness ---------------------------------------------------
   //
@@ -176,12 +126,9 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
   // would be reporting the *credential's* state rather than the service's.
   // This is the tokenless half — the adapter is mounted, and which protocol
   // version it speaks. It says nothing about any account.
-  if (path === '/mcp/health') {
-    if (req.method !== 'GET') {
-      fail(res, 405, 'method not allowed; GET on the MCP health route');
-      return;
-    }
-    probeHeaders(req, res);
+  rejectOtherMethods(app, '/mcp/health', 'GET', 'method not allowed; GET on the MCP health route');
+  app.get('/mcp/health', { schema: { querystring: probeQuery } }, async (req, res) => {
+    probeHeaders(req.query.nonce, res);
     send(res, 200, {
       ok: true,
       service: 'hrt-mcp',
@@ -191,22 +138,14 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
       protocol: MCP_PROTOCOL_VERSION,
     });
     return;
-  }
+  });
 
   // --- Public aggregate -------------------------------------------------
-  if (path === '/stats' && req.method === 'GET') {
-    // Public and unauthenticated, so it needs its own ceiling: it costs a
-    // handful of sequential scans, and an unthrottled endpoint that counts
-    // every row in the table is a cheap way to load the database. Generous
-    // enough that the status page's polling is nowhere near it.
-    if (rateLimited(`stats:${clientIp(req)}`, 60, 60_000)) {
-      return fail(res, 429, 'too many requests; try again shortly');
-    }
+  app.get('/stats', { config: { ipLimit: 'stats' } }, async (req, res) => {
     // No identifiers leave this route — see `publicStats` for what is and is
     // not in the body. The short cache is what keeps a status page's polling
     // from turning into a scan each time.
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.header('Cache-Control', 'public, max-age=60');
     return send(res, 200, await publicStats());
-  }
-  fail(res, 404, 'not found');
-}
+  });
+};

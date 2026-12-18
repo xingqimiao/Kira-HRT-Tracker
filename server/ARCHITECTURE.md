@@ -450,11 +450,53 @@ from the ID token and its code is redeemable, and that CORS refuses a list of ho
 origins (including `hrt.kirayao.com.evil.test` and `null`). `test/recordsMigration.test.ts`
 covers the binding gate itself, including that binding unlocks it.
 
-### The service is mounted under a prefix, not at the host root
+### Fastify routing and the service mount
 
 `api.kiramyao.com` already serves a comment service at `/comments/*`, so this service
-lives at `/hrt/*` — one prefix per service. `BASE_PATH` is the only place that
-appears; the router strips it once at dispatch, so no route below knows it is mounted.
+lives at `/hrt/*`. The application in `src/http.ts` registers each Fastify plugin
+with the configured `BASE_PATH`. Plugins declare methods and paths relative to that
+mount. The router matches CORS preflight paths under the same mount.
+Supporter administration uses a nested plugin with its own authentication hook.
+
+Fastify parses REST requests and sends responses through its reply lifecycle.
+Route schemas describe path and query parameters. Shared header validation runs
+before credential lookup. Webhooks receive bounded buffers for signature checks.
+Only the MCP SDK takes over the raw stream via `reply.hijack()`.
+
+Protected REST routes declare `config.access` and optional `config.ipLimit`.
+For example, key rotation uses `config: { ipLimit: 'rotate', access: 'identity' }`.
+The API plugin in `src/http/api.ts` runs IP checks before credential lookup,
+then Fastify runs any route-specific hooks before reading the body.
+The root error handler in `src/http/errors.ts` maps exceptions to API responses.
+A denial throws `RequestDenied` and the error handler sends the response.
+Successful authentication stores context in a request-keyed WeakMap.
+Handlers retrieve it with `authorized(request)`, keeping key material out of
+enumerable request properties.
+
+| Access | Accepted credentials | Examples |
+| --- | --- | --- |
+| `session` | Live web session | Token management, session revocation, account deletion |
+| `account` | Live session or agent token | Settings, shares, push registration |
+| `bound` | Either credential plus a bound fallback credential | Records, restore, export |
+| `identity` | Either credential, with the existing identity endpoint error message | Account overview, login methods |
+
+The hooks in `src/http/rateLimit.ts` enforce IP limits during `onRequest`, after
+the mount and preflight checks. Each process owns its counters. Google and X
+share the OAuth start counter. Linking requires a web session. A password
+change counts against its account after session authentication. Key rotation
+checks the source IP first, then the caller and request body, then the account
+budget. The tests in `test/httpIngress.test.ts` cover these boundaries.
+
+JSON routes declare their body schema and byte limit with `jsonInput`.
+Fastify parses the body after authentication and rate checks. TypeBox validation
+preserves extra client fields and checks types without coercion. Errors use
+the API's existing envelope and omit submitted values and validator diagnostics.
+
+Domain checks remain in the services used by HTTP and MCP. For example, the
+batch reader checks the records array and the optional boolean `echoState`.
+The service reports invalid rows individually. Restore instead validates the
+whole backup before committing it. Payment callbacks retain their provider-specific
+parsing, signature checks and acknowledgement formats.
 
 The reason this matters is not tidiness. Both services have their own `/health` and
 their own `auth/x/callback`, and a collision between two OAuth callbacks fails in the

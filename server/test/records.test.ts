@@ -88,6 +88,20 @@ test('a record written through the API is readable', async () => {
   assert.equal(records[0].data.med_name, secret, 'the payload did not survive the round trip');
 });
 
+test('the DELETE route accepts a full-length URL-encoded record ID', async () => {
+  const { token } = await freshAccount();
+  const id = 'a:'.repeat(100);
+  const wrote = await call(base, '/api/records', json({
+    id, takenAt: Date.now(), category: 'dose', data: { med_name: 'boundary' },
+  }, token));
+  assert.equal(wrote.status, 201);
+  const removed = await call(base, '/api/records/' + encodeURIComponent(id), {
+    ...bearer(token), method: 'DELETE',
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.removed, true);
+});
+
 test('an unauthenticated caller gets no account information', async () => {
   assert.equal((await call(base, '/api/records')).status, 401, 'the record route must require credentials');
 });
@@ -205,6 +219,37 @@ test('an untagged legacy row is refused rather than mis-read', async () => {
     !records.some((r) => r.data?.med_name === 'LEGACY_PROBE'),
     'the untagged row must not appear as readable data',
   );
+});
+
+test('batch input validation rejects malformed envelopes before writing any rows', async () => {
+  const { token } = await freshAccount();
+  const row = { id: 'never-written', takenAt: Date.now(), data: { med_name: 'PRIVATE_MARKER' } };
+  for (const [input, message] of [
+    [{ records: row }, 'records: must be an array'],
+    [{ records: [row], echoState: 'false' }, 'echoState: must be a boolean'],
+  ] as const) {
+    const response = await call(base, '/api/records/batch', json(input, token));
+    assert.equal(response.status, 400);
+    assert.deepEqual(response.body, { code: 'INVALID_REQUEST', error: message, message });
+  }
+  const listed = await call(base, '/api/records', bearer(token));
+  assert.deepEqual(listed.body.records, []);
+});
+
+test('batch validation accepts extensions and leaves per-row failures to the record service', async () => {
+  const { token } = await freshAccount();
+  const result = await call(base, '/api/records/batch', json({
+    records: [
+      { id: 'compatible', takenAt: Date.now(), data: { med_name: 'ok' } },
+      { id: 'bad-date', takenAt: {}, data: {} },
+    ],
+    echoState: false,
+    futureClientField: true,
+  }, token));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.written, ['compatible']);
+  assert.equal(result.body.rejected[0].id, 'bad-date');
+  assert.equal('state' in result.body, false);
 });
 
 test('a batch write reports the records it refused instead of dropping them', async () => {

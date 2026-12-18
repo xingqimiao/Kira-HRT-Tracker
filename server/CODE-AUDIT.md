@@ -14,7 +14,7 @@ refuse to publish any row you cannot confirm.
 | Record payloads are sealed with AES-256-GCM | `server/src/payloadCrypto.ts`; wire format is `iv:tag:ciphertext` |
 | Session key lifetime | `server/src/session.ts`, `MAX_SESSION_AGE_MS` and `SESSION_TTL_MINUTES` |
 | Password hashing (scrypt) | `server/src/accounts.ts`, `hashPassword` |
-| Rate limits and lockout | `server/src/http.ts` limiter + `server/src/accounts.ts`, `noteFailedUnlock` |
+| Rate limits and lockout | `server/src/http/rateLimit.ts`, `server/src/http/auth.ts` and `noteFailedUnlock` in `server/src/accounts/identity.ts` |
 | Tokens revoked on password change | `server/src/accounts.ts`, `changePassword` |
 | **An agent token is a full credential for the account's records** | `server/src/accounts.ts`, `resolveApiContext` — a `hrt_` token resolves to a user id (`resolveApiToken`), and `serverDekFor` then opens the key from the account's own server wrapper. No live unlock is consulted |
 | **An agent token is permanent by default, and ends only by revocation** | `server/src/accounts.ts`, `mintApiToken` defaults `expires_at` to NULL; `revokeApiToken` deletes the row. `POST /auth/logout` (`AccountService.lock`) closes a live unlock and does not touch an API token |

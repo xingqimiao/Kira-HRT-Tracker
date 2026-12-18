@@ -1,18 +1,17 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { FastifyRequest, onRequestAsyncHookHandler } from 'fastify';
 import { AccountService } from '../accounts.ts';
 import type { AuthContext } from '../types.ts';
 import { touchSession } from '../session.ts';
-import { fail } from './response.ts';
+import { RequestDenied } from './response.ts';
 import { clientIp } from './rateLimit.ts';
 
-function requestDevice(req: IncomingMessage): { userAgent: string | null; ip: string | null } {
+function requestDevice(req: FastifyRequest): { userAgent: string | null; ip: string | null } {
   // The app identifies itself with `X-Kira-Client` (e.g. `KiraHRT/1.0.2`) because
   // its raw UA is a webview's and cannot be told from a Chrome browser — it used to
   // be recorded as "Android · Chrome" in the user's own device list. Only our app
   // sends the header, so it is used verbatim as the stored device string; inferring
   // from the UA is unsound (WeChat and other webviews share the `wv` token).
-  const client = req.headers['x-kira-client'];
-  const ua = Array.isArray(client) ? client[0] : client;
+  const ua = req.headers['x-kira-client'];
   if (typeof ua === 'string' && ua.trim()) {
     return { userAgent: ua.trim().slice(0, 200), ip: clientIp(req) };
   }
@@ -25,13 +24,18 @@ function requestDevice(req: IncomingMessage): { userAgent: string | null; ip: st
   };
 }
 
-export function bearer(req: IncomingMessage): string | undefined {
+export function bearer(req: FastifyRequest): string | undefined {
   const header = req.headers.authorization;
   if (typeof header === 'string' && header.startsWith('Bearer ')) return header.slice(7).trim();
   return undefined;
 }
 
-export async function contextFor(req: IncomingMessage): Promise<AuthContext | null> {
+export function restoreGeneration(req: FastifyRequest): string | undefined {
+  const value = req.headers['x-hrt-restore-generation'];
+  return typeof value === 'string' ? value : undefined;
+}
+
+async function contextFor(req: FastifyRequest): Promise<AuthContext | null> {
   const token = bearer(req);
   if (!token) return null;
   // One resolver for the HTTP and MCP paths, so "what can this credential reach" is
@@ -48,61 +52,57 @@ export async function contextFor(req: IncomingMessage): Promise<AuthContext | nu
   // the single point every authenticated REST call passes through; a durable `hrt_` agent
   // token is not a session, and `touchSession` ignores it for exactly that reason.
   if (token.startsWith('ks_')) await touchSession(token, requestDevice(req));
-  const generation = req.headers['x-hrt-restore-generation'];
-  return { ...ctx, restoreGeneration: typeof generation === 'string' ? generation : undefined };
+  return { ...ctx, restoreGeneration: restoreGeneration(req) };
 }
 
-
-// Live-web-session credential gate (hoisted): identity and destructive operations
-// are documented web-only (server/MCP.md) — a durable agent token must not reach
-// them, or it could mint successors, replace the password, or lock its owner out.
-export async function requireSessionCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
+export async function requireSessionCtx(req: FastifyRequest): Promise<AuthContext> {
   const token = bearer(req);
-  if (!token) {
-    fail(res, 401, 'authentication required');
-    return null;
-  }
+  if (!token) throw new RequestDenied(401, 'authentication required');
   if (!token.startsWith('ks_')) {
-    fail(res, 403, 'this operation requires signing in through the web app');
-    return null;
+    throw new RequestDenied(403, 'this operation requires signing in through the web app');
   }
-  const resolved = await contextFor(req);
-  if (!resolved) {
-    fail(res, 401, 'missing or invalid credentials, or the account is locked');
-    return null;
-  }
-  return resolved;
+  return requireCtx(req);
 }
 
-
-/** Resolve the caller, or answer 401 and return null. */
-export async function requireCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
-  const resolved = await contextFor(req);
-  if (!resolved) {
-    fail(res, 401, 'missing or invalid credentials, or the account is locked');
-    return null;
-  }
-  return resolved;
+async function requireCtx(req: FastifyRequest): Promise<AuthContext> {
+  const ctx = await contextFor(req);
+  if (!ctx) throw new RequestDenied(401, 'missing or invalid credentials, or the account is locked');
+  return ctx;
 }
 
-/**
- * Resolve the caller, and require that they have bound a fallback credential.
- *
- * Answering **403 with a machine-readable code** rather than 401 is deliberate: the
- * session is perfectly valid, so signing the user out would be wrong and would lose
- * the very session they need in order to bind. The app reads `account_incomplete`
- * and routes to the binding screen instead of to sign-in.
- */
-export async function requireBoundCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
-  const resolved = await requireCtx(req, res);
-  if (!resolved) return null;
-  if (!(await AccountService.hasBoundCredentials(resolved.userId))) {
-    // The message stays the machine token it has always been, because the
-    // installed client compares `error` to it. New clients read the code.
-    fail(res, 403, 'account_incomplete', {
+async function requireBoundCtx(req: FastifyRequest): Promise<AuthContext> {
+  const ctx = await requireCtx(req);
+  if (!await AccountService.hasBoundCredentials(ctx.userId)) {
+    throw new RequestDenied(403, 'account_incomplete', {
       detail: 'bind an account name and password before using records',
     });
-    return null;
   }
-  return resolved;
+  return ctx;
 }
+
+// Keep key material out of enumerable request properties. Both failures and
+// missing hooks stop the operation independently of response state.
+const contexts = new WeakMap<FastifyRequest, AuthContext>();
+
+function authorize(resolve: (req: FastifyRequest) => Promise<AuthContext>): onRequestAsyncHookHandler {
+  return async request => {
+    contexts.set(request, await resolve(request));
+  };
+}
+
+export function authorized(request: FastifyRequest): AuthContext {
+  const context = contexts.get(request);
+  if (!context) throw new RequestDenied(401, 'authentication required');
+  return context;
+}
+
+export const accessChecks = {
+  session: authorize(requireSessionCtx),
+  account: authorize(requireCtx),
+  bound: authorize(requireBoundCtx),
+  identity: authorize(async request => {
+    const ctx = await contextFor(request);
+    if (!ctx) throw new RequestDenied(401, 'authentication required');
+    return ctx;
+  }),
+};

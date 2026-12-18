@@ -1,0 +1,2 @@
+60 unauthenticated POST /mcp -> {"200":60} total 173ms, avg 3ms
+60 unauthenticated ping -> {"200":60} total 66ms
