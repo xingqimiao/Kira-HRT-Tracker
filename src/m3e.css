@@ -592,6 +592,9 @@ body.desktop .nav{
 .nav .p{width:58px;height:30px;border-radius:15px;display:grid;place-items:center;transition:background .25s,width .3s var(--spring-settled)}
 .nav button.on{color:var(--on)}
 .nav button.on .p{background:var(--pric);color:var(--onpric);width:64px}
+/* Keep destinations in equal slots while the active indicator changes width. */
+body:not(.desktop) .nav button{flex:1 1 0;min-width:0;grid-template-columns:minmax(0,1fr)}
+body:not(.desktop) .nav .p{max-width:100%}
 
 .list.bigic .li{min-height:76px}
 .list.bigic .ic{width:50px;height:50px}

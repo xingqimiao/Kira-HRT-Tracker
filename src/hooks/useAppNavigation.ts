@@ -90,26 +90,14 @@ export const useAppNavigation = (initialView: ViewKey = 'home') => {
     // --- Actions ---
     const applyView = (view: ViewKey) => {
         if (view === currentView) return;
-        const go = () => {
-            const currentIndex = viewOrder.indexOf(currentView);
-            const nextIndex = viewOrder.indexOf(view);
-            flushSync(() => {
-                setTransitionDirection(nextIndex >= currentIndex ? 'forward' : 'backward');
-                setCurrentView(view);
-            });
-        };
-        // Native cross-fade for the outgoing *and* incoming route on mobile devices.
-        // Desktop uses simple instantaneous swap with subtle page fade, avoiding
-        // viewport-wide scale/translation jitter.
-        const isDesktop = typeof document !== 'undefined' && (document.body.classList.contains('desktop') || window.innerWidth >= 760);
-        const transition = (document as Document & {
-            startViewTransition?: (cb: () => void) => unknown;
-        }).startViewTransition;
-        if (transition && !isDesktop && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            transition.call(document, go);
-        } else {
-            go();
-        }
+        const currentIndex = viewOrder.indexOf(currentView);
+        const nextIndex = viewOrder.indexOf(view);
+        // The keyed page container already animates route changes. A root view
+        // transition also translates the bottom bar and duplicates its animation.
+        flushSync(() => {
+            setTransitionDirection(nextIndex >= currentIndex ? 'forward' : 'backward');
+            setCurrentView(view);
+        });
     };
 
     const handleViewChange = (view: ViewKey) => {
