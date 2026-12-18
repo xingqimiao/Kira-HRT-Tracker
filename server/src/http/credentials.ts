@@ -30,6 +30,11 @@ export function bearer(req: FastifyRequest): string | undefined {
   return undefined;
 }
 
+export function restoreGeneration(req: FastifyRequest): string | undefined {
+  const value = req.headers['x-hrt-restore-generation'];
+  return typeof value === 'string' ? value : undefined;
+}
+
 async function contextFor(req: FastifyRequest): Promise<AuthContext | null> {
   const token = bearer(req);
   if (!token) return null;
@@ -47,8 +52,7 @@ async function contextFor(req: FastifyRequest): Promise<AuthContext | null> {
   // the single point every authenticated REST call passes through; a durable `hrt_` agent
   // token is not a session, and `touchSession` ignores it for exactly that reason.
   if (token.startsWith('ks_')) await touchSession(token, requestDevice(req));
-  const generation = req.headers['x-hrt-restore-generation'];
-  return { ...ctx, restoreGeneration: typeof generation === 'string' ? generation : undefined };
+  return { ...ctx, restoreGeneration: restoreGeneration(req) };
 }
 
 export async function requireSessionCtx(req: FastifyRequest): Promise<AuthContext> {
@@ -92,11 +96,13 @@ export function authorized(request: FastifyRequest): AuthContext {
   return context;
 }
 
-export const sessionRoute = authorize(requireSessionCtx);
-export const accountRoute = authorize(requireCtx);
-export const boundRoute = authorize(requireBoundCtx);
-export const identityRoute = authorize(async request => {
-  const ctx = await contextFor(request);
-  if (!ctx) throw new RequestDenied(401, 'authentication required');
-  return ctx;
-});
+export const accessChecks = {
+  session: authorize(requireSessionCtx),
+  account: authorize(requireCtx),
+  bound: authorize(requireBoundCtx),
+  identity: authorize(async request => {
+    const ctx = await contextFor(request);
+    if (!ctx) throw new RequestDenied(401, 'authentication required');
+    return ctx;
+  }),
+};

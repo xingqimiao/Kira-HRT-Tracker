@@ -25,7 +25,7 @@ import {
 import type { ApiCode } from '../types.ts';
 import { verifyTurnstile } from '../turnstile.ts';
 import { RequestDenied, send, fail } from './response.ts';
-import { clientIp, ipLimits } from './rateLimit.ts';
+import { clientIp } from './rateLimit.ts';
 
 /**
  * Supporters already name their failures with a token rather than a sentence
@@ -59,7 +59,7 @@ export const supportersRoutes: HttpPlugin = async (app) => {
     return send(res, 200, { supporters });
   });
 
-  app.post('/api/supporters/apply', { onRequest: ipLimits.applications, ...applicationInput }, async (req, res) => {
+  app.post('/api/supporters/apply', { config: { ipLimit: 'applications' }, ...applicationInput }, async (req, res) => {
     const ip = clientIp(req);
     const body = req.body;
 

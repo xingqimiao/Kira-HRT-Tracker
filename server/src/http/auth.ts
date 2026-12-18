@@ -15,8 +15,8 @@ import { getPool } from '../db.ts';
 import { listUserSessions, revokeSessions, revokeOtherSessions } from '../session.ts';
 import { verifyTurnstile } from '../turnstile.ts';
 import { send, fail } from './response.ts';
-import { clientIp, ipLimits, checkAccountLimit } from './rateLimit.ts';
-import { authorized, bearer, identityRoute, requireSessionCtx, sessionRoute } from './credentials.ts';
+import { clientIp, checkAccountLimit } from './rateLimit.ts';
+import { authorized, bearer, requireSessionCtx } from './credentials.ts';
 
 function oauthReturnUri(raw: string | null | undefined): string | undefined {
   return raw === 'kira-hrt://oauth/callback' ? raw : undefined;
@@ -94,7 +94,7 @@ function withProviderAvatarPaths<T extends { provider: string; hasAvatar: boolea
 function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
   return {
     schema: { querystring: oauthStartQuery },
-    onRequest: ipLimits.oauthStart,
+    config: { ipLimit: 'oauthStart' as const },
     async handler(req: FastifyRequest<{ Querystring: Static<typeof oauthStartQuery> }>, res: FastifyReply) {
       const query = req.query;
       const link = query.purpose === 'link';
@@ -117,7 +117,7 @@ function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
 
 export const authRoutes: HttpPlugin = async (app) => {
   // --- Auth: registration -----------------------------------------------
-  app.post('/auth/register', { onRequest: ipLimits.register, ...registrationInput }, async (req, res) => {
+  app.post('/auth/register', { config: { ipLimit: 'register' }, ...registrationInput }, async (req, res) => {
     const body = req.body;
     // Human verification first: it is the cheapest rejection and it must gate
     // account creation, not sit after it.
@@ -139,7 +139,7 @@ export const authRoutes: HttpPlugin = async (app) => {
   });
 
   // --- Auth: sign-in ---------------------------------------------------
-  app.post('/auth/login', { onRequest: ipLimits.login, ...loginInput }, async (req, res) => {
+  app.post('/auth/login', { config: { ipLimit: 'login' }, ...loginInput }, async (req, res) => {
     const body = req.body;
     const result = await AccountService.unlock(body.username, body.password, {
       persistent: body.persistent === true,
@@ -166,9 +166,10 @@ export const authRoutes: HttpPlugin = async (app) => {
   app.post('/auth/password', {
     ...passwordChangeInput,
     // Count every authenticated attempt, including malformed bodies.
-    onRequest: [sessionRoute, async request => {
+    config: { access: 'session' },
+    onRequest: async request => {
       checkAccountLimit('password', authorized(request).userId);
-    }],
+    },
   }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
@@ -183,7 +184,7 @@ export const authRoutes: HttpPlugin = async (app) => {
   // the old key that a compromised server might have leaked from memory. It
   // verifies a password, which puts it on the credential-guessing surface — so it
   // rides the login rate bucket, not an unbounded one.
-  app.post('/auth/keys/rotate', { onRequest: [ipLimits.rotate, identityRoute], ...rotationInput }, async (req, res) => {
+  app.post('/auth/keys/rotate', { config: { ipLimit: 'rotate', access: 'identity' }, ...rotationInput }, async (req, res) => {
     const ctx = authorized(req);
     const { password } = req.body;
     checkAccountLimit('rotate-account', ctx.userId);
@@ -270,12 +271,12 @@ export const authRoutes: HttpPlugin = async (app) => {
   // Listing and revocation, both scoped to the caller by `contextFor`. Nothing here
   // returns a token or a key: the list names devices so a person can *end* access,
   // not so anyone can resume it.
-  app.get('/auth/sessions', { onRequest: sessionRoute }, async (req, res) => {
+  app.get('/auth/sessions', { config: { access: 'session' } }, async (req, res) => {
     const ctx = authorized(req);
     return send(res, 200, { sessions: await listUserSessions(ctx.userId, bearer(req) ?? null) });
   });
 
-  app.post('/auth/sessions/revoke', { onRequest: sessionRoute, ...revocationInput }, async (req, res) => {
+  app.post('/auth/sessions/revoke', { config: { access: 'session' }, ...revocationInput }, async (req, res) => {
     const ctx = authorized(req);
     const token = bearer(req) ?? null;
     const body = req.body;
@@ -293,7 +294,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     return send(res, 200, { revoked: await revokeSessions(ctx.userId, ids) });
   });
 
-  app.post('/auth/account/delete', { onRequest: [ipLimits.deleteAccount, sessionRoute], ...deletionInput }, async (req, res) => {
+  app.post('/auth/account/delete', { config: { ipLimit: 'deleteAccount', access: 'session' }, ...deletionInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await AccountService.deleteAccount(ctx, body.password, {
@@ -305,7 +306,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     return send(res, 200, { deleted: true });
   });
 
-  app.get('/auth/account', { onRequest: identityRoute }, async (req, res) => {
+  app.get('/auth/account', { config: { access: 'identity' } }, async (req, res) => {
     const ctx = authorized(req);
     // What the account currently holds, so a client can show it before deleting
     // and so a user can reconcile counts against their own export. Deliberately
@@ -364,7 +365,7 @@ export const authRoutes: HttpPlugin = async (app) => {
   // because it is a real one: anyone who learns a user's id can fetch that user's
   // picture. Adding a signed per-image token would close it, at the cost of a URL
   // that changes on a schedule and therefore of a request per expiry.
-  app.get(`/auth/avatar/${uuidParam}`, { onRequest: ipLimits.avatar, schema: { params: uuidParams, querystring: avatarQuery } }, async (req, res) => {
+  app.get(`/auth/avatar/${uuidParam}`, { config: { ipLimit: 'avatar' }, schema: { params: uuidParams, querystring: avatarQuery } }, async (req, res) => {
     const { id } = req.params;
     // `?p=` picks one provider's picture. An unknown value is a 404 rather
     // than a silent fall back to the account's newest image, which would
@@ -395,13 +396,13 @@ export const authRoutes: HttpPlugin = async (app) => {
     return;
   });
 
-  app.get('/auth/x/links', { onRequest: identityRoute }, async (req, res) => {
+  app.get('/auth/x/links', { config: { access: 'identity' } }, async (req, res) => {
     const ctx = authorized(req);
     const links = await AccountService.listXLinks(ctx.userId);
     return send(res, 200, { links: withProviderAvatarPaths(ctx.userId, links) });
   });
 
-  app.post('/auth/x/unlink', { onRequest: sessionRoute }, async (req, res) => {
+  app.post('/auth/x/unlink', { config: { access: 'session' } }, async (req, res) => {
     const ctx = authorized(req);
     const result = await AccountService.unlinkX(ctx);
     if (!result.ok) return fail(res, 400, result.error);
@@ -416,7 +417,7 @@ export const authRoutes: HttpPlugin = async (app) => {
   // bind an account name and password while the social login still works, and
   // unlink later without ever being stranded.
 
-  app.post('/auth/credentials/bind', { onRequest: sessionRoute, ...bindingInput }, async (req, res) => {
+  app.post('/auth/credentials/bind', { config: { access: 'session' }, ...bindingInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await AccountService.bindCredentials(ctx, body.username, body.password, body.current_password);
@@ -429,7 +430,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     return send(res, 200, { ok: true, username: result.value.username });
   });
 
-  app.get('/auth/login-methods', { onRequest: identityRoute }, async (req, res) => {
+  app.get('/auth/login-methods', { config: { access: 'identity' } }, async (req, res) => {
     const ctx = authorized(req);
     const overview = await AccountService.loginOverview(ctx.userId);
     return send(res, 200, {
@@ -442,7 +443,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     });
   });
 
-  app.post('/auth/oauth/:provider/unlink', { onRequest: sessionRoute, schema: { params: providerParams } }, async (req, res) => {
+  app.post('/auth/oauth/:provider/unlink', { config: { access: 'session' }, schema: { params: providerParams } }, async (req, res) => {
     const ctx = authorized(req);
     const { provider } = req.params;
     const result = await AccountService.unlinkProvider(ctx, provider);

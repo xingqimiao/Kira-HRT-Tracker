@@ -4,8 +4,7 @@ import { uuidParam, uuidParams } from './route.ts';
 import { ShareService } from '../shares.ts';
 import type { ApiCode } from '../types.ts';
 import { send, fail } from './response.ts';
-import { ipLimits } from './rateLimit.ts';
-import { authorized, accountRoute } from './credentials.ts';
+import { authorized } from './credentials.ts';
 
 export const sharesRoutes: HttpPlugin = async (app) => {
   // --- Shares ----------------------------------------------------------
@@ -17,7 +16,7 @@ export const sharesRoutes: HttpPlugin = async (app) => {
   //
   // It is rate-limited by IP with headroom for live-polling (60/min), while brute-force
   // password guessing is prevented by link-scoped exponential lockout on the share row.
-  app.post('/api/shares/access', { onRequest: ipLimits.share, ...shareAccessInput }, async (req, res) => {
+  app.post('/api/shares/access', { config: { ipLimit: 'share' }, ...shareAccessInput }, async (req, res) => {
     const body = req.body;
     const result = await ShareService.access(body.token, body.password, body.viewerPass);
     if (!result.ok) {
@@ -48,12 +47,12 @@ export const sharesRoutes: HttpPlugin = async (app) => {
     return send(res, 200, result.value);
   });
 
-  app.get('/api/shares', { onRequest: accountRoute }, async (req, res) => {
+  app.get('/api/shares', { config: { access: 'account' } }, async (req, res) => {
     const ctx = authorized(req);
     return send(res, 200, { shares: await ShareService.list(ctx.userId) });
   });
 
-  app.post('/api/shares', { onRequest: accountRoute, ...newShareInput }, async (req, res) => {
+  app.post('/api/shares', { config: { access: 'account' }, ...newShareInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await ShareService.create(ctx.userId, {
@@ -68,7 +67,7 @@ export const sharesRoutes: HttpPlugin = async (app) => {
     return send(res, 201, result.value);
   });
 
-  app.put('/api/shares/live', { onRequest: accountRoute, ...liveShareInput }, async (req, res) => {
+  app.put('/api/shares/live', { config: { access: 'account' }, ...liveShareInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await ShareService.syncLive(ctx.userId, {
@@ -81,7 +80,7 @@ export const sharesRoutes: HttpPlugin = async (app) => {
     return send(res, 200, result.value);
   });
 
-  app.delete(`/api/shares/${uuidParam}`, { onRequest: accountRoute, schema: { params: uuidParams } }, async (req, res) => {
+  app.delete(`/api/shares/${uuidParam}`, { config: { access: 'account' }, schema: { params: uuidParams } }, async (req, res) => {
     const ctx = authorized(req);
     const { id } = req.params;
     const removed = await ShareService.revoke(ctx.userId, id);

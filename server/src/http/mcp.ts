@@ -1,6 +1,6 @@
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { buildServer, makeBearerResolver } from '../mcp.ts';
-import { bearer } from './credentials.ts';
+import { bearer, restoreGeneration } from './credentials.ts';
 import { rejectOtherMethods, type HttpPlugin } from './route.ts';
 
 export const mcpRoutes: HttpPlugin = async (app) => {
@@ -11,8 +11,8 @@ export const mcpRoutes: HttpPlugin = async (app) => {
   app.addContentTypeParser('*', (_req, stream, done) => done(null, stream));
   app.post('/mcp', async (req, reply) => {
     const token = bearer(req);
-    const generation = req.headers['x-hrt-restore-generation'];
-    const server = buildServer(makeBearerResolver(() => token, () => typeof generation === 'string' ? generation : undefined));
+    const generation = restoreGeneration(req);
+    const server = buildServer(makeBearerResolver(() => token, () => generation));
     // Answer with a single JSON response rather than opening an SSE stream.
     //
     // Every tool here is one request, one answer -- initialize, tools/list,

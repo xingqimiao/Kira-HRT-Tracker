@@ -8,7 +8,6 @@ import { AccountService } from '../accounts.ts';
 import { isGoogleConfigured } from '../oauth.ts';
 import { publicStats } from '../records.ts';
 import { send } from './response.ts';
-import { ipLimits } from './rateLimit.ts';
 
 /**
  * Headers for the status page's probe, and the nonce it must echo.
@@ -142,7 +141,7 @@ export const publicRoutes: HttpPlugin = async (app) => {
   });
 
   // --- Public aggregate -------------------------------------------------
-  app.get('/stats', { onRequest: ipLimits.stats }, async (req, res) => {
+  app.get('/stats', { config: { ipLimit: 'stats' } }, async (req, res) => {
     // No identifiers leave this route — see `publicStats` for what is and is
     // not in the body. The short cache is what keeps a status page's polling
     // from turning into a scan each time.
