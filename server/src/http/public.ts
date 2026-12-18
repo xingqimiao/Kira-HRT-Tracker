@@ -1,6 +1,7 @@
-import type { FastifyPluginAsync } from 'fastify';
-import { raw, rejectOtherMethods } from './route.ts';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { HttpPlugin } from './route.ts';
+import { rejectOtherMethods } from './route.ts';
+import type { FastifyReply } from 'fastify';
+import { probeQuery } from './schemas/request.ts';
 import { getConfig } from '../config.ts';
 import { MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from '../mcp.ts';
 import { AccountService } from '../accounts.ts';
@@ -20,11 +21,10 @@ import { ipLimits } from './rateLimit.ts';
  *
  * Only the health routes call this. They are tokenless and say nothing about any account.
  */
-function probeHeaders(req: IncomingMessage, res: ServerResponse): void {
-  const nonce = new URL(req.url || '/', 'http://localhost').searchParams.get('nonce');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  if (nonce) res.setHeader('X-Probe-Nonce', nonce);
+function probeHeaders(nonce: string | undefined, res: FastifyReply): void {
+  res.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.header('Pragma', 'no-cache');
+  if (nonce) res.header('X-Probe-Nonce', nonce);
 }
 
 /**
@@ -90,10 +90,10 @@ async function getLatestSelfHostRelease(): Promise<{ latest: string | null; rele
   return { latest, releaseUrl };
 }
 
-export const publicRoutes: FastifyPluginAsync = async (app) => {
+export const publicRoutes: HttpPlugin = async (app) => {
   // --- Health ----------------------------------------------------------
-  app.all('/health', raw(async (req, res) => {
-    probeHeaders(req, res);
+  app.all('/health', { schema: { querystring: probeQuery } }, async (req, res) => {
+    probeHeaders(req.query.nonce, res);
     send(res, 200, {
       ok: true,
       service: 'hrt',
@@ -102,12 +102,12 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       google_login: googleLoginAvailable(),
     });
     return;
-  }));
+  });
 
   // --- Self-host version & update status -------------------------------
   rejectOtherMethods(app, '/version', 'GET', 'method not allowed; GET on /version');
-  app.get('/version', raw(async (req, res) => {
-    probeHeaders(req, res);
+  app.get('/version', { schema: { querystring: probeQuery } }, async (req, res) => {
+    probeHeaders(req.query.nonce, res);
     const current = process.env.APP_VERSION?.trim() || null;
     if (process.env.SELF_HOST_UPDATE_CHECK !== '1') {
       send(res, 200, { version: current, latest: null, updateAvailable: false, releaseUrl: null });
@@ -117,7 +117,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     const updateAvailable = Boolean(current && latest && compareSemver(latest, current) > 0);
     send(res, 200, { version: current, latest, updateAvailable, releaseUrl });
     return;
-  }));
+  });
 
   // --- MCP readiness ---------------------------------------------------
   //
@@ -128,8 +128,8 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
   // This is the tokenless half — the adapter is mounted, and which protocol
   // version it speaks. It says nothing about any account.
   rejectOtherMethods(app, '/mcp/health', 'GET', 'method not allowed; GET on the MCP health route');
-  app.get('/mcp/health', raw(async (req, res) => {
-    probeHeaders(req, res);
+  app.get('/mcp/health', { schema: { querystring: probeQuery } }, async (req, res) => {
+    probeHeaders(req.query.nonce, res);
     send(res, 200, {
       ok: true,
       service: 'hrt-mcp',
@@ -139,14 +139,14 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       protocol: MCP_PROTOCOL_VERSION,
     });
     return;
-  }));
+  });
 
   // --- Public aggregate -------------------------------------------------
-  app.get('/stats', { onRequest: ipLimits.stats }, raw(async (_req, res) => {
+  app.get('/stats', { onRequest: ipLimits.stats }, async (req, res) => {
     // No identifiers leave this route — see `publicStats` for what is and is
     // not in the body. The short cache is what keeps a status page's polling
     // from turning into a scan each time.
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.header('Cache-Control', 'public, max-age=60');
     return send(res, 200, await publicStats());
-  }));
+  });
 };

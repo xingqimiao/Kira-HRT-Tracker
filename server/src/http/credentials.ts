@@ -1,19 +1,17 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { FastifyRequest, onRequestAsyncHookHandler } from 'fastify';
 import { AccountService } from '../accounts.ts';
 import type { AuthContext } from '../types.ts';
 import { touchSession } from '../session.ts';
-import { guarded } from './route.ts';
-import { fail } from './response.ts';
+import { RequestDenied } from './response.ts';
 import { clientIp } from './rateLimit.ts';
 
-function requestDevice(req: IncomingMessage): { userAgent: string | null; ip: string | null } {
+function requestDevice(req: FastifyRequest): { userAgent: string | null; ip: string | null } {
   // The app identifies itself with `X-Kira-Client` (e.g. `KiraHRT/1.0.2`) because
   // its raw UA is a webview's and cannot be told from a Chrome browser — it used to
   // be recorded as "Android · Chrome" in the user's own device list. Only our app
   // sends the header, so it is used verbatim as the stored device string; inferring
   // from the UA is unsound (WeChat and other webviews share the `wv` token).
-  const client = req.headers['x-kira-client'];
-  const ua = Array.isArray(client) ? client[0] : client;
+  const ua = req.headers['x-kira-client'];
   if (typeof ua === 'string' && ua.trim()) {
     return { userAgent: ua.trim().slice(0, 200), ip: clientIp(req) };
   }
@@ -26,13 +24,13 @@ function requestDevice(req: IncomingMessage): { userAgent: string | null; ip: st
   };
 }
 
-export function bearer(req: IncomingMessage): string | undefined {
+export function bearer(req: FastifyRequest): string | undefined {
   const header = req.headers.authorization;
   if (typeof header === 'string' && header.startsWith('Bearer ')) return header.slice(7).trim();
   return undefined;
 }
 
-export async function contextFor(req: IncomingMessage): Promise<AuthContext | null> {
+async function contextFor(req: FastifyRequest): Promise<AuthContext | null> {
   const token = bearer(req);
   if (!token) return null;
   // One resolver for the HTTP and MCP paths, so "what can this credential reach" is
@@ -53,62 +51,52 @@ export async function contextFor(req: IncomingMessage): Promise<AuthContext | nu
   return { ...ctx, restoreGeneration: typeof generation === 'string' ? generation : undefined };
 }
 
-// Identity and destructive operations
-// are documented web-only (server/MCP.md) — a durable agent token must not reach
-// them, or it could mint successors, replace the password, or lock its owner out.
-export async function requireSessionCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
+export async function requireSessionCtx(req: FastifyRequest): Promise<AuthContext> {
   const token = bearer(req);
-  if (!token) {
-    fail(res, 401, 'authentication required');
-    return null;
-  }
+  if (!token) throw new RequestDenied(401, 'authentication required');
   if (!token.startsWith('ks_')) {
-    fail(res, 403, 'this operation requires signing in through the web app');
-    return null;
+    throw new RequestDenied(403, 'this operation requires signing in through the web app');
   }
-  return requireCtx(req, res);
+  return requireCtx(req);
 }
 
-/** Resolve the caller, or answer 401 and return null. */
-export async function requireCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
-  const resolved = await contextFor(req);
-  if (!resolved) {
-    fail(res, 401, 'missing or invalid credentials, or the account is locked');
-    return null;
-  }
-  return resolved;
-}
-
-/**
- * Resolve the caller, and require that they have bound a fallback credential.
- *
- * Answering **403 with a machine-readable code** rather than 401 is deliberate: the
- * session is perfectly valid, so signing the user out would be wrong and would lose
- * the very session they need in order to bind. The app reads `account_incomplete`
- * and routes to the binding screen instead of to sign-in.
- */
-export async function requireBoundCtx(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
-  const resolved = await requireCtx(req, res);
-  if (!resolved) return null;
-  if (!(await AccountService.hasBoundCredentials(resolved.userId))) {
-    // The message stays the machine token it has always been, because the
-    // installed client compares `error` to it. New clients read the code.
-    fail(res, 403, 'account_incomplete', {
-      detail: 'bind an account name and password before using records',
-    });
-    return null;
-  }
-  return resolved;
-}
-
-// Identity endpoints historically use a shorter 401 message than REST data routes.
-export async function requireIdentity(req: IncomingMessage, res: ServerResponse): Promise<AuthContext | null> {
+async function requireCtx(req: FastifyRequest): Promise<AuthContext> {
   const ctx = await contextFor(req);
-  if (!ctx) fail(res, 401, 'authentication required');
+  if (!ctx) throw new RequestDenied(401, 'missing or invalid credentials, or the account is locked');
   return ctx;
 }
 
-export const sessionRoute = guarded(requireSessionCtx);
-export const accountRoute = guarded(requireCtx);
-export const boundRoute = guarded(requireBoundCtx);
-export const identityRoute = guarded(requireIdentity);
+async function requireBoundCtx(req: FastifyRequest): Promise<AuthContext> {
+  const ctx = await requireCtx(req);
+  if (!await AccountService.hasBoundCredentials(ctx.userId)) {
+    throw new RequestDenied(403, 'account_incomplete', {
+      detail: 'bind an account name and password before using records',
+    });
+  }
+  return ctx;
+}
+
+// Keep key material out of enumerable request properties. Both failures and
+// missing hooks stop the operation independently of response state.
+const contexts = new WeakMap<FastifyRequest, AuthContext>();
+
+function authorize(resolve: (req: FastifyRequest) => Promise<AuthContext>): onRequestAsyncHookHandler {
+  return async request => {
+    contexts.set(request, await resolve(request));
+  };
+}
+
+export function authorized(request: FastifyRequest): AuthContext {
+  const context = contexts.get(request);
+  if (!context) throw new RequestDenied(401, 'authentication required');
+  return context;
+}
+
+export const sessionRoute = authorize(requireSessionCtx);
+export const accountRoute = authorize(requireCtx);
+export const boundRoute = authorize(requireBoundCtx);
+export const identityRoute = authorize(async request => {
+  const ctx = await contextFor(request);
+  if (!ctx) throw new RequestDenied(401, 'authentication required');
+  return ctx;
+});

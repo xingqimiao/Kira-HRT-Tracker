@@ -4,7 +4,7 @@ import { jsonInput } from '../input.ts';
 const numberOrString = Type.Union([Type.Number(), Type.String()]);
 const syncLimit = 8_000_000;
 
-export const readRecord = jsonInput(Type.Object({
+export const recordInput = jsonInput(Type.Object({
   id: Type.Optional(Type.String()),
   takenAt: numberOrString,
   category: Type.Optional(Type.String()),
@@ -16,7 +16,7 @@ export const readRecord = jsonInput(Type.Object({
 
 // Keep per-row validation in RecordService. Batches report individual rejects,
 // whereas restore must validate the entire backup before replacing anything.
-export const readBatch = jsonInput(Type.Object({
+export const batchInput = jsonInput(Type.Object({
   records: Type.Array(Type.Unknown()),
   echoState: Type.Optional(Type.Boolean()),
 }), {
@@ -25,7 +25,7 @@ export const readBatch = jsonInput(Type.Object({
   fieldMessages: { '/echoState': 'echoState: must be a boolean' },
 });
 
-export const readRestore = jsonInput(Type.Object({
+export const restoreInput = jsonInput(Type.Object({
   expectedVersion: numberOrString,
   records: Type.Optional(Type.Array(Type.Unknown())),
 }), {
@@ -34,11 +34,11 @@ export const readRestore = jsonInput(Type.Object({
   fieldMessages: { '/records': 'records: must be an array' },
 });
 
-export const readTimezone = jsonInput(Type.Object({
+export const timezoneInput = jsonInput(Type.Object({
   zone: Type.String(),
 }), { message: 'zone: expected an IANA time zone' });
 
-export const readSettings = jsonInput(Type.Object({
+export const settingsInput = jsonInput(Type.Object({
   body_weight_kg: Type.Optional(Type.Number()),
   hrt_mode: Type.Optional(Type.String()),
   calibration_method: Type.Optional(Type.String()),

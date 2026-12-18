@@ -1,13 +1,15 @@
-import type { FastifyPluginAsync } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { buildServer, makeBearerResolver } from '../mcp.ts';
 import { bearer } from './credentials.ts';
-import { raw, rejectOtherMethods } from './route.ts';
+import { rejectOtherMethods, type HttpPlugin } from './route.ts';
 
-export const mcpRoutes: FastifyPluginAsync = async (app) => {
+export const mcpRoutes: HttpPlugin = async (app) => {
   // --- MCP (Streamable HTTP) -------------------------------------------
   rejectOtherMethods(app, '/mcp', 'POST', 'method not allowed; POST only on a stateless MCP endpoint');
-  app.post('/mcp', raw(async (req, res) => {
+  // Only the SDK owns a raw stream. Keep this parser scoped to this plugin.
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('*', (_req, stream, done) => done(null, stream));
+  app.post('/mcp', async (req, reply) => {
     const token = bearer(req);
     const generation = req.headers['x-hrt-restore-generation'];
     const server = buildServer(makeBearerResolver(() => token, () => typeof generation === 'string' ? generation : undefined));
@@ -39,12 +41,20 @@ export const mcpRoutes: FastifyPluginAsync = async (app) => {
     if (namesJson !== namesSse) {
       req.headers.accept = 'application/json, text/event-stream';
     }
-    res.on('close', () => {
+    reply.raw.on('close', () => {
       void transport.close();
       void server.close();
     });
     await server.connect(transport);
-    await transport.handleRequest(req, res);
-    return;
-  }));
+    // Fastify cannot run its response hooks after the SDK takes ownership.
+    for (const [name, value] of Object.entries(reply.getHeaders())) {
+      if (value !== undefined) reply.raw.setHeader(name, value);
+    }
+    reply.hijack();
+    try {
+      await transport.handleRequest(req.raw, reply.raw);
+    } catch {
+      reply.raw.destroy();
+    }
+  });
 };

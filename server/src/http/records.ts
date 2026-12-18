@@ -1,43 +1,37 @@
-import type { FastifyPluginAsync } from 'fastify';
-import { readRecord, readBatch, readRestore, readTimezone, readSettings } from './schemas/records.ts';
+import { recordQuery } from './schemas/request.ts';
+import { recordParams } from './route.ts';
+import { RequestDenied } from './response.ts';
+import type { HttpPlugin } from './route.ts';
+import { recordInput, batchInput, restoreInput, timezoneInput, settingsInput } from './schemas/records.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
 import { getConfig } from '../config.ts';
 import { AccountService } from '../accounts.ts';
 import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
 import { send, fail } from './response.ts';
-import { accountRoute, boundRoute, sessionRoute } from './credentials.ts';
+import { authorized, accountRoute, boundRoute, sessionRoute } from './credentials.ts';
 
-export const recordsRoutes: FastifyPluginAsync = async (app) => {
+async function requireRestoreEnabled() {
+  if (getConfig().restoreEnabled !== true) throw new RequestDenied(403, 'restore is disabled on this deployment');
+}
+
+export const recordsRoutes: HttpPlugin = async (app) => {
   // --- Records (encrypted payloads) ------------------------------------
   //
   // The client sends and receives plaintext JSON; sealing and opening happen here.
   // `user_id` and `taken_at` are the only things the database can read.
 
-  app.get('/api/records', boundRoute(async (ctx, _req, res, _params, url) => {
-    const beforeRaw = url.searchParams.get('before');
-    // `before` arrives either as epoch milliseconds or as an ISO instant — the app
-    // pages with the `taken_at` **string** this route itself returns, while a
-    // hand-written client tends to send a number. `Number('2026-09-27T…')` is NaN,
-    // which used to make the cursor silently vanish (an unparsed `before` left the
-    // page unfiltered, so paging returned the same first page forever). Parse as a
-    // date when it is not numeric, and drop it only when it is neither.
-    const before = beforeRaw === null ? undefined
-      : (Number.isFinite(Number(beforeRaw)) ? Number(beforeRaw) : Date.parse(beforeRaw));
-
-    // The change cursor: `since` is the watermark the client last acknowledged,
-    // `after_version`/`after_id` resume a delta that took more than one page.
-    // Capture the version *before* reading — see `currentSyncVersion` — so the
-    // watermark this response hands back cannot outrun the rows it contains.
-    const sinceRaw = url.searchParams.get('since');
-    const since = sinceRaw !== null && Number.isFinite(Number(sinceRaw)) ? Number(sinceRaw) : undefined;
-    const afterRaw = url.searchParams.get('after_version');
-    const afterVersion = afterRaw !== null && Number.isFinite(Number(afterRaw)) ? Number(afterRaw) : undefined;
-    const afterId = url.searchParams.get('after_id') || undefined;
+  app.get('/api/records', { onRequest: boundRoute, schema: { querystring: recordQuery } }, async (req, res) => {
+    const ctx = authorized(req);
+    const { before: beforeRaw, since, after_version: afterVersion, after_id: afterId, limit, category, before_id: beforeId } = req.query;
+    // The app sends an ISO instant, API clients may send epoch milliseconds.
+    const before = beforeRaw === undefined ? undefined
+      : Number.isFinite(Number(beforeRaw)) ? Number(beforeRaw) : Date.parse(beforeRaw);
+    if (before !== undefined && !Number.isFinite(before)) return fail(res, 400, 'invalid before cursor');
     const { syncVersion, restoreGeneration } = await currentAccountVersion(ctx);
 
     if (since !== undefined) {
       const { records, unreadable } = await RecordService.list(ctx, {
-        limit: Number(url.searchParams.get('limit') ?? 1000),
+        limit: limit ?? 1000,
         byVersion: true,
         sinceVersion: since,
         upToVersion: syncVersion,
@@ -70,12 +64,12 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const { records, unreadable } = await RecordService.list(ctx, {
-      limit: Number(url.searchParams.get('limit') ?? 200),
-      category: url.searchParams.get('category') ?? undefined,
-      before: Number.isFinite(before as number) ? (before as number) : undefined,
+      limit: limit ?? 200,
+      category,
+      before,
       // The tiebreaker, so the app's own paging resumes inside a group of records
       // that share one instant instead of skipping past them — see `ListOptions`.
-      beforeId: url.searchParams.get('before_id') || undefined,
+      beforeId,
     });
     // The settings row is where a settings route or an agent writes, and it is
     // not a record — so it rides with the read the app already makes rather
@@ -99,14 +93,15 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
       restoreEnabled: getConfig().restoreEnabled === true,
       ...(settings ? { settings } : {}),
     });
-  }));
+  });
 
-  app.post('/api/records', boundRoute(async (ctx, req, res) => {
-    const body = await readRecord(req);
+  app.post('/api/records', { onRequest: boundRoute, ...recordInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await RecordService.put(ctx, body);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 201, { id: result.id });
-  }));
+  });
 
   // The batch form of the same write. It exists so a sync costs one round trip
   // rather than one per record. The body is a whole history, so the route's own
@@ -115,8 +110,9 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // caller does not have to fetch what it just stored — unless it says
   // `echoState: false`, which the incremental sync does because it merged against
   // its own read and reassembly decrypts every row the account owns.
-  app.post('/api/records/batch', boundRoute(async (ctx, req, res) => {
-    const body = await readBatch(req);
+  app.post('/api/records/batch', { onRequest: boundRoute, ...batchInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await RecordService.putMany(ctx, body.records);
     if (!result.ok) return fail(res, 400, result.error);
     if (body.echoState === false) {
@@ -132,7 +128,7 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
       state = null;
     }
     return send(res, 200, { written: result.written, rejected: result.rejected, state });
-  }));
+  });
 
   // --- Restore ---------------------------------------------------------
   //
@@ -143,51 +139,51 @@ export const recordsRoutes: FastifyPluginAsync = async (app) => {
   // locked for the whole replacement so no write can slip in between the check and
   // the commit. Both counters advance together; every other write path refuses a
   // device still holding the old generation (see `lockRestoreGeneration`).
-  app.post('/api/restore', boundRoute(async (ctx, req, res) => {
-    // Off unless the deployment opts in: replacing an account changes what every
-    // other client may write until it re-reads. The generation gate is a separate
-    // mechanism and stays on, so disabling this route is the rollback that keeps a
-    // restored account protected.
-    if (getConfig().restoreEnabled !== true) {
-      return fail(res, 403, 'restore is disabled on this deployment');
-    }
-    const body = await readRestore(req);
+  app.post('/api/restore', { onRequest: [boundRoute, requireRestoreEnabled], ...restoreInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await RecordService.replaceForRestore(ctx, String(body.expectedVersion), body.records);
     return send(res, 200, result);
-  }));
+  });
 
-  app.delete('/api/records/:id', boundRoute(async (ctx, _req, res, { id }) => {
+  app.delete('/api/records/:id', { onRequest: boundRoute, schema: { params: recordParams } }, async (req, res) => {
+    const ctx = authorized(req);
+    const { id } = req.params;
     const removed = await RecordService.remove(ctx, id);
     // `removed` stays in the body on both answers: it is the route's own
     // statement about what happened, not part of the error envelope.
     return removed
       ? send(res, 200, { removed })
       : fail(res, 404, 'no such record', { removed });
-  }));
+  });
 
   // --- Settings --------------------------------------------------------
-  app.post('/api/settings/device-timezone', sessionRoute(async (ctx, req, res) => {
-    const body = await readTimezone(req);
+  app.post('/api/settings/device-timezone', { onRequest: sessionRoute, ...timezoneInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     if (!isTimeZone(body.zone)) return fail(res, 400, 'zone: expected an IANA time zone');
     if (!await AccountService.observeDeviceTimezone(ctx, body.zone)) return fail(res, 400, 'could not save device time zone');
     return send(res, 200, { ok: true });
-  }));
-  app.get('/api/settings', accountRoute(async (ctx, _req, res) => {
+  });
+  app.get('/api/settings', { onRequest: accountRoute }, async (req, res) => {
+    const ctx = authorized(req);
     return send(res, 200, await AccountService.getSettings(ctx));
-  }));
-  app.patch('/api/settings', accountRoute(async (ctx, req, res) => {
-    const body = await readSettings(req);
+  });
+  app.patch('/api/settings', { onRequest: accountRoute, ...settingsInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await AccountService.updateSettings(ctx, body);
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, { ok: true });
-  }));
+  });
 
   // --- Export ----------------------------------------------------------
   //
   // The account's records in the app's own payload shape. One route, because the
   // app already knows how to merge that shape and a second reader of records would
   // be a second implementation of the same rules.
-  app.get('/api/export', boundRoute(async (ctx, _req, res) => {
+  app.get('/api/export', { onRequest: boundRoute }, async (req, res) => {
+    const ctx = authorized(req);
     return send(res, 200, await buildExportPayload(ctx));
-  }));
+  });
 };

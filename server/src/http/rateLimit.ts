@@ -1,6 +1,5 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { onRequestAsyncHookHandler } from 'fastify';
-import { fail } from './response.ts';
+import type { FastifyRequest, onRequestAsyncHookHandler } from 'fastify';
+import { RequestDenied } from './response.ts';
 import { getConfig } from '../config.ts';
 import { clientIp as resolveClientIp, createProxyMisconfigurationWarner } from '../clientIp.ts';
 
@@ -28,7 +27,7 @@ export function rateLimited(key: string, max: number, windowMs: number): boolean
 const warnProxyMisconfiguration = createProxyMisconfigurationWarner();
 
 /** Resolve the address using the configured trust boundary. */
-export function clientIp(req: IncomingMessage): string {
+export function clientIp(req: FastifyRequest): string {
   const source = getConfig().trustedIpSource ?? 'socket';
   warnProxyMisconfiguration(req.headers, source);
   return resolveClientIp(req, source);
@@ -60,17 +59,17 @@ function ipLimit(
     const limits = getConfig().rateLimits;
     const max = typeof budget === 'number' ? budget : limits[budget];
     const windowMs = typeof budget === 'number' ? 60_000 : limits.windowMs;
-    if (!rateLimited(`${bucket}:${clientIp(request.raw)}`, max, windowMs)) return;
-    if (retryAfter) reply.raw.setHeader('Retry-After', String(retryAfter));
-    fail(reply.raw, 429, message);
+    if (!rateLimited(`${bucket}:${clientIp(request)}`, max, windowMs)) return;
+    if (retryAfter) reply.header('Retry-After', String(retryAfter));
+    throw new RequestDenied(429, message);
   };
 }
 
-const applications: onRequestAsyncHookHandler = async (request, reply) => {
-  const ip = clientIp(request.raw);
+const applications: onRequestAsyncHookHandler = async request => {
+  const ip = clientIp(request);
   // A burst rejection must not consume the hourly allowance.
   if (rateLimited(`supporters-burst:${ip}`, 3, 60_000) || rateLimited(`supporters:${ip}`, 10, 3_600_000)) {
-    fail(reply.raw, 429, 'too many applications; try again later', { code: 'RATE_LIMITED' });
+    throw new RequestDenied(429, 'too many applications; try again later', { code: 'RATE_LIMITED' });
   }
 };
 
@@ -87,11 +86,10 @@ export const ipLimits = {
   applications,
 };
 
-export function accountLimited(operation: 'password' | 'rotate-account', userId: string, res: ServerResponse): boolean {
+export function checkAccountLimit(operation: 'password' | 'rotate-account', userId: string): void {
   const limits = getConfig().rateLimits;
   const limited = operation === 'password'
     ? rateLimited(`password:${userId}`, 10, 60_000)
     : rateLimited(`rotate-account:${userId}`, limits.login, limits.windowMs);
-  if (limited) fail(res, 429, laterMessage);
-  return limited;
+  if (limited) throw new RequestDenied(429, laterMessage);
 }

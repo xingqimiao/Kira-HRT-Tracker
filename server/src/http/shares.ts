@@ -1,13 +1,13 @@
-import type { FastifyPluginAsync } from 'fastify';
-import { readShareAccess, readNewShare, readLiveShare } from './schemas/shares.ts';
-import { raw, uuidParam } from './route.ts';
+import type { HttpPlugin } from './route.ts';
+import { shareAccessInput, newShareInput, liveShareInput } from './schemas/shares.ts';
+import { uuidParam, uuidParams } from './route.ts';
 import { ShareService } from '../shares.ts';
 import type { ApiCode } from '../types.ts';
 import { send, fail } from './response.ts';
 import { ipLimits } from './rateLimit.ts';
-import { accountRoute } from './credentials.ts';
+import { authorized, accountRoute } from './credentials.ts';
 
-export const sharesRoutes: FastifyPluginAsync = async (app) => {
+export const sharesRoutes: HttpPlugin = async (app) => {
   // --- Shares ----------------------------------------------------------
   //
   // `/api/shares/access` is the one route here that answers without a session: a
@@ -17,13 +17,13 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
   //
   // It is rate-limited by IP with headroom for live-polling (60/min), while brute-force
   // password guessing is prevented by link-scoped exponential lockout on the share row.
-  app.post('/api/shares/access', { onRequest: ipLimits.share }, raw(async (req, res) => {
-    const body = await readShareAccess(req);
+  app.post('/api/shares/access', { onRequest: ipLimits.share, ...shareAccessInput }, async (req, res) => {
+    const body = req.body;
     const result = await ShareService.access(body.token, body.password, body.viewerPass);
     if (!result.ok) {
       if (result.error === 'locked') {
         const retryAfter = 'retryAfterSeconds' in result ? result.retryAfterSeconds : 900;
-        res.setHeader('Retry-After', String(retryAfter));
+        res.header('Retry-After', String(retryAfter));
         return fail(res, 429, 'too many wrong passwords; share is temporarily locked', {
           code: 'SHARE_LOCKED',
           retryAfterSeconds: retryAfter,
@@ -46,14 +46,16 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
       });
     }
     return send(res, 200, result.value);
-  }));
+  });
 
-  app.get('/api/shares', accountRoute(async (ctx, _req, res) => {
+  app.get('/api/shares', { onRequest: accountRoute }, async (req, res) => {
+    const ctx = authorized(req);
     return send(res, 200, { shares: await ShareService.list(ctx.userId) });
-  }));
+  });
 
-  app.post('/api/shares', accountRoute(async (ctx, req, res) => {
-    const body = await readNewShare(req);
+  app.post('/api/shares', { onRequest: accountRoute, ...newShareInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await ShareService.create(ctx.userId, {
       snapshot: body.snapshot,
       sealed: body.sealed,
@@ -64,10 +66,11 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 201, result.value);
-  }));
+  });
 
-  app.put('/api/shares/live', accountRoute(async (ctx, req, res) => {
-    const body = await readLiveShare(req);
+  app.put('/api/shares/live', { onRequest: accountRoute, ...liveShareInput }, async (req, res) => {
+    const ctx = authorized(req);
+    const body = req.body;
     const result = await ShareService.syncLive(ctx.userId, {
       shareId: body.shareId,
       sealed: body.sealed,
@@ -76,11 +79,13 @@ export const sharesRoutes: FastifyPluginAsync = async (app) => {
     });
     if (!result.ok) return fail(res, 400, result.error, { code: 'SHARE_REJECTED' });
     return send(res, 200, result.value);
-  }));
+  });
 
-  app.delete(`/api/shares/${uuidParam}`, accountRoute(async (ctx, _req, res, { id }) => {
+  app.delete(`/api/shares/${uuidParam}`, { onRequest: accountRoute, schema: { params: uuidParams } }, async (req, res) => {
+    const ctx = authorized(req);
+    const { id } = req.params;
     const removed = await ShareService.revoke(ctx.userId, id);
     if (!removed) return fail(res, 404, 'no such share');
     return send(res, 200, { ok: true });
-  }));
+  });
 };
