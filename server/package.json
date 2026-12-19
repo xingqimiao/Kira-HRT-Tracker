@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "oci-common": "^2.148.0",
-    "oci-keymanagement": "^2.148.0",
+    "oci-common": "^2.150.0",
+    "oci-keymanagement": "^2.150.0",
     "pg": "^8.13.1"
   },
   "devDependencies": {
