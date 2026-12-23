@@ -163,6 +163,7 @@ export function ContainerTransform({
 }: ContainerTransformProps) {
     const [mounted, setMounted] = useState(open);
     const [entered, setEntered] = useState(false);
+    const [contentReady, setContentReady] = useState(open);
     const [leaving, setLeaving] = useState(false);
     const [snap, setSnap] = useState<Snapshot | null>(null);
     /** Exit by fading in place because the trigger no longer exists. */
@@ -177,6 +178,7 @@ export function ContainerTransform({
     const exitTimer = useRef<number | undefined>(undefined);
     const fadeTimer = useRef<number | undefined>(undefined);
     const enterRaf = useRef<number | undefined>(undefined);
+    const contentRaf = useRef<number | undefined>(undefined);
     const interrupted = useRef(false);
 
     /**
@@ -245,6 +247,7 @@ export function ContainerTransform({
             color: recorded.color,
         } : null);
         setMounted(true);
+        setContentReady(false);
         setLeaving(false);
     }, [open, mounted]);
 
@@ -279,15 +282,21 @@ export function ContainerTransform({
         };
     }, [mounted]);
 
-    // Expand on the frame after mount. Double rAF because the browser must have
-    // painted the clipped start state before the transition can run.
+    // Expand on the frame after mount, then mount heavy children on the next
+    // frame while `.m3e-ct-inner` is still at `opacity: 0` during its delay.
+    // Splitting the click handler + shell mount from heavy form mount keeps the
+    // opening frame under 16.6ms on 60Hz mobile browsers.
     useEffect(() => {
         if (!mounted || !open) return;
         enterRaf.current = requestAnimationFrame(() => {
-            enterRaf.current = requestAnimationFrame(() => setEntered(true));
+            enterRaf.current = requestAnimationFrame(() => {
+                setEntered(true);
+                contentRaf.current = requestAnimationFrame(() => setContentReady(true));
+            });
         });
         return () => {
             if (enterRaf.current) cancelAnimationFrame(enterRaf.current);
+            if (contentRaf.current) cancelAnimationFrame(contentRaf.current);
         };
     }, [mounted, open]);
 
@@ -303,6 +312,7 @@ export function ContainerTransform({
                 // double-rAF entrance drive this would park the surface on the
                 // trigger pose for two frames first, which reads as a stutter.
                 setEntered(true);
+                setContentReady(true);
                 const el = triggerRef.current;
                 if (el?.isConnected) {
                     el.style.removeProperty('transition');
@@ -387,25 +397,27 @@ export function ContainerTransform({
                 data-state={leaving ? 'closed' : 'open'}
             >
                 <div className="m3e-ct-inner">
-                    {bare ? (
-                        view.children
-                    ) : (
-                        <>
-                            <div className="ct-bar">
-                                <button
-                                    type="button"
-                                    className="ic-btn"
-                                    onClick={onClose}
-                                    aria-label={view.title}
-                                >
-                                    <Icon id="chev" style={{ transform: 'rotate(180deg)' }} />
-                                </button>
-                                <b>{view.title}</b>
-                                <span className="sp" />
-                            </div>
-                            <div className="ct-body">{view.children}</div>
-                        </>
-                    )}
+                    {contentReady ? (
+                        bare ? (
+                            view.children
+                        ) : (
+                            <>
+                                <div className="ct-bar">
+                                    <button
+                                        type="button"
+                                        className="ic-btn"
+                                        onClick={onClose}
+                                        aria-label={view.title}
+                                    >
+                                        <Icon id="chev" style={{ transform: 'rotate(180deg)' }} />
+                                    </button>
+                                    <b>{view.title}</b>
+                                    <span className="sp" />
+                                </div>
+                                <div className="ct-body">{view.children}</div>
+                            </>
+                        )
+                    ) : null}
                 </div>
             </div>
             {/* The spot that opened this is covered by the shrinking frame until
