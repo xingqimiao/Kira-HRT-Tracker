@@ -363,22 +363,14 @@ GitHub 两个 Packages 是网页及 HTTPS 的 `kira-hrt-web` 和后端 `kira-hrt
 
 感谢所有为本项目提交代码、文档与反馈的贡献者（上游项目的贡献者见上方「上游与致谢」）：
 
-<table>
-  <tr>
-    <td align="center">
-      <a href="https://github.com/xingqimiao">
-        <img src="https://github.com/xingqimiao.png?size=96" width="56" height="56" alt="xingqimiao" /><br />
-        <sub><b>xingqimiao</b></sub>
-      </a>
-    </td>
-    <td align="center">
-      <a href="https://github.com/YELANDAOKONG">
-        <img src="https://github.com/YELANDAOKONG.png?size=96" width="56" height="56" alt="YELANDAOKONG" /><br />
-        <sub><b>YELANDAOKONG</b></sub>
-      </a>
-    </td>
-  </tr>
-</table>
+<p>
+  <a href="https://github.com/xingqimiao" title="xingqimiao">
+    <img src="https://wsrv.nl/?url=github.com/xingqimiao.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="xingqimiao" />
+  </a>
+  <a href="https://github.com/YELANDAOKONG" title="YELANDAOKONG">
+    <img src="https://wsrv.nl/?url=github.com/YELANDAOKONG.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="YELANDAOKONG" />
+  </a>
+</p>
 
 ## 许可
 
