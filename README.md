@@ -222,7 +222,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 }
 ```
 
-**19 个工具**，覆盖读写两侧；原始用药/化验读取只暴露最近 7 天，完整历史请用 Web 端：
+**21 个工具**，覆盖读写两侧；原始用药/化验读取只暴露最近 7 天，完整历史请用 Web 端：
 
 | 读取 | 写入 / 管理 |
 |---|---|
@@ -231,11 +231,12 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 | `hrt_list_labs` | `hrt_add_journal_entry` |
 | `hrt_list_journal` | `hrt_add_dose_template` |
 | `hrt_list_dose_templates` | `hrt_update_settings` |
-| `hrt_predict_levels` | `hrt_delete_record` |
-| `hrt_check_advisories` | `hrt_create_share` |
-| `hrt_med_plan_status` | `hrt_list_shares` |
-| `hrt_get_settings` | `hrt_revoke_share` |
-| `hrt_reference` | |
+| `hrt_predict_levels` | `hrt_update_record_time` |
+| `hrt_check_advisories` | `hrt_adjust_med_plan_reminder` |
+| `hrt_med_plan_status` | `hrt_delete_record` |
+| `hrt_get_settings` | `hrt_create_share` |
+| `hrt_reference` | `hrt_list_shares` |
+| | `hrt_revoke_share` |
 
 工具**清单**可匿名读取（只有 schema），**调用**一律需要令牌。令牌可撤销、可过期；改密码会终止全部令牌。
 
@@ -329,9 +330,9 @@ node_modules/.bin/tauri android build --apk --target aarch64 \
 - **[局域网 / NAS 部署](deploy/self-host/LAN.md)**：固定 IP → Windows/macOS/NAS 准备 → 安装 → 每台设备信任本地证书。
 - [备份、升级、恢复与故障处理](deploy/self-host/MAINTENANCE.md)：安装完成后使用。
 
-[下载 2.5.8 部署包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.5.8/kira-hrt-self-host-2.5.8.tar.gz)。同一个包包含中英文的两条安装路线及维护文档，具体命令在各自教程中。[部署总入口](deploy/self-host/README.md) 说明如何选择场景。
+[下载 2.6.1 部署包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.1/kira-hrt-self-host-2.6.1.tar.gz)。同一个包包含中英文的两条安装路线及维护文档，具体命令在各自教程中。[部署总入口](deploy/self-host/README.md) 说明如何选择场景。
 
-GitHub 两个 Packages 是网页及 HTTPS 的 `kira-hrt-web` 和后端 `kira-hrt-api`，安装时连同 PostgreSQL 自动下载，不用二选一。已有实例按[维护文档](deploy/self-host/MAINTENANCE.md)的 `check-update` / `update` 或升级命令切到 2.5.8 即可，不需要重新初始化；旧版本部署包仍保留。
+GitHub 两个 Packages 是网页及 HTTPS 的 `kira-hrt-web` 和后端 `kira-hrt-api`，安装时连同 PostgreSQL 自动下载，不用二选一。已有实例按[维护文档](deploy/self-host/MAINTENANCE.md)的 `check-update` / `update` 或升级命令切到 2.6.1 即可，不需要重新初始化；旧版本部署包仍保留。
 
 默认关闭 OAuth、验证码、FCM，仅启用自部署版本更新检测与提醒（可通过 `HRT_UPDATE_CHECK=0` 或 `SELF_HOST_UPDATE_CHECK=0` 关闭）。官网 Android APK 仍连接官网，自部署手机端使用 Web/PWA。官网迁移通过导出、导入，不能直接复制 OCI 数据库后切换密钥提供方。主密钥和数据库都需要备份，密钥副本与数据库副本分开保管。
 

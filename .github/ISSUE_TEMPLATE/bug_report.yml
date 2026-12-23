@@ -1,0 +1,57 @@
+name: Bug Report / 问题反馈
+description: 反馈程序错误、异常崩溃或界面显示问题 / Report a bug or UI issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索已有的 Issue，避免重复。如涉及安全漏洞，请勿公开提交，改用 [`SECURITY.md`](../../blob/rewrite/SECURITY.md) 中的私密报告方式。
+        Thanks for reporting! Please search existing issues first. For security vulnerabilities, see `SECURITY.md` instead.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台 / Platform
+      options:
+        - Android APK（官网 / GitHub）
+        - Android APK（F-Droid / 商店渠道）
+        - Web / PWA（桌面浏览器）
+        - Web / PWA（手机浏览器）
+        - 自托管 / Self-hosted（Docker）
+        - MCP / AI 助手集成
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本与环境 / App version & environment
+      placeholder: 例如：2.6.2 / Android 15 / Chrome 131
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / What happened?
+      description: 简述遇到的问题，以及你预期的正常行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 看到 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图或日志 / Screenshots or logs (optional)
+      description: 请注意打码个人账号、令牌或化验单中的隐私信息。

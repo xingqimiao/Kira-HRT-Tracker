@@ -272,7 +272,7 @@ it in your client's config:
 }
 ```
 
-**19 tools**, covering both read and write; raw dose/lab reads are limited to the last 7 days, with full history in the web app:
+**21 tools**, covering both read and write; raw dose/lab reads are limited to the last 7 days, with full history in the web app:
 
 | Read | Write / manage |
 |---|---|
@@ -281,11 +281,12 @@ it in your client's config:
 | `hrt_list_labs` | `hrt_add_journal_entry` |
 | `hrt_list_journal` | `hrt_add_dose_template` |
 | `hrt_list_dose_templates` | `hrt_update_settings` |
-| `hrt_predict_levels` | `hrt_delete_record` |
-| `hrt_check_advisories` | `hrt_create_share` |
-| `hrt_med_plan_status` | `hrt_list_shares` |
-| `hrt_get_settings` | `hrt_revoke_share` |
-| `hrt_reference` | |
+| `hrt_predict_levels` | `hrt_update_record_time` |
+| `hrt_check_advisories` | `hrt_adjust_med_plan_reminder` |
+| `hrt_med_plan_status` | `hrt_delete_record` |
+| `hrt_get_settings` | `hrt_create_share` |
+| `hrt_reference` | `hrt_list_shares` |
+| | `hrt_revoke_share` |
 
 The **tool list** is readable anonymously (schemas only); **calling** any tool requires a token.
 Tokens are revocable and expirable, and changing your password ends all of them.
@@ -400,9 +401,9 @@ The independent **Web/PWA distribution** retains multiple accounts, sync, sharin
 - **[LAN / NAS deployment](deploy/self-host/LAN.en.md)**: fixed IP → Windows/macOS/NAS preparation → install → trust the local certificate on each device.
 - [Backup, upgrade, recovery and troubleshooting](deploy/self-host/MAINTENANCE.en.md): after installation.
 
-[Download the 2.5.8 archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.5.8/kira-hrt-self-host-2.5.8.tar.gz). One archive includes both routes and maintenance in English/Chinese; exact commands are in the matching guide. The [deployment index](deploy/self-host/README.en.md) helps select your scenario.
+[Download the 2.6.1 archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.1/kira-hrt-self-host-2.6.1.tar.gz). One archive includes both routes and maintenance in English/Chinese; exact commands are in the matching guide. The [deployment index](deploy/self-host/README.en.md) helps select your scenario.
 
-The two GitHub Packages are kira-hrt-web (website/HTTPS) and kira-hrt-api (backend). Both and PostgreSQL are pulled automatically; do not choose between them. Existing instances upgrade to 2.5.8 with `check-update` / `update` or the commands in the [maintenance guide](deploy/self-host/MAINTENANCE.en.md); no reinitialization is needed and the previous archives remain available.
+The two GitHub Packages are kira-hrt-web (website/HTTPS) and kira-hrt-api (backend). Both and PostgreSQL are pulled automatically; do not choose between them. Existing instances upgrade to 2.6.1 with `check-update` / `update` or the commands in the [maintenance guide](deploy/self-host/MAINTENANCE.en.md); no reinitialization is needed and the previous archives remain available.
 
 OAuth, CAPTCHA, and FCM are disabled by default, while self-hosted release update checks and reminders are enabled (can be disabled via `HRT_UPDATE_CHECK=0` / `SELF_HOST_UPDATE_CHECK=0`). Official Android APKs use the official service; use Web/PWA for self-hosting. Migrate via export/import rather than copying an OCI database and switching key providers. Back up keys and database, keeping key copies separately.
 
