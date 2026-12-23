@@ -9,6 +9,7 @@
     "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --define:import.meta.url=__filename --outfile=dist/index.cjs && node scripts/check-bundle.mjs",
     "start": "node dist/index.cjs",
     "dev": "node --env-file-if-exists=.env --import ./resolve-hook.mjs --watch src/index.ts",
+    "debug": "node --experimental-transform-types --import ./resolve-hook.mjs scripts/dev-test-server.mjs",
     "test": "node --import ./resolve-hook.mjs --test test/*.test.ts"
   },
   "dependencies": {
