@@ -156,6 +156,7 @@ const PACK: LangPack = {
     "core.err.bad_credentials": "사용자 이름, 비밀번호 또는 인증 코드가 올바르지 않습니다.",
     "core.err.locked": "실패가 너무 많습니다. 몇 분 기다린 뒤 다시 시도하세요.",
     "core.err.rate_limited": "이 네트워크에서 시도가 너무 많습니다. 잠시 후 다시 시도하세요.",
+    "core.err.unavailable": "서버가 잠시 혼잡합니다. 잠시 후 다시 시도하세요.",
     "core.err.oauth_unavailable": "이 서버에서는 {provider} 로그인을 사용할 수 없습니다.",
     "core.err.network": "서버에 연결할 수 없습니다. 네트워크를 확인하세요.",
     "core.err.generic": "문제가 발생했습니다. 다시 시도해 주세요.",

@@ -137,6 +137,8 @@ const CoreAuthForm: React.FC<CoreAuthFormProps> = ({
                 return t('core.err.locked');
             case 'rate_limited':
                 return t('core.err.rate_limited');
+            case 'unavailable':
+                return t('core.err.unavailable');
             case 'not_configured':
                 // Only a provider's start call reports this, so only that caller can
                 // name the provider it was refused for.

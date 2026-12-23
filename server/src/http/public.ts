@@ -39,6 +39,12 @@ function googleLoginAvailable(): boolean {
 
 const VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 let versionCache: { expiresAt: number; latest: string | null; releaseUrl: string | null } | null = null;
+let versionInFlight: Promise<{ latest: string | null; releaseUrl: string | null }> | null = null;
+
+export function resetVersionCacheForTesting(): void {
+  versionCache = null;
+  versionInFlight = null;
+}
 
 function compareSemver(a: string, b: string): number {
   const parse = (v: string) => v.trim().replace(/^v/i, '').split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
@@ -56,56 +62,70 @@ async function getLatestSelfHostRelease(): Promise<{ latest: string | null; rele
   if (versionCache && now < versionCache.expiresAt) {
     return { latest: versionCache.latest, releaseUrl: versionCache.releaseUrl };
   }
-  const repo = process.env.HRT_UPDATE_REPO || 'xingqimiao/Kira-HRT-Tracker';
-  let latest: string | null = null;
-  let releaseUrl: string | null = null;
-  try {
-    const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'kira-hrt-server' },
-      signal: AbortSignal.timeout(4000),
-    });
-    if (response.ok) {
-      const releases = await response.json();
-      if (Array.isArray(releases)) {
-        const pick = (pattern: RegExp) => {
-          for (const release of releases) {
-            if (!release || release.draft) continue;
-            const match = pattern.exec(String(release.tag_name ?? ''));
-            if (!match) continue;
-            if (!latest || compareSemver(match[1], latest) > 0) {
-              latest = match[1];
-              releaseUrl = typeof release.html_url === 'string' ? release.html_url : null;
+  if (versionInFlight) return versionInFlight;
+
+  versionInFlight = (async () => {
+    const repo = process.env.HRT_UPDATE_REPO || 'xingqimiao/Kira-HRT-Tracker';
+    let latest: string | null = null;
+    let releaseUrl: string | null = null;
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'kira-hrt-server' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (response.ok) {
+        const releases = await response.json();
+        if (Array.isArray(releases)) {
+          const pick = (pattern: RegExp) => {
+            for (const release of releases) {
+              if (!release || release.draft) continue;
+              const match = pattern.exec(String(release.tag_name ?? ''));
+              if (!match) continue;
+              if (!latest || compareSemver(match[1], latest) > 0) {
+                latest = match[1];
+                releaseUrl = typeof release.html_url === 'string' ? release.html_url : null;
+              }
             }
-          }
-        };
-        pick(/^self-host-v(\d+\.\d+\.\d+)$/);
-        if (!latest) pick(/^v(\d+\.\d+\.\d+)$/);
+          };
+          pick(/^self-host-v(\d+\.\d+\.\d+)$/);
+          if (!latest) pick(/^v(\d+\.\d+\.\d+)$/);
+        }
       }
+    } catch {
+      // Offline or GitHub unavailable — leave latest null without failing.
     }
-  } catch {
-    // Offline or GitHub unavailable — leave latest null without failing.
-  }
-  versionCache = { expiresAt: now + VERSION_CACHE_TTL_MS, latest, releaseUrl };
-  return { latest, releaseUrl };
+    versionCache = { expiresAt: Date.now() + VERSION_CACHE_TTL_MS, latest, releaseUrl };
+    return { latest, releaseUrl };
+  })().finally(() => {
+    versionInFlight = null;
+  });
+
+  return versionInFlight;
 }
 
 export const publicRoutes: HttpPlugin = async (app) => {
   // --- Health ----------------------------------------------------------
-  app.all('/health', { schema: { querystring: probeQuery } }, async (req, res) => {
-    probeHeaders(req.query.nonce, res);
-    send(res, 200, {
-      ok: true,
-      service: 'hrt',
-      mount: getConfig().basePath || '/',
-      x_login: AccountService.xLoginAvailable(),
-      google_login: googleLoginAvailable(),
-    });
-    return;
+  rejectOtherMethods(app, '/health', ['GET', 'HEAD'], 'method not allowed; GET or HEAD on /health');
+  app.route({
+    method: ['GET', 'HEAD'],
+    url: '/health',
+    schema: { querystring: probeQuery },
+    handler: async (req, res) => {
+      probeHeaders(req.query.nonce, res);
+      send(res, 200, {
+        ok: true,
+        service: 'hrt',
+        mount: getConfig().basePath || '/',
+        x_login: AccountService.xLoginAvailable(),
+        google_login: googleLoginAvailable(),
+      });
+      return;
+    },
   });
 
   // --- Self-host version & update status -------------------------------
   rejectOtherMethods(app, '/version', 'GET', 'method not allowed; GET on /version');
-  app.get('/version', { schema: { querystring: probeQuery } }, async (req, res) => {
+  app.get('/version', { config: { ipLimit: 'version' }, schema: { querystring: probeQuery } }, async (req, res) => {
     probeHeaders(req.query.nonce, res);
     const current = process.env.APP_VERSION?.trim() || null;
     if (process.env.SELF_HOST_UPDATE_CHECK !== '1') {

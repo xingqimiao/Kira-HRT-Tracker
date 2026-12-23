@@ -24,7 +24,7 @@ export const recordsRoutes: HttpPlugin = async (app) => {
     const ctx = authorized(req);
     const { before: beforeRaw, since, after_version: afterVersion, after_id: afterId, limit, category, before_id: beforeId } = req.query;
     // The app sends an ISO instant, API clients may send epoch milliseconds.
-    const before = beforeRaw === undefined ? undefined
+    const before = beforeRaw === undefined || beforeRaw === '' ? undefined
       : Number.isFinite(Number(beforeRaw)) ? Number(beforeRaw) : Date.parse(beforeRaw);
     if (before !== undefined && !Number.isFinite(before)) return fail(res, 400, 'invalid before cursor');
     const { syncVersion, restoreGeneration } = await currentAccountVersion(ctx);

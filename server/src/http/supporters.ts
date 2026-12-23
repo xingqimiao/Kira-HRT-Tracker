@@ -92,7 +92,7 @@ export const supportersRoutes: HttpPlugin = async (app) => {
     rejectOtherMethods(app, `/api/supporters/${provider}`, 'POST', 'method not allowed; webhooks are POST only');
   }
 
-  app.post<{ Body: Buffer }>('/api/supporters/kofi', { config: { rawWebhook: true }, bodyLimit: 64_000 }, async (req, res) => {
+  app.post<{ Body: Buffer }>('/api/supporters/kofi', { config: { rawWebhook: true, ipLimit: 'webhook' }, bodyLimit: 64_000 }, async (req, res) => {
     const secret = getConfig().kofiVerificationToken ?? null;
     if (!secret) return fail(res, 503, 'webhook not configured');
 
@@ -132,7 +132,7 @@ export const supportersRoutes: HttpPlugin = async (app) => {
     return send(res, 200, { ok: true });
   });
 
-  app.post<{ Body: Buffer }>('/api/supporters/bmc', { config: { rawWebhook: true }, bodyLimit: 64_000 }, async (req, res) => {
+  app.post<{ Body: Buffer }>('/api/supporters/bmc', { config: { rawWebhook: true, ipLimit: 'webhook' }, bodyLimit: 64_000 }, async (req, res) => {
     const secret = getConfig().bmcWebhookSecret ?? null;
     // No secret means the deployment has not finished setting the webhook up.
     // Refusing is the only safe answer: accepting unsigned deliveries would let
@@ -217,7 +217,7 @@ export const supportersRoutes: HttpPlugin = async (app) => {
   // Afdian's RSA key over the order's four identifying fields. The order object
   // carries no display name, so a verified order is queued as `pending` for the
   // maintainer to name and approve.
-  app.post<{ Body: Buffer }>('/api/supporters/afdian', { config: { rawWebhook: true }, bodyLimit: 64_000 }, async (req, res) => {
+  app.post<{ Body: Buffer }>('/api/supporters/afdian', { config: { rawWebhook: true, ipLimit: 'webhook' }, bodyLimit: 64_000 }, async (req, res) => {
     let body: unknown;
     try {
       body = JSON.parse(req.body.toString('utf8'));

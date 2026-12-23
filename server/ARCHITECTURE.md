@@ -458,15 +458,26 @@ with the configured `BASE_PATH`. Plugins declare methods and paths relative to t
 mount. The router matches CORS preflight paths under the same mount.
 Supporter administration uses a nested plugin with its own authentication hook.
 
-Fastify parses REST requests and sends responses through its reply lifecycle.
-Route schemas describe path and query parameters. Shared header validation runs
-before credential lookup. Webhooks receive bounded buffers for signature checks.
-Only the MCP SDK takes over the raw stream via `reply.hijack()`.
+Fastify parses REST and MCP JSON requests and sends responses through its reply
+lifecycle. Route schemas describe path and query parameters. Shared header
+validation runs once in `onRequest` before credential lookup. Webhooks receive
+bounded buffers for signature checks. For `/mcp`, Fastify buffers and parses the
+JSON body with `bodyLimit` and prototype-pollution guards before passing the
+parsed payload to the MCP SDK via `transport.handleRequest(req.raw, reply.raw, req.body)`.
 
 Protected REST routes declare `config.access` and optional `config.ipLimit`.
 For example, key rotation uses `config: { ipLimit: 'rotate', access: 'identity' }`.
 The API plugin in `src/http/api.ts` runs IP checks before credential lookup,
-then Fastify runs any route-specific hooks before reading the body.
+then Fastify runs any route-specific hooks (including early `405` rejection on
+disallowed methods) before reading the body. Global `httpConcurrency` is acquired
+in `preHandler` (after auth, rate limits, body parsing, and validation) so slow
+request bodies cannot exhaust handler slots; only `GET`/`HEAD /health` and
+`GET /mcp/health` bypass this budget. Password hashing and key derivation share a
+bounded concurrency pool with a short FIFO wait queue and timeout so transient
+bursts smooth out without unbounded memory growth. A route-coverage guard test in
+`test/httpIngress.test.ts` asserts every registered route either declares
+`config.access`, lives under `/api/supporters/admin/*`, or belongs to the audited
+public allowlist.
 The root error handler in `src/http/errors.ts` maps exceptions to API responses.
 A denial throws `RequestDenied` and the error handler sends the response.
 Successful authentication stores context in a request-keyed WeakMap.
@@ -487,10 +498,12 @@ change counts against its account after session authentication. Key rotation
 checks the source IP first, then the caller and request body, then the account
 budget. The tests in `test/httpIngress.test.ts` cover these boundaries.
 
-JSON routes declare their body schema and byte limit with `jsonInput`.
-Fastify parses the body after authentication and rate checks. TypeBox validation
-preserves extra client fields and checks types without coercion. Errors use
-the API's existing envelope and omit submitted values and validator diagnostics.
+JSON routes declare their top-level request envelope schema and byte limit with
+`jsonInput`. Fastify parses the body after authentication and rate checks. TypeBox
+validation checks the top-level envelope shape without coercion and preserves extra
+client fields, while field-level business and domain validation remains in the
+service modules. Errors use the API's existing envelope and omit submitted values
+and validator diagnostics.
 
 Domain checks remain in the services used by HTTP and MCP. For example, the
 batch reader checks the records array and the optional boolean `echoState`.

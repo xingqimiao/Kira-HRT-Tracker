@@ -8,10 +8,11 @@ import { uuidParam, uuidParams, providerParams } from './route.ts';
 import type { Static } from 'typebox';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { getConfig } from '../config.ts';
+import { CapacityExceeded } from '../capacity.ts';
 import { AccountService } from '../accounts.ts';
 import { avatarEtag, avatarForUser } from '../avatars.ts';
 import { RecordService } from '../records.ts';
-import { getPool } from '../db.ts';
+import { getPool, isPoolTimeout } from '../db.ts';
 import { listUserSessions, revokeSessions, revokeOtherSessions } from '../session.ts';
 import { verifyTurnstile } from '../turnstile.ts';
 import { send, fail } from './response.ts';
@@ -41,6 +42,21 @@ function oauthAppRedirect(provider: 'x' | 'google', returnUri: string | undefine
 
 function redirect(res: FastifyReply, location: string) {
   return res.header('Cache-Control', 'no-store').redirect(location, 302);
+}
+
+function isServiceBusyError(error: unknown): boolean {
+  return error instanceof CapacityExceeded || isPoolTimeout(error);
+}
+
+const SERVICE_BUSY_ERROR = 'service busy; try again shortly';
+
+function oauthCallbackErrorHandler(provider: 'x' | 'google') {
+  return (error: Error, _req: FastifyRequest, res: FastifyReply) => {
+    if (isServiceBusyError(error)) {
+      return redirect(res, oauthAppRedirect(provider, undefined, { error: SERVICE_BUSY_ERROR }));
+    }
+    throw error;
+  };
 }
 
 /** The device a request came from, as the session list describes it. */
@@ -156,7 +172,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     });
   });
 
-  app.post('/auth/logout', async (req, res) => {
+  app.post('/auth/logout', { config: { ipLimit: 'logout' } }, async (req, res) => {
     const token = bearer(req);
     if (token) await AccountService.lock(token);
     return send(res, 200, { ok: true });
@@ -200,25 +216,37 @@ export const authRoutes: HttpPlugin = async (app) => {
   // URL that leaks from a browser history is not a credential.
   app.get('/auth/google/start', oauthStart(AccountService.startGoogleAuthorization));
 
-  app.get('/auth/google/callback', { schema: { querystring: oauthCallbackQuery } }, async (req, res) => {
-    const returnUri = await oauthReturnUriForState(req.query.state);
-    const result = await AccountService.completeGoogleCallback({
-      code: req.query.code,
-      state: req.query.state,
-      error: req.query.error,
-    });
-    if (!result.ok) {
-      return redirect(res, oauthAppRedirect('google', returnUri, { error: result.error }));
+  app.get('/auth/google/callback', {
+    config: { ipLimit: 'oauthCallback' },
+    schema: { querystring: oauthCallbackQuery },
+    errorHandler: oauthCallbackErrorHandler('google'),
+  }, async (req, res) => {
+    let returnUri: string | undefined;
+    try {
+      returnUri = await oauthReturnUriForState(req.query.state);
+      const result = await AccountService.completeGoogleCallback({
+        code: req.query.code,
+        state: req.query.state,
+        error: req.query.error,
+      });
+      if (!result.ok) {
+        return redirect(res, oauthAppRedirect('google', returnUri, { error: result.error }));
+      }
+      if (result.value.outcome === 'link') {
+        return redirect(res, oauthAppRedirect('google', returnUri, { linked: '1' }));
+      }
+      // No setup leg, unlike X: a Google account is usable immediately. The anti-ban
+      // prompt is driven by `/auth/login-methods` reporting `recovery_risk`.
+      return redirect(res, oauthAppRedirect('google', returnUri, { code: result.value.oneTimeCode ?? '' }));
+    } catch (error) {
+      if (isServiceBusyError(error)) {
+        return redirect(res, oauthAppRedirect('google', returnUri, { error: SERVICE_BUSY_ERROR }));
+      }
+      throw error;
     }
-    if (result.value.outcome === 'link') {
-      return redirect(res, oauthAppRedirect('google', returnUri, { linked: '1' }));
-    }
-    // No setup leg, unlike X: a Google account is usable immediately. The anti-ban
-    // prompt is driven by `/auth/login-methods` reporting `recovery_risk`.
-    return redirect(res, oauthAppRedirect('google', returnUri, { code: result.value.oneTimeCode ?? '' }));
   });
 
-  app.post('/auth/google/exchange', { ...exchangeInput }, async (req, res) => {
+  app.post('/auth/google/exchange', { config: { ipLimit: 'oauthExchange' }, ...exchangeInput }, async (req, res) => {
     const body = req.body;
     const result = await AccountService.completeProviderSignIn('google', body.code, {
       persistent: body.persistent === true,
@@ -234,26 +262,38 @@ export const authRoutes: HttpPlugin = async (app) => {
   // --- Auth: X OAuth ---------------------------------------------------
   app.get('/auth/x/start', oauthStart(AccountService.startXAuthorization));
 
-  app.get('/auth/x/callback', { schema: { querystring: oauthCallbackQuery } }, async (req, res) => {
-    const returnUri = await oauthReturnUriForState(req.query.state);
-    const result = await AccountService.completeXCallback({
-      code: req.query.code,
-      state: req.query.state,
-      error: req.query.error,
-    });
-    if (!result.ok) {
-      return redirect(res, oauthAppRedirect('x', returnUri, { error: result.error }));
+  app.get('/auth/x/callback', {
+    config: { ipLimit: 'oauthCallback' },
+    schema: { querystring: oauthCallbackQuery },
+    errorHandler: oauthCallbackErrorHandler('x'),
+  }, async (req, res) => {
+    let returnUri: string | undefined;
+    try {
+      returnUri = await oauthReturnUriForState(req.query.state);
+      const result = await AccountService.completeXCallback({
+        code: req.query.code,
+        state: req.query.state,
+        error: req.query.error,
+      });
+      if (!result.ok) {
+        return redirect(res, oauthAppRedirect('x', returnUri, { error: result.error }));
+      }
+      const outcome = result.value;
+      if (outcome.outcome === 'link') {
+        return redirect(res, oauthAppRedirect('x', returnUri, { linked: '1', handle: outcome.handle ?? '' }));
+      }
+      // An X account is usable the moment it exists; the prompt to bind a fallback
+      // gates records, not the account.
+      return redirect(res, oauthAppRedirect('x', returnUri, { code: outcome.oneTimeCode }));
+    } catch (error) {
+      if (isServiceBusyError(error)) {
+        return redirect(res, oauthAppRedirect('x', returnUri, { error: SERVICE_BUSY_ERROR }));
+      }
+      throw error;
     }
-    const outcome = result.value;
-    if (outcome.outcome === 'link') {
-      return redirect(res, oauthAppRedirect('x', returnUri, { linked: '1', handle: outcome.handle ?? '' }));
-    }
-    // An X account is usable the moment it exists; the prompt to bind a fallback
-    // gates records, not the account.
-    return redirect(res, oauthAppRedirect('x', returnUri, { code: outcome.oneTimeCode }));
   });
 
-  app.post('/auth/x/exchange', { ...exchangeInput }, async (req, res) => {
+  app.post('/auth/x/exchange', { config: { ipLimit: 'oauthExchange' }, ...exchangeInput }, async (req, res) => {
     const body = req.body;
     const result = await AccountService.completeProviderSignIn('x', body.code, {
       persistent: body.persistent === true,
@@ -393,7 +433,6 @@ export const authRoutes: HttpPlugin = async (app) => {
     // The content type is one of png/jpeg/webp by construction — `fetchAvatarImage`
     // refuses anything else — so nothing here can be served as HTML or SVG.
     return res.type(avatar.contentType).send(avatar.bytes);
-    return;
   });
 
   app.get('/auth/x/links', { config: { access: 'identity' } }, async (req, res) => {
@@ -417,7 +456,13 @@ export const authRoutes: HttpPlugin = async (app) => {
   // bind an account name and password while the social login still works, and
   // unlink later without ever being stranded.
 
-  app.post('/auth/credentials/bind', { config: { access: 'session' }, ...bindingInput }, async (req, res) => {
+  app.post('/auth/credentials/bind', {
+    config: { access: 'session' },
+    onRequest: async request => {
+      checkAccountLimit('password', authorized(request).userId);
+    },
+    ...bindingInput,
+  }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const result = await AccountService.bindCredentials(ctx, body.username, body.password, body.current_password);

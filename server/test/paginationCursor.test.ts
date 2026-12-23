@@ -98,6 +98,9 @@ test('paging with same-instant records does not silently drop any', async () => 
     page = await read(last.taken_at, last.id);
   }
 
+  const emptyBefore = await read('');
+  assert.equal(emptyBefore.length, 1, 'empty before= must be treated as omitted, not epoch 0');
+
   const missing = ids.map((n) => `dose:transfem:${n}`).filter((id) => !seen.has(id));
   assert.equal(
     seen.size,

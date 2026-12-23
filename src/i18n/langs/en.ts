@@ -68,6 +68,7 @@ const PACK: LangPack = {
     "core.err.bad_credentials": "Incorrect username, password, or code.",
     "core.err.locked": "Too many failed attempts. Wait a few minutes and try again.",
     "core.err.rate_limited": "Too many attempts from this network. Wait a moment.",
+    "core.err.unavailable": "The server is busy right now. Please try again in a moment.",
     "core.err.oauth_unavailable": "{provider} sign-in is not available on this server.",
     "core.err.network": "Could not reach the server. Check your connection.",
     "core.err.generic": "Something went wrong. Try again.",

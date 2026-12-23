@@ -62,6 +62,10 @@ const BindCredentials: React.FC<BindCredentialsProps> = ({ session, onDone }) =>
     } catch (err) {
       if (err instanceof CoreAuthError && err.kind === 'username_taken') {
         setUsernameError(t('core.bind.taken'));
+      } else if (err instanceof CoreAuthError && err.kind === 'rate_limited') {
+        setError(t('core.err.rate_limited'));
+      } else if (err instanceof CoreAuthError && err.kind === 'unavailable') {
+        setError(t('core.err.unavailable'));
       } else {
         setError(err instanceof CoreAuthError ? err.message : t('core.err.generic'));
       }

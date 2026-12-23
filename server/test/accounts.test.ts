@@ -788,3 +788,27 @@ test('revoking the initiating session cancels an unfinished provider link', asyn
     x.restore();
   }
 });
+
+test('/auth/credentials/bind enforces per-account password rate limit', async () => {
+  const account = await createAccount();
+  resetRateLimits();
+  try {
+    for (let i = 0; i < 10; i++) {
+      const res = await call(
+        base,
+        '/auth/credentials/bind',
+        json({ username: account.username, password: 'new-password-1234', current_password: 'wrong-password' }, account.token),
+      );
+      assert.equal(res.status, 400, `attempt ${i + 1} should fail before rate limit`);
+    }
+    const limited = await call(
+      base,
+      '/auth/credentials/bind',
+      json({ username: account.username, password: 'new-password-1234', current_password: 'wrong-password' }, account.token),
+    );
+    assert.equal(limited.status, 429);
+    assert.equal(limited.body.code, 'RATE_LIMITED');
+  } finally {
+    resetRateLimits();
+  }
+});

@@ -14,6 +14,7 @@ import { supportersRoutes } from './supporters.ts';
 declare module 'fastify' {
   interface FastifyContextConfig {
     rawWebhook?: boolean;
+    methodNotAllowed?: boolean;
     access?: keyof typeof accessChecks;
     ipLimit?: keyof typeof ipLimits;
   }

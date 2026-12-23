@@ -113,7 +113,7 @@ async function main(): Promise<void> {
       `hrt-server: public=${config.publicOrigin} api=${config.apiOrigin} x_login=${config.x ? 'on' : 'off'}
 `,
     );
-    await startServer(config.port);
+    const app = await startServer(config.port);
     // Supplementary push only runs when a service account is configured; the
     // scanner is a no-op otherwise, so a deployment that opted out spins no timer.
     startPushScanner();
@@ -124,12 +124,20 @@ async function main(): Promise<void> {
       process.stdout.write(`hrt-server: Afdian sponsor sync on (${minutes}-minute poll)\n`);
       startAfdianSync(minutes * 60_000);
     }
-    // Drain in-flight queries on shutdown instead of severing connections.
+    // Stop accepting new HTTP requests before draining the DB pool on shutdown.
+    let shuttingDown = false;
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => {
-        void getPool()
-          .end()
-          .finally(() => process.exit(0));
+        if (shuttingDown) return;
+        shuttingDown = true;
+        void app
+          .close()
+          .catch(() => undefined)
+          .finally(() =>
+            getPool()
+              .end()
+              .finally(() => process.exit(0)),
+          );
       });
     }
     return;

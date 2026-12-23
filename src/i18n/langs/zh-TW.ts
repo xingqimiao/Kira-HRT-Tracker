@@ -972,6 +972,7 @@ const PACK: LangPack = {
     "core.err.bad_credentials": "使用者名稱、密碼或驗證碼不正確。",
     "core.err.locked": "失敗次數過多，請等待幾分鐘後再試。",
     "core.err.rate_limited": "此網路的嘗試次數過多，請稍後再試。",
+    "core.err.unavailable": "伺服器目前較忙，請稍後再試。",
     "core.err.oauth_unavailable": "此伺服器未啟用 {provider} 登入。",
     "core.err.network": "無法連線到伺服器，請檢查網路。",
     "core.err.generic": "出了點問題，請再試一次。",

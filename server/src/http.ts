@@ -60,9 +60,6 @@ export function createApp() {
   app.addHook('preValidation', async request => {
     if (request.body === undefined && request.routeOptions.schema?.body) request.body = {};
   });
-  app.addHook('onRoute', route => {
-    route.schema = { headers: requestHeaders, ...route.schema };
-  });
   registerResponseHeaders(app);
   app.addHook('onRequest', async request => {
     // Identity and IP hooks run before Fastify's normal validation phase.
@@ -73,14 +70,18 @@ export function createApp() {
     }
   });
 
-  // Reserve capacity before authentication or body reads. Only the two
-  // lightweight probes and completed CORS preflights bypass this budget.
-  app.addHook('onRequest', async (request, reply) => {
+  // Reserve capacity in preHandler (after rate limits, auth, body parsing and
+  // schema validation) so slow request bodies cannot starve active handlers.
+  // Only GET/HEAD on the two lightweight probes bypass this budget.
+  app.addHook('preHandler', async (request, reply) => {
     const route = request.routeOptions.url;
-    if (route === prefix + '/health' || route === prefix + '/mcp/health') return;
+    const isProbeMethod = request.method === 'GET' || request.method === 'HEAD';
+    if (isProbeMethod && (route === prefix + '/health' || route === prefix + '/mcp/health')) return;
+    if (reply.raw.destroyed || reply.raw.closed || reply.raw.writableEnded) return;
     const release = requests.acquire(limits.httpConcurrency);
     reply.raw.once('finish', release);
     reply.raw.once('close', release);
+    if (reply.raw.destroyed || reply.raw.closed || reply.raw.writableEnded) release();
   });
 
   registerErrors(app);

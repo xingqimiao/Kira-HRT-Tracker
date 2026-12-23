@@ -120,7 +120,13 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
         navigate('home');
       } catch (error) {
         setPhase('failed');
-        setMessage(error instanceof CoreAuthError ? error.message : t('core.err.generic'));
+        if (error instanceof CoreAuthError && error.kind === 'unavailable') {
+          setMessage(t('core.err.unavailable'));
+        } else if (error instanceof CoreAuthError && error.kind === 'rate_limited') {
+          setMessage(t('core.err.rate_limited'));
+        } else {
+          setMessage(error instanceof CoreAuthError ? error.message : t('core.err.generic'));
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

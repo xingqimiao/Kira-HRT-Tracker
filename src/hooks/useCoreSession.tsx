@@ -162,11 +162,12 @@ function useCoreSessionState() {
         await coreAuth.summary(token);
         if (!cancelled) setState(s => ({ ...s, restoring: false }));
       } catch (error) {
-        // A lockout or a dead session both mean "sign in again"; a network failure
-        // means we cannot tell, so the token is kept and the app stays signed in
-        // until a request actually says otherwise.
-        const network = error instanceof CoreAuthError && error.kind === 'network';
-        if (!cancelled && !network) {
+        // A lockout or a dead session both mean "sign in again"; a network or
+        // transient 503 unavailability failure means we cannot tell, so the token
+        // is kept and the app stays signed in until a request actually says otherwise.
+        const transient = error instanceof CoreAuthError
+          && (error.kind === 'network' || error.kind === 'unavailable');
+        if (!cancelled && !transient) {
           // BUG-001 guard: a session adopted while this check was in flight must
           // survive — clear the stored session only when it is still the one this
           // check set out to verify, not one a concurrent sign-in has since landed.

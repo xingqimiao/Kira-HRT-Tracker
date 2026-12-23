@@ -233,6 +233,10 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
           return t('core.err.bad_credentials');
         case 'locked':
           return t('core.err.locked');
+        case 'rate_limited':
+          return t('core.err.rate_limited');
+        case 'unavailable':
+          return t('core.err.unavailable');
         case 'not_configured':
           return '此服务器未配置该第三方登录。';
         case 'network':

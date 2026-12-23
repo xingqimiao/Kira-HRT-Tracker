@@ -69,6 +69,7 @@ const PACK: LangPack = {
     "core.err.bad_credentials": "用户名、密码或验证码不正确。",
     "core.err.locked": "失败次数过多，请等待几分钟后重试。",
     "core.err.rate_limited": "此网络的尝试次数过多，请稍后再试。",
+    "core.err.unavailable": "服务器当前较忙，请稍后再试。",
     "core.err.oauth_unavailable": "此服务器未启用 {provider} 登录。",
     "core.err.network": "无法连接服务器，请检查网络。",
     "core.err.generic": "出了点问题，请重试。",

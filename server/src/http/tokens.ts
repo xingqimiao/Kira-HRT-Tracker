@@ -38,7 +38,7 @@ export const tokensRoutes: HttpPlugin = async (app) => {
     const ctx = authorized(req);
     const { id } = req.params;
     const body = req.body;
-    const name = typeof body.name === 'string' ? body.name.trim() || 'agent' : '';
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (name === '' || name.length > 64) return fail(res, 400, 'a name between 1 and 64 characters is required');
     const renamed = await AccountService.renameApiToken(ctx.userId, id, name);
     if (!renamed) return fail(res, 404, 'no such token');

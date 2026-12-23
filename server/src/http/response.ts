@@ -126,6 +126,7 @@ const CODE_BY_MESSAGE: Record<string, ApiCode> = {
   'no such record': 'NOT_FOUND',
   'no such supporter': 'NOT_FOUND',
   'no such pending supporter': 'NOT_FOUND',
+  'method not allowed; GET or HEAD on /health': 'METHOD_NOT_ALLOWED',
   'method not allowed; POST only on a stateless MCP endpoint': 'METHOD_NOT_ALLOWED',
   'method not allowed; GET on the MCP health route': 'METHOD_NOT_ALLOWED',
   'method not allowed; webhooks are POST only': 'METHOD_NOT_ALLOWED',

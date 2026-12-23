@@ -73,16 +73,34 @@ const applications: onRequestAsyncHookHandler = async request => {
   }
 };
 
+const mcp: onRequestAsyncHookHandler = async (request, reply) => {
+  const ip = clientIp(request);
+  const auth = request.headers.authorization;
+  const hasBearer = typeof auth === 'string' && auth.startsWith('Bearer ') && auth.slice(7).trim().length > 0;
+  const bucket = hasBearer ? `mcp-auth:${ip}` : `mcp-anon:${ip}`;
+  const max = hasBearer ? 240 : 20;
+  const retryAfter = hasBearer ? 10 : 60;
+  if (!rateLimited(bucket, max, 60_000)) return;
+  reply.header('Retry-After', String(retryAfter));
+  throw new RequestDenied(429, requestsMessage);
+};
+
 export const ipLimits = {
   register: ipLimit('register', 'register', attemptsMessage),
   login: ipLimit('login', 'login', attemptsMessage),
+  logout: ipLimit('logout', 60, requestsMessage, 60),
   // Both providers share one OAuth bucket sized like registration.
   oauthStart: ipLimit('oauth-start', 'register', attemptsMessage),
+  oauthCallback: ipLimit('oauth-callback', 30, requestsMessage, 60),
+  oauthExchange: ipLimit('oauth-exchange', 'login', attemptsMessage),
   deleteAccount: ipLimit('delete', 'login', attemptsMessage),
   rotate: ipLimit('rotate-ip', 'login', laterMessage),
   share: ipLimit('share', 'login', attemptsMessage),
   avatar: ipLimit('avatar', 300, requestsMessage, 60),
   stats: ipLimit('stats', 60, requestsMessage),
+  version: ipLimit('version', 60, requestsMessage, 60),
+  webhook: ipLimit('webhook', 120, requestsMessage, 60),
+  mcp,
   applications,
 };
 

@@ -156,6 +156,7 @@ const PACK: LangPack = {
     "core.err.bad_credentials": "ユーザー名、パスワード、またはコードが正しくありません。",
     "core.err.locked": "失敗が続いています。数分待ってからもう一度お試しください。",
     "core.err.rate_limited": "このネットワークからの試行が多すぎます。しばらくしてからもう一度お試しください。",
+    "core.err.unavailable": "サーバーが混み合っています。しばらくしてからもう一度お試しください。",
     "core.err.oauth_unavailable": "このサーバーでは {provider} ログインが有効になっていません。",
     "core.err.network": "サーバーに接続できません。ネットワークを確認してください。",
     "core.err.generic": "問題が発生しました。もう一度お試しください。",

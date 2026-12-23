@@ -26,6 +26,7 @@ export type CoreErrorKind =
   | 'invalid_credentials'
   | 'locked'
   | 'rate_limited'
+  | 'unavailable'
   | 'not_configured'
   | 'username_taken'
   | 'network'
@@ -48,6 +49,7 @@ export class CoreAuthError extends Error {
     readonly kind: CoreErrorKind,
     message: string,
     readonly status: number | null = null,
+    readonly retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = 'CoreAuthError';
@@ -74,6 +76,7 @@ const KIND_BY_CODE = new Map<ApiCode, CoreErrorKind>([
   ['INVALID_CREDENTIALS', 'invalid_credentials'],
   ['LOCKED', 'locked'],
   ['RATE_LIMITED', 'rate_limited'],
+  ['UNAVAILABLE', 'unavailable'],
   ['NOT_CONFIGURED', 'not_configured'],
   ['USERNAME_TAKEN', 'username_taken'],
 ]);
@@ -112,6 +115,7 @@ function classify(body: ApiErrorBody | undefined, status: number): CoreErrorKind
   if (raw.includes('username_taken')) return 'username_taken';
   if (raw.includes('invalid credentials')) return 'invalid_credentials';
   if (status === 429) return 'rate_limited';
+  if (status === 503) return 'unavailable';
   return 'unknown';
 }
 
@@ -153,7 +157,9 @@ async function request<T>(
       (typeof failure?.message === 'string' && failure.message !== '' ? failure.message : undefined)
       ?? (typeof failure?.error === 'string' && failure.error !== '' ? failure.error : undefined)
       ?? `Request failed (${res.status})`;
-    throw new CoreAuthError(kind, message, res.status);
+    const retryHeader = Number(res.headers.get('Retry-After'));
+    const retryAfterSeconds = Number.isFinite(retryHeader) && retryHeader > 0 ? Math.ceil(retryHeader) : null;
+    throw new CoreAuthError(kind, message, res.status, retryAfterSeconds);
   }
 
   return body as T;

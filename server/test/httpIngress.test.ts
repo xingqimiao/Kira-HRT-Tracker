@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { test } from 'node:test';
 import { AccountService } from '../src/accounts.ts';
+import { CapacityExceeded } from '../src/capacity.ts';
+import { resetVersionCacheForTesting } from '../src/http/public.ts';
 import type { AuthContext } from '../src/types.ts';
 import { getConfig, setConfigForTesting } from '../src/config.ts';
 import { createApp, startServer, resetRateLimits } from '../src/http.ts';
@@ -267,4 +269,205 @@ test('IP budget stops credential lookup before parsing a rotation body', async t
         assert.equal(response.statusCode, status);
     }
     assert.equal(resolve.mock.callCount(), 2);
+});
+
+test('every registered route declares access control or belongs to the audited public allowlist', async t => {
+    configureIngress();
+    const app = createApp();
+    const collected: { method: string; url: string; access?: string; methodNotAllowed?: boolean }[] = [];
+    app.addHook('onRoute', route => {
+        const methods = Array.isArray(route.method) ? route.method : [route.method];
+        for (const method of methods) {
+            collected.push({
+                method,
+                url: route.url,
+                access: route.config?.access,
+                methodNotAllowed: route.config?.methodNotAllowed,
+            });
+        }
+    });
+    t.after(() => app.close());
+    await app.ready();
+
+    assert.ok(collected.length >= 50, `expected full route table, got only ${collected.length}`);
+
+    const PUBLIC_ROUTES = new Set([
+        'GET /health',
+        'HEAD /health',
+        'GET /version',
+        'GET /mcp/health',
+        'GET /stats',
+        'POST /auth/register',
+        'POST /auth/login',
+        'POST /auth/logout',
+        'GET /auth/google/start',
+        'GET /auth/google/callback',
+        'POST /auth/google/exchange',
+        'GET /auth/x/start',
+        'GET /auth/x/callback',
+        'POST /auth/x/exchange',
+        'GET /auth/avatar/:id(^[0-9a-f-]{36}$)',
+        'POST /api/shares/access',
+        'GET /api/supporters',
+        'POST /api/supporters/apply',
+        'POST /api/supporters/kofi',
+        'POST /api/supporters/bmc',
+        'POST /api/supporters/afdian',
+        'POST /mcp',
+    ]);
+
+    for (const route of collected) {
+        if (route.method === 'OPTIONS' || route.methodNotAllowed) continue;
+        if (route.access) continue;
+        if (route.url.startsWith('/api/supporters/admin/')) continue;
+        const key = `${route.method} ${route.url}`;
+        assert.ok(
+            PUBLIC_ROUTES.has(key),
+            `unclassified route without config.access: ${key}`,
+        );
+    }
+});
+
+test('/health accepts only GET and HEAD and rejects POST before parsing body', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    assert.equal((await app.inject({ method: 'GET', url: '/health' })).statusCode, 200);
+    const head = await app.inject({ method: 'HEAD', url: '/health' });
+    assert.equal(head.statusCode, 200);
+    assert.equal(head.body, '');
+    const post = await app.inject({ method: 'POST', url: '/health', payload: '{' });
+    assert.equal(post.statusCode, 405);
+    assert.equal(post.json().code, 'METHOD_NOT_ALLOWED');
+});
+
+test('/mcp enforces stricter IP limit for anonymous requests while keeping authenticated bucket separate', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+    const payload = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    const headers = { 'content-type': 'application/json', accept: 'application/json' };
+
+    for (let i = 0; i < 20; i++) {
+        const res = await app.inject({ method: 'POST', url: '/mcp', remoteAddress: '198.51.100.10', headers, payload });
+        assert.equal(res.statusCode, 200, `anon request ${i + 1}`);
+    }
+    const blocked = await app.inject({ method: 'POST', url: '/mcp', remoteAddress: '198.51.100.10', headers, payload });
+    assert.equal(blocked.statusCode, 429);
+    assert.equal(blocked.headers['retry-after'], '60');
+
+    // A caller with a Bearer token from the same IP uses the authenticated bucket.
+    const authed = await app.inject({
+        method: 'POST', url: '/mcp', remoteAddress: '198.51.100.10',
+        headers: { ...headers, authorization: 'Bearer hrt_example_token' },
+        payload,
+    });
+    assert.equal(authed.statusCode, 200);
+});
+
+test('public auth/version routes enforce IP limits and /version deduplicates concurrent GitHub fetches', async t => {
+    configureIngress();
+    const app = createApp();
+    t.after(() => app.close());
+
+    // OAuth exchange shares the login-sized IP bucket (configured as 2 in configureIngress).
+    t.mock.method(AccountService, 'completeProviderSignIn', async () => ({
+        ok: false, error: 'this sign-in link expired or was already used',
+    }));
+    for (const status of [400, 400, 429]) {
+        const res = await app.inject({
+            method: 'POST', url: '/auth/google/exchange', remoteAddress: '198.51.100.20',
+            payload: { code: 'bad' },
+        });
+        assert.equal(res.statusCode, status);
+    }
+
+    // /version coalesces concurrent upstream GitHub release fetches (singleflight).
+    const prevCheck = process.env.SELF_HOST_UPDATE_CHECK;
+    const prevVersion = process.env.APP_VERSION;
+    process.env.SELF_HOST_UPDATE_CHECK = '1';
+    process.env.APP_VERSION = '2.6.0';
+    resetVersionCacheForTesting();
+    t.after(() => {
+        if (prevCheck === undefined) delete process.env.SELF_HOST_UPDATE_CHECK;
+        else process.env.SELF_HOST_UPDATE_CHECK = prevCheck;
+        if (prevVersion === undefined) delete process.env.APP_VERSION;
+        else process.env.APP_VERSION = prevVersion;
+        resetVersionCacheForTesting();
+    });
+
+    let fetchCount = 0;
+    const releaseFetch = Promise.withResolvers<void>();
+    t.mock.method(globalThis, 'fetch', async () => {
+        fetchCount++;
+        await releaseFetch.promise;
+        return Response.json([{ tag_name: 'self-host-v2.6.2', draft: false, html_url: 'https://github.com/example/r/2.6.2' }]);
+    });
+
+    const pending = Array.from({ length: 5 }, () =>
+        app.inject({ method: 'GET', url: '/version', remoteAddress: '198.51.100.21' }),
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    releaseFetch.resolve();
+    const responses = await Promise.all(pending);
+    assert.equal(fetchCount, 1);
+    for (const res of responses) {
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.json().latest, '2.6.2');
+        assert.equal(res.json().updateAvailable, true);
+    }
+});
+
+test('OAuth callbacks redirect back to the app on CapacityExceeded or DB pool timeout instead of returning raw JSON 503', async t => {
+    configureIngress();
+    setConfigForTesting({
+        ...getConfig(),
+        resources: {
+            httpConcurrency: 1,
+            requestTimeoutMs: 30_000,
+            poolTimeoutMs: 5_000,
+            passwordConcurrency: 4,
+            passwordQueueMax: 16,
+            passwordQueueTimeoutMs: 2_500,
+            oauthTimeoutMs: 10_000,
+            oauthConcurrency: 8,
+        },
+    });
+    const app = createApp();
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    app.get('/hold-callback-test', async () => {
+        started.resolve();
+        await finish.promise;
+        return { ok: true };
+    });
+    t.after(() => app.close());
+
+    // 1) Provider/callback throws CapacityExceeded or pg-pool timeout inside handler.
+    t.mock.method(AccountService, 'completeGoogleCallback', async () => {
+        throw new CapacityExceeded();
+    });
+    t.mock.method(AccountService, 'completeXCallback', async () => {
+        throw new Error('timeout exceeded when trying to connect');
+    });
+
+    const googleRes = await app.inject({ method: 'GET', url: '/auth/google/callback?code=abc' });
+    assert.equal(googleRes.statusCode, 302);
+    assert.match(String(googleRes.headers.location), /^https:\/\/hrt\.test\/auth\/google\/callback\?error=service\+busy/);
+
+    const xRes = await app.inject({ method: 'GET', url: '/auth/x/callback?code=abc' });
+    assert.equal(xRes.statusCode, 302);
+    assert.match(String(xRes.headers.location), /^https:\/\/hrt\.test\/auth\/x\/callback\?error=service\+busy/);
+
+    // 2) Global httpConcurrency full in preHandler also redirects back to the app.
+    const holder = app.inject({ method: 'GET', url: '/hold-callback-test' });
+    try {
+        await started.promise;
+        const saturated = await app.inject({ method: 'GET', url: '/auth/google/callback?code=abc' });
+        assert.equal(saturated.statusCode, 302);
+        assert.match(String(saturated.headers.location), /^https:\/\/hrt\.test\/auth\/google\/callback\?error=service\+busy/);
+    } finally {
+        finish.resolve();
+        await holder;
+    }
 });

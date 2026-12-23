@@ -64,9 +64,11 @@ export interface FcmConfig {
 
 const defaults = {
   httpConcurrency: 64,
-  requestTimeoutMs: 120_000,
+  requestTimeoutMs: 30_000,
   poolTimeoutMs: 5_000,
   passwordConcurrency: 4,
+  passwordQueueMax: 16,
+  passwordQueueTimeoutMs: 2_500,
   oauthTimeoutMs: 10_000,
   oauthConcurrency: 8,
 };
@@ -190,9 +192,19 @@ class ConfigError extends Error {
 }
 
 // Node timers above the signed 32-bit range can fire almost immediately.
-function resourceLimit(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
-  const value = positiveInt(env[name], fallback, name);
+function resourceLimit(env: NodeJS.ProcessEnv, name: string, fallback: number, allowZero = false): number {
+  const value = allowZero ? nonNegativeInt(env[name], fallback, name) : positiveInt(env[name], fallback, name);
   if (value > 2_147_483_647) throw new ConfigError(`${name} exceeds the supported range`);
+  return value;
+}
+
+/** Parse a non-negative integer from the environment, or the fallback when unset. */
+function nonNegativeInt(raw: string | undefined, fallback: number, name: string): number {
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new ConfigError(`${name} must be a non-negative integer (got ${raw})`);
+  }
   return value;
 }
 
@@ -473,6 +485,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       requestTimeoutMs: resourceLimit(env, 'HTTP_REQUEST_TIMEOUT_MS', defaults.requestTimeoutMs),
       poolTimeoutMs: resourceLimit(env, 'DB_CONNECTION_TIMEOUT_MS', defaults.poolTimeoutMs),
       passwordConcurrency: resourceLimit(env, 'PASSWORD_MAX_CONCURRENT', defaults.passwordConcurrency),
+      passwordQueueMax: resourceLimit(env, 'PASSWORD_QUEUE_MAX', defaults.passwordQueueMax, true),
+      passwordQueueTimeoutMs: resourceLimit(env, 'PASSWORD_QUEUE_TIMEOUT_MS', defaults.passwordQueueTimeoutMs),
       oauthTimeoutMs: resourceLimit(env, 'OAUTH_TIMEOUT_MS', defaults.oauthTimeoutMs),
       oauthConcurrency: resourceLimit(env, 'OAUTH_MAX_CONCURRENT', defaults.oauthConcurrency),
     },

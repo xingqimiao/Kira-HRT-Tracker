@@ -6,10 +6,9 @@ import { rejectOtherMethods, type HttpPlugin } from './route.ts';
 export const mcpRoutes: HttpPlugin = async (app) => {
   // --- MCP (Streamable HTTP) -------------------------------------------
   rejectOtherMethods(app, '/mcp', 'POST', 'method not allowed; POST only on a stateless MCP endpoint');
-  // Only the SDK owns a raw stream. Keep this parser scoped to this plugin.
-  app.removeAllContentTypeParsers();
-  app.addContentTypeParser('*', (_req, stream, done) => done(null, stream));
-  app.post('/mcp', async (req, reply) => {
+  // Fastify buffers and parses JSON with bodyLimit + prototype-pollution guards
+  // before preHandler, so slow request bodies cannot hold httpConcurrency slots.
+  app.post('/mcp', { config: { ipLimit: 'mcp' } }, async (req, reply) => {
     const token = bearer(req);
     const generation = restoreGeneration(req);
     const server = buildServer(makeBearerResolver(() => token, () => generation));
@@ -39,7 +38,7 @@ export const mcpRoutes: HttpPlugin = async (app) => {
     const namesJson = accept.includes('application/json');
     const namesSse = accept.includes('text/event-stream');
     if (namesJson !== namesSse) {
-      req.headers.accept = 'application/json, text/event-stream';
+      req.raw.headers.accept = 'application/json, text/event-stream';
     }
     reply.raw.on('close', () => {
       void transport.close();
@@ -52,7 +51,7 @@ export const mcpRoutes: HttpPlugin = async (app) => {
     }
     reply.hijack();
     try {
-      await transport.handleRequest(req.raw, reply.raw);
+      await transport.handleRequest(req.raw, reply.raw, req.body);
     } catch {
       reply.raw.destroy();
     }
