@@ -171,16 +171,10 @@ const mount = async () => {
         React.useEffect(() => {
             if (!nativeSplash) return;
             (window as unknown as { __HRT_SPLASH_DONE__?: boolean }).__HRT_SPLASH_DONE__ = true;
-            let raf2 = 0;
-            const raf1 = window.requestAnimationFrame(() => {
-                raf2 = window.requestAnimationFrame(() => {
-                    notifyNativeSplashReady();
-                });
+            const raf = window.requestAnimationFrame(() => {
+                notifyNativeSplashReady();
             });
-            return () => {
-                window.cancelAnimationFrame(raf1);
-                if (raf2) window.cancelAnimationFrame(raf2);
-            };
+            return () => window.cancelAnimationFrame(raf);
         }, [nativeSplash]);
 
         const finish = async (key: string) => {
@@ -201,7 +195,7 @@ const mount = async () => {
                     />
                 )}
                 <div
-                    style={{
+                    style={nativeSplash ? undefined : {
                         transform: revealed ? 'none' : 'scale(0.985)',
                         transition: 'transform 450ms cubic-bezier(0.2, 0, 0, 1)',
                     }}

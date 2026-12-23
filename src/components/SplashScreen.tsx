@@ -10,10 +10,10 @@ import {
 } from '../utils/vialLevel';
 
 const TARGET_FILL = 0.98;
-const FILL_MS = 550;
-/** Start cross-fading while the liquid is still rising near the top instead of pausing at full. */
-const EXIT_START_PROGRESS = 0.82;
-const EXIT_MS = 240;
+const FILL_MS = 400;
+/** Start cross-fading at 80% so the dissolve overlaps the tail of the fill. */
+const EXIT_START_PROGRESS = 0.80;
+const EXIT_MS = 200;
 const VIAL_WIDTH_PX = 90;
 const VIAL_HEIGHT_PX = 210;
 
@@ -68,8 +68,9 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ onReveal, onDone }) => {
         let exitTriggered = false;
         const tick = (now: number) => {
             const t = Math.min(1, (now - started) / FILL_MS);
-            setFraction(TARGET_FILL * t);
-            if (!exitTriggered && t >= EXIT_START_PROGRESS) {
+            const eased = (Math.cos((t + 1) * Math.PI) / 2) + 0.5;
+            setFraction(TARGET_FILL * eased);
+            if (!exitTriggered && TARGET_FILL * eased >= EXIT_START_PROGRESS) {
                 exitTriggered = true;
                 setLeaving(true);
                 onRevealRef.current?.();
@@ -97,7 +98,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ onReveal, onDone }) => {
             style={{
                 backgroundColor: 'var(--bg, var(--color-m3-surface))',
                 opacity: leaving ? 0 : 1,
-                transform: leaving ? 'scale(1.02)' : 'scale(1)',
+                transform: leaving ? 'scale(1.03)' : 'scale(1)',
                 pointerEvents: leaving ? 'none' : 'auto',
                 transition: `opacity ${EXIT_MS}ms cubic-bezier(0.2, 0, 0, 1), transform ${EXIT_MS}ms cubic-bezier(0.2, 0, 0, 1)`,
                 willChange: 'opacity, transform',

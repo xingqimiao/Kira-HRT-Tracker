@@ -175,6 +175,8 @@ const AppContent = () => {
 
     // The locked cold start plays the splash in index.tsx, before App may mount;
     // the flag keeps this overlay from replaying it on top of the unlock hand-over.
+    // On Android, HrtSplashOverlay owns the entire fill + GPU cross-dissolve natively
+    // over the already-opaque WebView, so WebView skips any duplicate fade/scale transition.
     const [splashDone, setSplashDone] = useState(
         () => !isNativeApp() || nativeSplash || Boolean((window as unknown as { __HRT_SPLASH_DONE__?: boolean }).__HRT_SPLASH_DONE__),
     );
@@ -187,16 +189,10 @@ const AppContent = () => {
 
     useEffect(() => {
         if (!nativeSplash) return;
-        let raf2 = 0;
-        const raf1 = window.requestAnimationFrame(() => {
-            raf2 = window.requestAnimationFrame(() => {
-                safeAreaBridge?.notifySplashReady?.();
-            });
+        const raf = window.requestAnimationFrame(() => {
+            safeAreaBridge?.notifySplashReady?.();
         });
-        return () => {
-            window.cancelAnimationFrame(raf1);
-            if (raf2) window.cancelAnimationFrame(raf2);
-        };
+        return () => window.cancelAnimationFrame(raf);
     }, [nativeSplash, safeAreaBridge]);
 
     // The medication-plan notifier reads today's doses through a getter, not a
@@ -670,9 +666,10 @@ const AppContent = () => {
             onDone={handleSplashDone}
         />
     ) : null;
-    // Keep the live app opaque beneath SplashScreen so SplashScreen's 450ms dissolve
-    // cross-fades straight into the UI without dipping through an empty background.
-    const revealStyle: React.CSSProperties = isNativeApp()
+    // Keep the live app opaque beneath the splash overlay (native HrtSplashOverlay or
+    // fallback SplashScreen) so a single GPU dissolve cross-fades straight into the UI
+    // with zero WebView jank and no blank-background dip.
+    const revealStyle: React.CSSProperties = isNativeApp() && !nativeSplash
         ? {
             transform: appRevealed ? 'none' : 'scale(0.985)',
             transition: 'transform 450ms var(--md-sys-motion-easing-emphasized-decelerate, cubic-bezier(0.2,0,0,1))',

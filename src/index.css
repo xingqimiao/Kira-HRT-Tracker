@@ -3460,3 +3460,35 @@ select,
     transform: none;
     transition: none;
 }
+
+/* ── Mobile Web container transform optimization ─────────────────────────────
+   Keep the exact M3E clip-path container morph intact, and leave Android APK
+   (`body.native-app`) and desktop (`body.desktop`) untouched. On mobile Web
+   browsers, isolate layout/paint and avoid per-frame `background-color`
+   repaints by letting `.m3e-ct-inner` hold static `var(--bg)` and cross-fade
+   via GPU `opacity` over `.m3e-ct`'s static trigger colour. */
+body:not(.desktop):not(.native-app) .m3e-ct {
+    contain: layout style paint;
+    transform: translateZ(0);
+    transition: clip-path .56s cubic-bezier(.05, .7, .1, 1);
+    will-change: clip-path, transform;
+}
+body:not(.desktop):not(.native-app) .m3e-ct.open {
+    background: var(--ct-bg, var(--pric));
+}
+body:not(.desktop):not(.native-app) .m3e-ct.out {
+    transition: clip-path .36s cubic-bezier(.05, .7, .1, 1);
+}
+body:not(.desktop):not(.native-app) .m3e-ct-inner {
+    background: var(--bg);
+    will-change: opacity, transform;
+    transition: opacity .12s ease, transform .12s ease;
+}
+body:not(.desktop):not(.native-app) .m3e-ct.open .m3e-ct-inner {
+    background: var(--bg);
+    transition: opacity .32s ease .08s, transform .32s ease .08s;
+}
+body:not(.desktop):not(.native-app) .m3e-ct.out .m3e-ct-inner {
+    background: var(--bg);
+    transition: opacity .14s ease, transform .14s ease;
+}

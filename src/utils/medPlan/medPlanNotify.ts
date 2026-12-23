@@ -181,6 +181,29 @@ function stableIntId(id: string): number {
     return (hash >>> 0) & 0x7fffffff;
 }
 
+/**
+ * Defer Android Tauri mobile-plugin IPC until after `window.load` + a short tick.
+ *
+ * On Tauri 2 Android, invoking `run_mobile_plugin` (such as `createChannel`) while
+ * `RustWebViewClient.onPageFinished -> Rust.onPageLoaded` is still running on the
+ * Android main thread can AB-BA deadlock on Tauri's internal WebviewManager mutex
+ * (IPC thread holds the lock waiting on the main thread; main thread waits on the
+ * lock inside `onPageLoaded`), causing a 5s startup ANR.
+ */
+let nativePageLoadedPromise: Promise<void> | null = null;
+function waitForNativePageLoaded(): Promise<void> {
+    if (typeof window === 'undefined' || !isNativeApp()) return Promise.resolve();
+    if (!nativePageLoadedPromise) {
+        const settle = () => new Promise<void>(resolve => window.setTimeout(resolve, 150));
+        nativePageLoadedPromise = document.readyState === 'complete'
+            ? settle()
+            : new Promise<void>(resolve => {
+                window.addEventListener('load', () => { void settle().then(resolve); }, { once: true });
+            });
+    }
+    return nativePageLoadedPromise;
+}
+
 /** Serialises the reschedules so two of them can never interleave. */
 let rescheduleChain: Promise<boolean> = Promise.resolve(false);
 
@@ -196,6 +219,7 @@ export async function reschedulePlanNotifications(request = false): Promise<bool
 }
 
 async function rescheduleOnce(request: boolean): Promise<boolean> {
+    await waitForNativePageLoaded();
     // The plans can have changed since the last push (add, edit, delete, account
     // switch); the background transports need the current labels before a nudge
     // can arrive.
@@ -300,11 +324,13 @@ export async function requestWebPlanNotificationPermission(): Promise<boolean> {
  */
 export async function isPlanNotificationGranted(): Promise<boolean> {
     if (!isNativeApp()) return isWebPlanNotificationPermission();
+    await waitForNativePageLoaded();
     try { return await isPermissionGranted(); } catch { return false; }
 }
 
 export async function requestPlanNotificationPermission(): Promise<boolean> {
     if (!isNativeApp()) return requestWebPlanNotificationPermission();
+    await waitForNativePageLoaded();
     try {
         if (await isPermissionGranted()) return true;
         return (await requestPermission()) === 'granted';

@@ -9,31 +9,37 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
+import android.view.animation.AccelerateDecelerateInterpolator
 
 /**
- * Native launch overlay shown immediately from `MainActivity.onCreate()`.
+ * Pure-native launch overlay shown immediately from `MainActivity.onCreate()`.
  *
  * Aligns 1:1 with `@drawable/launch_splash_vial` (5dp per 18x42 pixel-art unit,
- * centered in the window) and fills the vial linearly over 550ms while the WebView,
- * JS bundle, and secure store finish booting underneath.
+ * centered in the window), fills the vial linearly over 550ms while the WebView
+ * boots underneath, then dissolves via RenderThread GPU `ViewPropertyAnimator`
+ * over the already-opaque WebView so the splash fades out and the main UI fades
+ * in simultaneously without touching WebView CSS transitions.
  */
 class HrtSplashOverlay(context: Context) : View(context) {
   companion object {
+    private const val TAG = "HrtSplash"
     private const val CANVAS_W = 18f
     private const val CANVAS_H = 42f
     private const val UNIT_DP = 5f
     private const val TARGET_FILL = 0.98f
-    private const val PRIMARY_FILL = 0.82f
-    private const val CREEP_FILL = 0.96f
-    private const val PRIMARY_FILL_MS = 600L
-    private const val CREEP_FILL_MS = 1400L
-    private const val EXIT_DURATION_MS = 240L
+    /** Crisp ease-in-out fill (400ms) handing off into a 200ms dissolve at 80%. */
+    private const val FILL_DURATION_MS = 400L
+    /** Begin dissolving at 80% so the final 18% settles smoothly inside the cross-fade. */
+    private const val EXIT_START_FILL = 0.80f
+    /** Crisp symmetric ease-in-out GPU dissolve over the opaque WebView underneath. */
+    private const val EXIT_DURATION_MS = 200L
     private const val SAFETY_TIMEOUT_MS = 4500L
+    private const val EXIT_SAFETY_MARGIN_MS = 300L
 
     private const val PREFS_NAME = "hrt-prefs"
     private const val THEME_KEY = "app-theme"
@@ -54,14 +60,28 @@ class HrtSplashOverlay(context: Context) : View(context) {
   }
   private val clipPath = Path()
 
+  private val createdAtMs = SystemClock.uptimeMillis()
   private var fillFraction = 0f
   private var animStarted = false
-  private var animDone = false
+  private var exitReady = false
   private var webReady = false
   private var dismissed = false
-  private var animator: ValueAnimator? = null
-  private val safetyRunnable = Runnable { markWebReady() }
+  private var detached = false
+  private var fillAnimator: ValueAnimator? = null
+  private val safetyRunnable = Runnable {
+    Log.i(TAG, "safetyTimeout +${elapsedMs()}ms")
+    exitReady = true
+    webReady = true
+    maybeDismiss()
+  }
+  private val exitFallbackRunnable = Runnable {
+    Log.i(TAG, "exitFallback +${elapsedMs()}ms")
+    detachSelf()
+  }
+  private val exitStartRunnable = Runnable { startExitAnimation() }
   private val startRunnable = Runnable { startFillAnimation() }
+
+  private fun elapsedMs(): Long = SystemClock.uptimeMillis() - createdAtMs
 
   private fun resolveIsDark(ctx: Context): Boolean {
     val saved = try {
@@ -90,12 +110,13 @@ class HrtSplashOverlay(context: Context) : View(context) {
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    Log.i(TAG, "attached +${elapsedMs()}ms reduced=${isReducedMotion()}")
     postDelayed(safetyRunnable, SAFETY_TIMEOUT_MS)
 
     if (isReducedMotion()) {
       fillFraction = TARGET_FILL
       animStarted = true
-      animDone = true
+      exitReady = true
       invalidate()
       maybeDismiss()
       return
@@ -105,33 +126,31 @@ class HrtSplashOverlay(context: Context) : View(context) {
   }
 
   private fun startFillAnimation() {
-    if (animStarted || dismissed || !isAttachedToWindow) return
+    if (animStarted || dismissed || detached || !isAttachedToWindow) return
     animStarted = true
-    animator = ValueAnimator.ofFloat(0f, PRIMARY_FILL).apply {
-      duration = PRIMARY_FILL_MS
-      interpolator = LinearInterpolator()
+    Log.i(TAG, "fillStart +${elapsedMs()}ms")
+    fillAnimator = ValueAnimator.ofFloat(0f, TARGET_FILL).apply {
+      duration = FILL_DURATION_MS
+      interpolator = AccelerateDecelerateInterpolator()
       addUpdateListener { anim ->
         fillFraction = anim.animatedValue as Float
         invalidate()
+        if (!exitReady && fillFraction >= EXIT_START_FILL) {
+          exitReady = true
+          Log.i(TAG, "exitThreshold +${elapsedMs()}ms fill=${"%.2f".format(fillFraction)} webReady=$webReady")
+          maybeDismiss()
+        }
       }
       addListener(object : AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: Animator) {
-          if (dismissed || !isAttachedToWindow) return
-          animDone = true
-          if (webReady) {
+          if (detached || !isAttachedToWindow) return
+          fillFraction = TARGET_FILL
+          invalidate()
+          fillAnimator = null
+          if (!exitReady) {
+            exitReady = true
+            Log.i(TAG, "fillEnd +${elapsedMs()}ms webReady=$webReady")
             maybeDismiss()
-          } else {
-            // Keep creeping smoothly upward while WebView finishes booting so the
-            // liquid never stalls visibly at full before fading out.
-            animator = ValueAnimator.ofFloat(fillFraction, CREEP_FILL).apply {
-              duration = CREEP_FILL_MS
-              interpolator = DecelerateInterpolator(2.2f)
-              addUpdateListener { creep ->
-                fillFraction = creep.animatedValue as Float
-                invalidate()
-              }
-              start()
-            }
           }
         }
       })
@@ -140,51 +159,76 @@ class HrtSplashOverlay(context: Context) : View(context) {
   }
 
   override fun onDetachedFromWindow() {
+    detached = true
     removeCallbacks(safetyRunnable)
+    removeCallbacks(exitFallbackRunnable)
+    removeCallbacks(exitStartRunnable)
     removeCallbacks(startRunnable)
-    animator?.cancel()
-    animator = null
+    fillAnimator?.cancel()
+    fillAnimator = null
+    animate().cancel()
     super.onDetachedFromWindow()
   }
 
   fun markWebReady() {
     if (webReady) return
     webReady = true
+    Log.i(TAG, "webReady +${elapsedMs()}ms fill=${"%.2f".format(fillFraction)} exitReady=$exitReady")
     maybeDismiss()
   }
 
   private fun maybeDismiss() {
-    if (dismissed || !animDone || !webReady) return
+    if (dismissed || detached || !exitReady || !webReady) return
     dismissed = true
     removeCallbacks(safetyRunnable)
 
     if (isReducedMotion()) {
-      (parent as? ViewGroup)?.removeView(this)
+      detachSelf()
       return
     }
 
-    // Finish rising smoothly into TARGET_FILL during the fade-out so the hand-off
-    // happens while the liquid is still moving upward.
-    animator?.cancel()
-    animator = ValueAnimator.ofFloat(fillFraction, TARGET_FILL).apply {
-      duration = EXIT_DURATION_MS
-      interpolator = DecelerateInterpolator(1.5f)
-      addUpdateListener { anim ->
-        fillFraction = anim.animatedValue as Float
-        invalidate()
-      }
-      start()
-    }
+    // Start on the next vsync frame right at ~80% fill so the remaining 18%
+    // finishes smoothly inside the RenderThread dissolve.
+    postOnAnimation(exitStartRunnable)
+  }
 
+  private fun startExitAnimation() {
+    if (detached || !isAttachedToWindow) return
+
+    Log.i(TAG, "exitStart +${elapsedMs()}ms fill=${"%.2f".format(fillFraction)} duration=${EXIT_DURATION_MS}ms")
+
+    // Hard fallback so an interrupted/cancelled animator can never leave the
+    // overlay stuck semi-transparent over the live WebView.
+    postDelayed(exitFallbackRunnable, EXIT_DURATION_MS + EXIT_SAFETY_MARGIN_MS)
+
+    // RenderThread-driven dissolve: smooth 60/120fps alpha+scale while the last
+    // ~18% of the linear fill finishes effortlessly underneath.
     animate()
       .alpha(0f)
-      .scaleX(1.02f)
-      .scaleY(1.02f)
+      .scaleX(1.04f)
+      .scaleY(1.04f)
       .setDuration(EXIT_DURATION_MS)
+      .setInterpolator(AccelerateDecelerateInterpolator())
       .withEndAction {
-        (parent as? ViewGroup)?.removeView(this@HrtSplashOverlay)
+        Log.i(TAG, "exitEnd +${elapsedMs()}ms")
+        detachSelf()
       }
       .start()
+  }
+
+  private fun detachSelf() {
+    if (detached) return
+    detached = true
+    removeCallbacks(safetyRunnable)
+    removeCallbacks(exitFallbackRunnable)
+    removeCallbacks(exitStartRunnable)
+    removeCallbacks(startRunnable)
+    fillAnimator?.cancel()
+    fillAnimator = null
+    animate().cancel()
+    alpha = 0f
+    visibility = GONE
+    (parent as? ViewGroup)?.removeView(this)
   }
 
   override fun onDraw(canvas: Canvas) {

@@ -1,13 +1,12 @@
 {
-  "version": "2.6.1",
-  "versionCode": 2006001,
-  "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.1-release.apk",
-  "sha256": "A57B8ED01712F5128FE008BC28F07BAD5EDCC2FC1A77B554997D61084AD8DEB4",
+  "version": "2.6.2",
+  "versionCode": 2006002,
+  "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.2-release.apk",
+  "sha256": "98C518DFF5950652FD8DEA58B9AFE7475C2BF570F2304FD7B2AC1ECE399C2C89",
   "notes": [
-    "Android 原生库支持 16KB 内存页对齐，消除 Android 15+ 兼容性提示。",
-    "优化开屏动画衔接：充盈过程平滑过渡至主界面，消除顶部停顿；修正状态栏通知小图标比例。",
-    "重构记录页批量选择交互：点击「选择」时右下角悬浮按钮直接拉伸变形为全选与删除工具条，并恢复新增记录容器展开动画。",
-    "统一主页近期剂量与记录页列表排版与基线对齐，精简给药方式括号英文并将等效剂量优化为 ≈ mg E2/T 显示。",
-    "新增 Ko-fi 赞助支持，完成前后端 shared 领域层与服务端路由/账户模块架构重构，修复依赖安全告警。"
+    "服务端迁移至 Fastify 5 + TypeBox 1.4，新增并发过载保护（503 + Retry-After）、全路由限流、密码有界队列与前端 503 会话保护。",
+    "修复冷启动时通知插件与 WebView 页面加载竞态导致的偶发 ANR 卡死问题。",
+    "重构 Android 开屏为纯原生 RenderThread GPU 溶解（400ms 慢-快-慢充盈 + 80% 起 200ms 淡出），整体轻快丝滑且保留退场兜底清理。",
+    "优化手机 Web 端新增用药等全屏容器展开动画的绘制性能，并修复自托管 Dockerfile 未复制 shared/ 目录的问题。"
   ]
 }
