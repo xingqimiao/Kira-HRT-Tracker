@@ -361,11 +361,24 @@ GitHub 两个 Packages 是网页及 HTTPS 的 `kira-hrt-web` 和后端 `kira-hrt
 
 ## 贡献者
 
-感谢所有为本项目提交代码、文档与反馈的贡献者：
+感谢所有为本项目提交代码、文档与反馈的贡献者（上游项目的贡献者见上方「上游与致谢」）：
 
-<a href="https://github.com/xingqimiao/Kira-HRT-Tracker/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=xingqimiao/Kira-HRT-Tracker" alt="Contributors" />
-</a>
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/xingqimiao">
+        <img src="https://github.com/xingqimiao.png?size=96" width="56" height="56" alt="xingqimiao" /><br />
+        <sub><b>xingqimiao</b></sub>
+      </a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/YELANDAOKONG">
+        <img src="https://github.com/YELANDAOKONG.png?size=96" width="56" height="56" alt="YELANDAOKONG" /><br />
+        <sub><b>YELANDAOKONG</b></sub>
+      </a>
+    </td>
+  </tr>
+</table>
 
 ## 许可
 
