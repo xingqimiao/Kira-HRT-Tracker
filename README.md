@@ -29,6 +29,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 - [自行托管](#自行托管)
 - [安全与隐私](#安全与隐私)
 - [上游与致谢](#上游与致谢)
+- [贡献者](#贡献者)
 - [许可](#许可)
 
 ---
@@ -357,6 +358,14 @@ GitHub 两个 Packages 是网页及 HTTPS 的 `kira-hrt-web` 和后端 `kira-hrt
 也感谢 [Transmtf Team](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker) 在算法上的扩展，以及 [MtF.wiki](https://mtf.wiki/)（CC BY-SA 4.0）与 [Transfeminine Science](https://transfemscience.org/) 提供的剂量与监测参考——**引用其公开的结论与数字，未转载其内容**。
 
 完整许可清单在 **[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md)**，应用内「设置 → 关于 → 开源许可」也逐条列明。运行时依赖的许可由 `scripts/gen-licences.mjs` 自动生成，不手工维护。
+
+## 贡献者
+
+感谢所有为本项目提交代码、文档与反馈的贡献者：
+
+<a href="https://github.com/xingqimiao/Kira-HRT-Tracker/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=xingqimiao/Kira-HRT-Tracker" alt="Contributors" />
+</a>
 
 ## 许可
 
