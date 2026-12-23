@@ -174,3 +174,32 @@ jobs:
         shell: bash
         run: |
           gh release create "$GITHUB_REF_NAME" dist-self-host/releases/*.tar.gz dist-self-host/releases/*.sha256 dist-self-host/releases/images.txt --verify-tag --latest=false --title "Kira HRT self-hosted ${GITHUB_REF_NAME#self-host-v}" --notes "Web/PWA self-hosted distribution. Read the bundled deployment and key-backup instructions before starting. images.txt pins the published image digests."
+      - name: Update README self-hosted release links
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#self-host-v}"
+          git fetch origin rewrite
+          git checkout -B rewrite origin/rewrite
+          VERSION="$VERSION" node -e '
+            const fs = require("node:fs");
+            const v = process.env.VERSION;
+            for (const file of ["README.md", "README.en.md"]) {
+              let text = fs.readFileSync(file, "utf8");
+              text = text
+                .replace(/\[下载 \d+\.\d+\.\d+ 部署包\]\(https:\/\/github\.com\/xingqimiao\/Kira-HRT-Tracker\/releases\/download\/self-host-v\d+\.\d+\.\d+\/kira-hrt-self-host-\d+\.\d+\.\d+\.tar\.gz\)/g,
+                  `[下载 ${v} 部署包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v${v}/kira-hrt-self-host-${v}.tar.gz)`)
+                .replace(/(或升级命令切到 )\d+\.\d+\.\d+( 即可)/g, `$1${v}$2`)
+                .replace(/\[Download the \d+\.\d+\.\d+ archive\]\(https:\/\/github\.com\/xingqimiao\/Kira-HRT-Tracker\/releases\/download\/self-host-v\d+\.\d+\.\d+\/kira-hrt-self-host-\d+\.\d+\.\d+\.tar\.gz\)/g,
+                  `[Download the ${v} archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v${v}/kira-hrt-self-host-${v}.tar.gz)`)
+                .replace(/(Existing instances upgrade to )\d+\.\d+\.\d+( with)/g, `$1${v}$2`);
+              fs.writeFileSync(file, text);
+            }
+          '
+          if ! git diff --quiet README.md README.en.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md README.en.md
+            git commit -m "docs(readme): update self-hosted release links to ${VERSION}"
+            git push origin rewrite
+          fi
