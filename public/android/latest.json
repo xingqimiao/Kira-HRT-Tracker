@@ -1,12 +1,11 @@
 {
-  "version": "2.6.2",
-  "versionCode": 2006002,
-  "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.2-release.apk",
-  "sha256": "98C518DFF5950652FD8DEA58B9AFE7475C2BF570F2304FD7B2AC1ECE399C2C89",
+  "version": "2.6.3",
+  "versionCode": 2006003,
+  "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.3-release.apk",
+  "sha256": "D7AD2F8D77CFE4069E8BF3660EE8C1CFCD68D12AF29B8C88A285A2ACB6967DC0",
   "notes": [
-    "服务端迁移至 Fastify 5 + TypeBox 1.4，新增并发过载保护（503 + Retry-After）、全路由限流、密码有界队列与前端 503 会话保护。",
-    "修复冷启动时通知插件与 WebView 页面加载竞态导致的偶发 ANR 卡死问题。",
-    "重构 Android 开屏为纯原生 RenderThread GPU 溶解（400ms 慢-快-慢充盈 + 80% 起 200ms 淡出），整体轻快丝滑且保留退场兜底清理。",
-    "优化手机 Web 端新增用药等全屏容器展开动画的绘制性能，并修复自托管 Dockerfile 未复制 shared/ 目录的问题。"
+    "修复概览页首帧绘制时 PK 模拟延迟一帧导致短暂闪现「0 pg/ml / 暂无记录」的问题。",
+    "概览页新增轻量云同步状态胶囊：仅在同步耗时超过 250ms 或实际拉取到其他设备变更时优雅显现，避免无变化时频繁打扰，同时让远端曲线更新有清晰反馈。",
+    "优化手机 Web 端新增用药等容器展开动画的首帧平滑度，消除 1 帧顿挫。"
   ]
 }
