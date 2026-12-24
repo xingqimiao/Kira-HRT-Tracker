@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useMemo, useCallback } from 'react';
 import {
     DoseEvent,
     Route,
@@ -38,14 +38,9 @@ export function usePkSimulation({
     isTransmasc,
     currentTime,
 }: UsePkSimulationParams) {
-    const [simulation, setSimulation] = useState<SimulationResult | null>(null);
-
-    useEffect(() => {
-        if (events.length > 0) {
-            setSimulation(activeEngine.runSimulation(events, weight));
-        } else {
-            setSimulation(null);
-        }
+    const simulation = useMemo<SimulationResult | null>(() => {
+        if (events.length === 0) return null;
+        return activeEngine.runSimulation(events, weight);
     }, [events, weight, pkParams, activeEngine]);
 
     const calibration = useMemo(() => {

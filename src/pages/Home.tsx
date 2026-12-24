@@ -2,7 +2,7 @@ import { useDeviceTimeZone } from '../hooks/useDeviceTimeZone';
 import { ReminderAdjustment } from '../components/ReminderAdjustment';
 import React from 'react';
 import Icon from '../components/Icon';
-import { Info, Share2, AlertTriangle, TriangleWarning, X, Bookmark } from '../icons';
+import { Info, Share2, AlertTriangle, TriangleWarning, X, Bookmark, Check } from '../icons';
 import { DoseEvent, ExtraKey, Route, SimulationResult, LabResult, AntiandrogenChartMode, getDoseAdvisory, getHormoneLevelAdvisory, isTestosteroneLab, isEstradiolLab, isMonitoringOnlyLab, modelledEvents, antiandrogenReading } from '../../logic';
 import ResultChart from '../components/ResultChart';
 import FitText from '../components/FitText';
@@ -26,6 +26,7 @@ import {
 } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 import { categoryForEster, modeOf } from '../components/dose_form/catalog';
+import type { CoreSyncStatus } from '../hooks/useCoreSync';
 
 interface HomeProps {
     t: (key: string) => string;
@@ -67,6 +68,10 @@ interface HomeProps {
     /** The shell's FAB opens this sheet; the page owns its content. */
     quickRecordOpen: boolean;
     onQuickRecordClose: () => void;
+    /** Background cloud sync state, surfaced as a subtle pill while syncing. */
+    syncStatus?: CoreSyncStatus;
+    /** Bumps when a cloud sync applies remote changes locally. */
+    syncRemoteRevision?: number;
 }
 
 /** Route → the sprite icon on a dose row. */
@@ -121,6 +126,8 @@ const Home: React.FC<HomeProps> = ({
     hideAA,
     quickRecordOpen,
     onQuickRecordClose,
+    syncStatus,
+    syncRemoteRevision = 0,
 }) => {
     const isDarkMode = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     const [isEstimateInfoOpen, setIsEstimateInfoOpen] = React.useState(false);
@@ -140,6 +147,71 @@ const Home: React.FC<HomeProps> = ({
     React.useEffect(() => {
         if (!quickRecordOpen) setArmedTemplate(null);
     }, [quickRecordOpen]);
+
+    // Show a subtle header pill only when a sync takes >250ms OR actually pulls
+    // remote changes from another device — fast no-op syncs stay completely quiet.
+    const [pillMode, setPillMode] = React.useState<'syncing' | 'synced' | null>(null);
+    const [pillVisible, setPillVisible] = React.useState(false);
+    const prevSyncRef = React.useRef<CoreSyncStatus | undefined>(undefined);
+    const shownForSyncRef = React.useRef(false);
+    const lastRemoteRevRef = React.useRef(syncRemoteRevision);
+    const hadRemoteChangeRef = React.useRef(false);
+
+    if (syncRemoteRevision !== lastRemoteRevRef.current) {
+        lastRemoteRevRef.current = syncRemoteRevision;
+        hadRemoteChangeRef.current = true;
+    }
+
+    React.useEffect(() => {
+        const prev = prevSyncRef.current;
+        prevSyncRef.current = syncStatus;
+
+        if (syncStatus === 'syncing') {
+            shownForSyncRef.current = false;
+            let raf = 0;
+            const delayTimer = window.setTimeout(() => {
+                shownForSyncRef.current = true;
+                setPillMode('syncing');
+                raf = window.requestAnimationFrame(() => setPillVisible(true));
+            }, 250);
+            return () => {
+                window.clearTimeout(delayTimer);
+                if (raf) window.cancelAnimationFrame(raf);
+            };
+        }
+
+        if (prev === 'syncing' && syncStatus === 'synced') {
+            const wasShown = shownForSyncRef.current;
+            const hasRemote = hadRemoteChangeRef.current;
+            shownForSyncRef.current = false;
+            hadRemoteChangeRef.current = false;
+            if (!wasShown && !hasRemote) return;
+
+            setPillMode('synced');
+            let raf = 0;
+            if (wasShown) {
+                setPillVisible(true);
+            } else {
+                raf = window.requestAnimationFrame(() => setPillVisible(true));
+            }
+            let unmountTimer = 0;
+            const hideTimer = window.setTimeout(() => {
+                setPillVisible(false);
+                unmountTimer = window.setTimeout(() => setPillMode(null), 260);
+            }, 1500);
+            return () => {
+                if (raf) window.cancelAnimationFrame(raf);
+                window.clearTimeout(hideTimer);
+                if (unmountTimer) window.clearTimeout(unmountTimer);
+            };
+        }
+
+        shownForSyncRef.current = false;
+        hadRemoteChangeRef.current = false;
+        setPillVisible(false);
+        const unmountTimer = window.setTimeout(() => setPillMode(null), 260);
+        return () => window.clearTimeout(unmountTimer);
+    }, [syncStatus]);
     const { isTransmasc } = useHRTMode();
     const { lang } = useTranslation();
     const shareCopy = getShareCopy(lang);
@@ -397,7 +469,30 @@ const Home: React.FC<HomeProps> = ({
                 onClose={() => setUndo(null)}
             />
 
-            <h1>{t('nav.home')}</h1>
+            <div className="hrow">
+                <h1>{t('nav.home')}</h1>
+                {pillMode && (
+                    <span
+                        className={`sync-pill${pillVisible ? ' in' : ''}${pillMode === 'synced' ? ' synced' : ''}`}
+                        role="status"
+                        aria-live="polite"
+                    >
+                        <span className="sync-pill-ic" aria-hidden="true">
+                            <span className={`sync-pill-glyph${pillMode === 'syncing' ? ' on' : ''}`}>
+                                <svg className="spin" viewBox="0 0 24 24">
+                                    <circle cx="12" cy="12" r="9" />
+                                </svg>
+                            </span>
+                            <span className={`sync-pill-glyph${pillMode === 'synced' ? ' on' : ''}`}>
+                                <Icon icon={Check} size={13} />
+                            </span>
+                        </span>
+                        <span key={pillMode} className="sync-pill-label">
+                            {t(pillMode === 'syncing' ? 'sync.status.syncing' : 'sync.status.synced')}
+                        </span>
+                    </span>
+                )}
+            </div>
 
             {planState.overdue && (
                 <div

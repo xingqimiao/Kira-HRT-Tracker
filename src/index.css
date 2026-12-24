@@ -3492,3 +3492,68 @@ body:not(.desktop):not(.native-app) .m3e-ct.out .m3e-ct-inner {
     background: var(--bg);
     transition: opacity .14s ease, transform .14s ease;
 }
+
+/* ── Overview background sync pill ───────────────────────────────────────── */
+.sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    flex: none;
+    background: var(--sch);
+    color: var(--var);
+    opacity: 0;
+    transform: translateY(4px) scale(.96);
+    pointer-events: none;
+    transition:
+        opacity .22s var(--spring-effects),
+        transform .28s var(--spring-settled),
+        background-color .28s var(--spring-effects),
+        color .28s var(--spring-effects);
+}
+.sync-pill.in {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+.sync-pill.synced {
+    background: var(--okc);
+    color: var(--ok);
+}
+.sync-pill-ic {
+    position: relative;
+    width: 13px;
+    height: 13px;
+    flex: none;
+    display: grid;
+    place-items: center;
+}
+.sync-pill-glyph {
+    position: absolute;
+    inset: 0;
+    width: 13px;
+    height: 13px;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transform: scale(.65);
+    transition:
+        opacity .2s var(--spring-effects),
+        transform .26s var(--spring-settled);
+}
+.sync-pill-glyph.on {
+    opacity: 1;
+    transform: scale(1);
+}
+.sync-pill-glyph .spin {
+    width: 13px;
+    height: 13px;
+    display: block;
+}
+.sync-pill-label {
+    display: inline-block;
+    animation: m3eSwap .22s var(--spring-settled) both;
+}

@@ -863,6 +863,8 @@ const AppContent = () => {
                             hideAA={hideAA}
                             quickRecordOpen={quickRecordOpen}
                             onQuickRecordClose={() => setQuickRecordOpen(false)}
+                            syncStatus={coreSyncState.status}
+                            syncRemoteRevision={coreSyncState.remoteRevision}
                         />
                     )}
 

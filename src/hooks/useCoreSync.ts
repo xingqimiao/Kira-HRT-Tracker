@@ -117,6 +117,8 @@ export interface RestorePreview {
 export interface CoreSyncState {
   status: CoreSyncStatus;
   lastSyncedAt: number | null;
+  /** Increments whenever a sync applies remote changes from the cloud into local state. */
+  remoteRevision: number;
   syncNow: () => Promise<void>;
   /**
    * Replace the account with `state` — the "overwrite the cloud" half of an import.
@@ -227,6 +229,7 @@ export const useCoreSync = ({
   pkEngine,
 }: Options): CoreSyncState => {
   const [status, setStatus] = useState<CoreSyncStatus>('off');
+  const [remoteRevision, setRemoteRevision] = useState(0);
   // Persisted per account: "last synced" is a fact about this device, and losing it
   // on reload made the sync card look like it had never run.
   const lastSyncKey = userId ? `hrt-last-sync-${userId}` : null;
@@ -429,6 +432,7 @@ export const useCoreSync = ({
         if (!stillMine()) return;
         const adopted = normalizeSyncState(remoteState);
         applyRemoteRef.current(adopted);
+        setRemoteRevision((n) => n + 1);
         writeSyncCursor(cursorKey, {
           version: read.syncVersion,
           identities: identitiesOf(toLocalPayload(adopted)),
@@ -463,6 +467,9 @@ export const useCoreSync = ({
       if (merged.localChanged || plansChanged || timezoneChanged) {
         if (!stillMine()) return;
         applyRemoteRef.current(merged.merged);
+        if (merged.localChanged) {
+          setRemoteRevision((n) => n + 1);
+        }
       }
 
       // The read's watermark is about reads, not writes: storing it here is safe even
@@ -595,6 +602,7 @@ export const useCoreSync = ({
           if (!stillMine()) return;
           const adopted = normalizeSyncState(read.payload);
           applyRemoteRef.current(adopted);
+          setRemoteRevision((n) => n + 1);
           writeSyncCursor(cursorKey, {
             version: read.syncVersion,
             identities: identitiesOf(toLocalPayload(adopted)),
@@ -818,6 +826,7 @@ export const useCoreSync = ({
           if (!stillMine()) return { ok: false, reason: 'error' };
           const adopted = normalizeSyncState(fresh.payload);
           applyRemoteRef.current(adopted);
+          setRemoteRevision((n) => n + 1);
           writeSyncCursor(cursorKey, {
             version: fresh.syncVersion,
             identities: identitiesOf(toLocalPayload(adopted)),
@@ -871,5 +880,5 @@ export const useCoreSync = ({
     await run(true);
   }, [clearRetry, run]);
 
-  return { status, lastSyncedAt, syncNow, accountIncomplete, restoreAvailable, restoreToCloud, previewRestore };
+  return { status, lastSyncedAt, remoteRevision, syncNow, accountIncomplete, restoreAvailable, restoreToCloud, previewRestore };
 };
