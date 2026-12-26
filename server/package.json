@@ -13,10 +13,10 @@
     "test": "node --import ./resolve-hook.mjs --test test/*.test.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "fastify": "^5.12.10",
-    "oci-common": "^2.150.0",
-    "oci-keymanagement": "^2.150.0",
+    "oci-common": "^2.150.1",
+    "oci-keymanagement": "^2.150.1",
     "pg": "^8.13.1",
     "typebox": "^1.4.10"
   },
