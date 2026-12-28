@@ -194,7 +194,7 @@ An independent **Docker Compose v2 distribution** (Linux `amd64` / `arm64`) incl
 - **[LAN / NAS deployment](deploy/self-host/LAN.en.md)** (fixed IP + local CA)
 - **[Maintenance, backup & upgrade](deploy/self-host/MAINTENANCE.en.md)** · **[Deployment index](deploy/self-host/README.en.md)**
 
-[Download the 2.6.2 archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.2/kira-hrt-self-host-2.6.2.tar.gz). `kira-hrt-web` and `kira-hrt-api` images pull automatically from GitHub Packages. Existing instances upgrade to 2.6.2 with `check-update` / `update` or the maintenance guide. Custom OCI/systemd notes: [`server/DEPLOY.md`](server/DEPLOY.md).
+[Download the 2.6.4 archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.4/kira-hrt-self-host-2.6.4.tar.gz). `kira-hrt-web` and `kira-hrt-api` images pull automatically from GitHub Packages. Existing instances upgrade to 2.6.4 with `check-update` / `update` or the maintenance guide. Custom OCI/systemd notes: [`server/DEPLOY.md`](server/DEPLOY.md).
 
 ---
 

@@ -190,7 +190,7 @@ node_modules/.bin/tauri android build --apk --target aarch64
 - **[局域网 / NAS 部署](deploy/self-host/LAN.md)**（固定 IP + 本地证书）
 - **[维护、备份与升级指南](deploy/self-host/MAINTENANCE.md)** · **[部署总入口](deploy/self-host/README.md)**
 
-[下载 2.6.2 部署包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.2/kira-hrt-self-host-2.6.2.tar.gz)。镜像 `kira-hrt-web` 与 `kira-hrt-api` 由 GitHub Packages 自动拉取；已有实例按维护文档的 `check-update` / `update` 或升级命令切到 2.6.2 即可。OCI/systemd 定制部署见 [旧部署手册](server/DEPLOY.md)。
+[下载 2.6.4 部署包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.4/kira-hrt-self-host-2.6.4.tar.gz)。镜像 `kira-hrt-web` 与 `kira-hrt-api` 由 GitHub Packages 自动拉取；已有实例按维护文档的 `check-update` / `update` 或升级命令切到 2.6.4 即可。OCI/systemd 定制部署见 [旧部署手册](server/DEPLOY.md)。
 
 ---
 
