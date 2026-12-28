@@ -3493,67 +3493,67 @@ body:not(.desktop):not(.native-app) .m3e-ct.out .m3e-ct-inner {
     transition: opacity .14s ease, transform .14s ease;
 }
 
-/* ── Overview background sync pill ───────────────────────────────────────── */
-.sync-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
+/* ── Overview background sync indicator (M3E contained circular badge) ────── */
+body.desktop .home-hrow {
+    justify-content: flex-start;
+    gap: 12px;
+}
+body.desktop .home-hrow h1 {
+    margin-bottom: 0;
+}
+.sync-badge {
+    position: relative;
+    width: 38px;
+    height: 38px;
     border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.2;
+    display: grid;
+    place-items: center;
     flex: none;
-    background: var(--sch);
-    color: var(--var);
+    background: var(--pric);
+    color: var(--pri);
     opacity: 0;
-    transform: translateY(4px) scale(.96);
+    transform: scale(.6);
     pointer-events: none;
+    will-change: opacity, transform;
     transition:
         opacity .22s var(--spring-effects),
-        transform .28s var(--spring-settled),
+        transform .34s var(--spring-settled),
         background-color .28s var(--spring-effects),
         color .28s var(--spring-effects);
 }
-.sync-pill.in {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+body.desktop .sync-badge {
+    width: 36px;
+    height: 36px;
 }
-.sync-pill.synced {
-    background: var(--okc);
-    color: var(--ok);
-}
-.sync-pill-ic {
-    position: relative;
-    width: 13px;
-    height: 13px;
-    flex: none;
-    display: grid;
-    place-items: center;
-}
-.sync-pill-glyph {
-    position: absolute;
-    inset: 0;
-    width: 13px;
-    height: 13px;
-    display: grid;
-    place-items: center;
-    opacity: 0;
-    transform: scale(.65);
-    transition:
-        opacity .2s var(--spring-effects),
-        transform .26s var(--spring-settled);
-}
-.sync-pill-glyph.on {
+.sync-badge.in {
     opacity: 1;
     transform: scale(1);
 }
-.sync-pill-glyph .spin {
-    width: 13px;
-    height: 13px;
-    display: block;
+.sync-badge.out {
+    opacity: 0;
+    transform: scale(.72);
+    transition:
+        opacity .24s var(--spring-leaving),
+        transform .26s var(--spring-leaving),
+        background-color .24s var(--spring-effects),
+        color .24s var(--spring-effects);
 }
-.sync-pill-label {
-    display: inline-block;
-    animation: m3eSwap .22s var(--spring-settled) both;
+.sync-badge.synced {
+    background: var(--okc);
+    color: var(--ok);
+}
+.sync-badge-glyph {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transform: scale(.55);
+    transition:
+        opacity .2s var(--spring-effects),
+        transform .28s var(--spring-settled);
+}
+.sync-badge-glyph.on {
+    opacity: 1;
+    transform: scale(1);
 }

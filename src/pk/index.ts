@@ -71,6 +71,8 @@ import type {
     CalibrationHistoryMode,
     CalibrationResult,
     CalibrationPoint,
+    CalibrationRouteKey,
+    RouteCalibrationSummary,
 } from '../../logic';
 
 // ---------------------------------------------------------------------------
@@ -375,6 +377,38 @@ type CalibrationResultWithBaseline = CalibrationResult & {
     offsetFn: (timeH: number) => number;
 };
 
+const VENDOR_ROUTE_ORDER: readonly CalibrationRouteKey[] = [
+    'injection', 'oral', 'transdermal',
+];
+
+function vendorRouteKey(ev: DoseEvent): CalibrationRouteKey | null {
+    const ester = String(ev.ester);
+    if (ester === 'CPA' || ester === 'SPIRO' || ester === 'BICAL' || ester === 'T' || ester === 'TC' || ester === 'TE' || ester === 'TU') {
+        return null;
+    }
+    const route = String(ev.route);
+    if (route === 'injection') return 'injection';
+    if (route === 'oral' || route === 'sublingual') return 'oral';
+    if (route === 'gel' || route === 'patchApply' || route === 'patchRemove') return 'transdermal';
+    return null;
+}
+
+function vendorActiveRoutes(events: readonly DoseEvent[]): CalibrationRouteKey[] {
+    const present = new Set<CalibrationRouteKey>();
+    for (const ev of events) {
+        if (String(ev.route) === 'patchRemove') continue;
+        const rk = vendorRouteKey(ev);
+        if (rk) present.add(rk);
+    }
+    return VENDOR_ROUTE_ORDER.filter(k => present.has(k));
+}
+
+function vendorInterpOrZero(sim: VSimulationResult, t: number): number {
+    if (!sim.timeH.length || t < sim.timeH[0]) return 0;
+    const v = vendorInterpE2(sim, t);
+    return v !== null && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
 export function computeCalibration(
     baselineSim: SimulationResult | null,
     events: DoseEvent[],
@@ -382,6 +416,7 @@ export function computeCalibration(
     results: LabResult[],
     method: CalibrationMethod = 'mipd',
     historyMode: CalibrationHistoryMode = 'retrospective',
+    routeIsolation: boolean = true,
 ): CalibrationResultWithBaseline {
     const points = calibrationPoints(baselineSim, results);
     const nUnknown = results.filter(r =>
@@ -389,7 +424,7 @@ export function computeCalibration(
     const identity: CalibrationResultWithBaseline = {
         method, factorFn: () => 1, offsetFn: () => 0, scale: 1, kMul: 1, halfLifeDeltaPct: 0,
         n: points.length, nBaseline: 0, nUnknown, fitErrPct: null, points,
-        baselinePGmL: 0, baselineOnly: false,
+        baselinePGmL: 0, baselineOnly: false, routes: [], uncalibratedRoutes: [],
     };
     if (method === 'off' || !baselineSim || events.length === 0 || points.length === 0) return identity;
 
@@ -400,7 +435,8 @@ export function computeCalibration(
 
     // The same horizon the baseline simulation used: a shorter grid here would
     // compare labs against a frozen tail and recover a factor from it.
-    const vendorSim = vendorRunSimulation(adapted, { endTimeH: simulationEndTimeH() });
+    const endTimeH = simulationEndTimeH();
+    const vendorSim = vendorRunSimulation(adapted, { endTimeH });
     if (!vendorSim) return identity;
     // Pre-dose draws are the only input that may set the endogenous baseline.
     // They must reach the EKF so it subtracts the baseline from post-dose
@@ -423,13 +459,13 @@ export function computeCalibration(
     // Post-dose observations are exactly the reported points: same filter, so
     // `n` and the observations that drive theta cannot drift apart.
     const baselineIds = new Set(baselineLabs.map(l => l.id));
+    const postDosePoints = points.filter(p => !baselineIds.has(p.id));
     const labs: VLabResult[] = [
         ...baselineLabs,
-        ...points
-            .filter(p => !baselineIds.has(p.id))
-            .map(p => ({ id: p.id, timeH: p.timeH, concValue: p.obs, unit: 'pg/ml' as const })),
+        ...postDosePoints.map(p => ({ id: p.id, timeH: p.timeH, concValue: p.obs, unit: 'pg/ml' as const })),
     ];
     const theirMode: CalibrationMode = historyMode === 'forward' ? 'causal' : 'retrospective';
+    const routeKeys = vendorActiveRoutes(events);
 
     // Split the vendor's adjusted curve into the two terms it is made of:
     // `e2Adjusted = baseline + populationDrug × exp(theta)`. The multiplier stays
@@ -437,28 +473,198 @@ export function computeCalibration(
     // trough), and the baseline travels through an explicit additive term.
     let factorSeries: number[] | null = null;
     let baselineSeries: number[] | null = null;
+    let routesSummary: RouteCalibrationSummary[] = [];
+    let uncalibratedRoutes: CalibrationRouteKey[] = [];
 
     try {
-        // One entry point for all three estimators. OU used to call the low-level
-        // filter here, which skipped two things the vendor's own pipeline does:
-        // it subtracts the endogenous baseline before learning and adds it back
-        // on output, and it applies the log-normal Jensen term. With a pre-dose
-        // lab the hand-rolled call learned a ratio from total E2 (including
-        // baseline) and then under-corrected the drug curve by 18-25%; at a
-        // trough it lost the baseline entirely.
-        const state = replayPersonalModel(adapted, labs);
-        const out = computeSimulationWithCI(
-            vendorSim, adapted, state, true, labs, model, false, theirMode,
-        );
-        if (out.e2Adjusted.length === vendorSim.timeH.length) {
-            baselineSeries = out.baseline.length === vendorSim.timeH.length
-                ? out.baseline
-                : out.e2Adjusted.map(() => 0);
-            factorSeries = out.e2Adjusted.map((adj, i) => {
-                const base = vendorSim.concPGmL_E2[i];
-                const drug = Math.max(0, adj - baselineSeries![i]);
-                return base > 1e-9 ? drug / base : 1;
-            });
+        // Multi-route isolation: prevent a scale learned on one route (e.g.
+        // sublingual EV with E1 assay bias) from inflating an uncalibrated new
+        // route (e.g. scrotal gel). Each route with dominant lab evidence runs
+        // its own vendor personal model; unseen routes stay at ×1.00.
+        let usedPerRoute = false;
+        if (routeIsolation && routeKeys.length >= 2) {
+            const routeSims: (VSimulationResult | null)[] = [];
+            const routeAdapted: (VDoseEvent[] | null)[] = [];
+            const simEndH = vendorSim.timeH[vendorSim.timeH.length - 1] ?? endTimeH;
+            for (const rk of routeKeys) {
+                const subEvents = events.filter(ev => {
+                    const k = vendorRouteKey(ev);
+                    return k === rk;
+                });
+                const subAdapted = adaptEvents(subEvents, bodyWeightKG);
+                routeAdapted.push(subAdapted);
+                routeSims.push(subAdapted ? vendorRunSimulation(subAdapted, { endTimeH: simEndH }) : null);
+            }
+
+            if (routeSims.every(s => s !== null)) {
+                const sims = routeSims as VSimulationResult[];
+                const assignedLabs: VLabResult[][] = routeKeys.map(() => []);
+                const labCounts = new Array<number>(routeKeys.length).fill(0);
+                const mixedPoints: { p: typeof postDosePoints[number]; contrib: number[]; total: number }[] = [];
+
+                for (const p of postDosePoints) {
+                    const contrib = sims.map(s => vendorInterpOrZero(s, p.timeH));
+                    const total = contrib.reduce((a, b) => a + b, 0);
+                    if (total <= 1e-9) continue;
+                    let bestR = -1, bestShare = 0;
+                    for (let r = 0; r < routeKeys.length; r++) {
+                        const share = contrib[r] / total;
+                        if (share > bestShare) { bestShare = share; bestR = r; }
+                    }
+                    if (bestR >= 0 && bestShare >= 0.7) {
+                        // Subtract any small uncalibrated residual from other routes so the
+                        // dominant route's calibrator sees only its own E2 contribution.
+                        const otherPred = total - contrib[bestR];
+                        const adjObs = Math.max(p.obs - otherPred, 1e-6);
+                        assignedLabs[bestR].push({ id: p.id, timeH: p.timeH, concValue: adjObs, unit: 'pg/ml' as const });
+                        labCounts[bestR]++;
+                    } else if (bestR >= 0) {
+                        mixedPoints.push({ p, contrib, total });
+                    }
+                }
+
+                if (labCounts.some(c => c > 0)) {
+                    usedPerRoute = true;
+                    // Compute shared pre-dose baseline once from baselineLabs if present.
+                    if (baselineLabs.length > 0) {
+                        const bState = replayPersonalModel(adapted, baselineLabs);
+                        const bOut = computeSimulationWithCI(
+                            vendorSim, adapted, bState, true, baselineLabs, model, false, theirMode,
+                        );
+                        baselineSeries = bOut.baseline.length === vendorSim.timeH.length
+                            ? bOut.baseline
+                            : vendorSim.timeH.map(() => 0);
+                    } else {
+                        baselineSeries = vendorSim.timeH.map(() => 0);
+                    }
+
+                    const fitRoute = (r: number): { fn: (t: number) => number; scale: number } => {
+                        if (assignedLabs[r].length === 0) return { fn: () => 1, scale: 1 };
+                        const rLabs = [...baselineLabs, ...assignedLabs[r]];
+                        const rState = replayPersonalModel(routeAdapted[r]!, rLabs);
+                        const rOut = computeSimulationWithCI(
+                            sims[r], routeAdapted[r]!, rState, true, rLabs, model, false, theirMode,
+                        );
+                        if (rOut.e2Adjusted.length === sims[r].timeH.length) {
+                            const rBase = rOut.baseline.length === sims[r].timeH.length
+                                ? rOut.baseline
+                                : rOut.e2Adjusted.map(() => 0);
+                            const rFac = rOut.e2Adjusted.map((adj, i) => {
+                                const base = sims[r].concPGmL_E2[i];
+                                const drug = Math.max(0, adj - rBase[i]);
+                                return base > 1e-9 ? Math.min(1e6, Math.max(1e-6, drug / base)) : 1;
+                            });
+                            const fn = (t: number) => gridAt(sims[r].timeH, rFac, t) ?? 1;
+                            const atR = assignedLabs[r].map(l => fn(l.timeH)).filter(v => Number.isFinite(v) && v > 0);
+                            const scale = atR.length
+                                ? Math.exp(atR.reduce((a, v) => a + Math.log(v), 0) / atR.length)
+                                : 1;
+                            return { fn, scale };
+                        }
+                        return { fn: () => 1, scale: 1 };
+                    };
+
+                    const routeFactorFns: ((t: number) => number)[] = routeKeys.map(() => () => 1);
+                    const routeScales: number[] = routeKeys.map(() => 1);
+                    // Pass 1: fit routes that have pure (>= 70% share) labs.
+                    for (let r = 0; r < routeKeys.length; r++) {
+                        if (assignedLabs[r].length === 0) continue;
+                        const fitted = fitRoute(r);
+                        routeFactorFns[r] = fitted.fn;
+                        routeScales[r] = fitted.scale;
+                    }
+
+                    // Pass 2: attribute any mixed-route labs instead of silently dropping them —
+                    // subtract calibrated routes' scaled contributions and assign the residual
+                    // to the dominant uncalibrated route (or dominant overall route).
+                    if (mixedPoints.length > 0) {
+                        const pass2Routes = new Set<number>();
+                        for (const { p, contrib } of mixedPoints) {
+                            let targetR = -1;
+                            let bestUncal = 0;
+                            for (let r = 0; r < routeKeys.length; r++) {
+                                if (labCounts[r] === 0 && contrib[r] > bestUncal) {
+                                    bestUncal = contrib[r];
+                                    targetR = r;
+                                }
+                            }
+                            if (targetR < 0) {
+                                let bestAll = 0;
+                                for (let r = 0; r < routeKeys.length; r++) {
+                                    if (contrib[r] > bestAll) { bestAll = contrib[r]; targetR = r; }
+                                }
+                            }
+                            if (targetR < 0) continue;
+                            let otherCal = 0;
+                            for (let r = 0; r < routeKeys.length; r++) {
+                                if (r === targetR) continue;
+                                otherCal += contrib[r] * routeFactorFns[r](p.timeH);
+                            }
+                            const adjObs = Math.max(p.obs - otherCal, 1e-6);
+                            assignedLabs[targetR].push({ id: p.id, timeH: p.timeH, concValue: adjObs, unit: 'pg/ml' as const });
+                            labCounts[targetR]++;
+                            pass2Routes.add(targetR);
+                        }
+                        for (const r of pass2Routes) {
+                            const fitted = fitRoute(r);
+                            routeFactorFns[r] = fitted.fn;
+                            routeScales[r] = fitted.scale;
+                        }
+                    }
+
+                    factorSeries = vendorSim.timeH.map((t, i) => {
+                        const base = vendorSim.concPGmL_E2[i];
+                        if (base <= 1e-9) return 1;
+                        let calSum = 0;
+                        let rawSum = 0;
+                        for (let r = 0; r < routeKeys.length; r++) {
+                            const c = vendorInterpOrZero(sims[r], t);
+                            rawSum += c;
+                            calSum += c * routeFactorFns[r](t);
+                        }
+                        return rawSum > 1e-9 ? calSum / rawSum : 1;
+                    });
+
+                    routesSummary = routeKeys.map((rk, r) => ({
+                        route: rk,
+                        scale: routeScales[r],
+                        labs: labCounts[r],
+                        calibrated: labCounts[r] > 0,
+                    }));
+
+                    const nowH = Date.now() / 3600000;
+                    const nowContrib = sims.map(s => vendorInterpOrZero(s, nowH));
+                    const nowTotal = nowContrib.reduce((a, b) => a + b, 0);
+                    if (nowTotal > 1) {
+                        uncalibratedRoutes = routeKeys.filter((_, r) =>
+                            labCounts[r] === 0 && nowContrib[r] / nowTotal >= 0.1);
+                    }
+                }
+            }
+        }
+
+        if (!usedPerRoute) {
+            // One entry point for all three estimators. OU used to call the low-level
+            // filter here, which skipped two things the vendor's own pipeline does:
+            // it subtracts the endogenous baseline before learning and adds it back
+            // on output, and it applies the log-normal Jensen term. With a pre-dose
+            // lab the hand-rolled call learned a ratio from total E2 (including
+            // baseline) and then under-corrected the drug curve by 18-25%; at a
+            // trough it lost the baseline entirely.
+            const state = replayPersonalModel(adapted, labs);
+            const out = computeSimulationWithCI(
+                vendorSim, adapted, state, true, labs, model, false, theirMode,
+            );
+            if (out.e2Adjusted.length === vendorSim.timeH.length) {
+                baselineSeries = out.baseline.length === vendorSim.timeH.length
+                    ? out.baseline
+                    : out.e2Adjusted.map(() => 0);
+                factorSeries = out.e2Adjusted.map((adj, i) => {
+                    const base = vendorSim.concPGmL_E2[i];
+                    const drug = Math.max(0, adj - baselineSeries![i]);
+                    return base > 1e-9 ? drug / base : 1;
+                });
+            }
         }
     } catch {
         // A calibration that cannot be estimated is not a failure of the curve: the
@@ -481,6 +687,10 @@ export function computeCalibration(
     const scale = atLabs.length
         ? Math.exp(atLabs.reduce((a, r) => a + Math.log(r), 0) / atLabs.length)
         : 1;
+
+    if (routesSummary.length === 0 && routeKeys.length === 1) {
+        routesSummary = [{ route: routeKeys[0], scale, labs: points.length, calibrated: true }];
+    }
 
     // Fit error: log-space RMSE between each lab and the calibrated prediction.
     const errs: number[] = [];
@@ -511,6 +721,8 @@ export function computeCalibration(
         baselineOnly: false,
         fitErrPct,
         points,
+        routes: routesSummary,
+        uncalibratedRoutes,
     };
 }
 

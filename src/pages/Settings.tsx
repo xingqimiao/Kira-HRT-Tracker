@@ -7,6 +7,7 @@ import {
     CalendarDays,
     Check,
     ChevronRight,
+    CircleOff,
     Clock3,
     CodeFile,
     Coffee,
@@ -47,6 +48,7 @@ import {
     CalibrationMethod,
     CalibrationHistoryMode,
     CalibrationResult,
+    CalibrationRouteKey,
     CALIBRATION_METHODS,
     CALIBRATION_HISTORY_MODES,
     getRecheckReminders,
@@ -91,6 +93,7 @@ import {
 import {
     AdaptiveSheet,
     ConnectedButtonGroup,
+    CookiePolygon,
     HeaderBack,
     SegmentedList,
     SegmentedListItem,
@@ -158,6 +161,9 @@ interface SettingsProps {
     setCalibrationMethod: (m: CalibrationMethod) => void;
     calibrationHistoryMode: CalibrationHistoryMode;
     setCalibrationHistoryMode: (m: CalibrationHistoryMode) => void;
+    /** Opt-in per-route calibration isolation (injection / oral / transdermal). */
+    calibrationRouteIsolation: boolean;
+    setCalibrationRouteIsolation: (enabled: boolean) => void;
     /** The current fit, shown beside the choices as the live result. */
     calibration: CalibrationResult;
     /** Bumped by the shell when the user taps a tab, resetting mobile drill-in to the hub. */
@@ -247,6 +253,7 @@ const Settings: React.FC<SettingsProps> = ({
     pkEngine, setPkEngine, engineInUse,
     calibrationMethod, setCalibrationMethod,
     calibrationHistoryMode, setCalibrationHistoryMode,
+    calibrationRouteIsolation, setCalibrationRouteIsolation,
     calibration,
     doseTemplates, labResults,
     resetSignal = 0,
@@ -260,6 +267,46 @@ const Settings: React.FC<SettingsProps> = ({
     // Bumped on every method change so the preview replays its morph instead of
     // sitting on the previous curve.
     const [calibrationReplay, setCalibrationReplay] = React.useState(0);
+    // Optimistic UI mirror for the route-isolation switch so the thumb and
+    // collapsible route breakdown animate on frame 1 while PK recalibration
+    // runs in a deferred transition without blocking the tap frame.
+    const [routeIsoUi, setRouteIsoUi] = React.useState(calibrationRouteIsolation);
+    const routeIsoTimerRef = React.useRef<number | null>(null);
+    const pendingRouteIsoRef = React.useRef<boolean | null>(null);
+    const setRouteIsoLatestRef = React.useRef(setCalibrationRouteIsolation);
+    setRouteIsoLatestRef.current = setCalibrationRouteIsolation;
+    const lastCalRoutesRef = React.useRef(calibration.routes);
+    if (calibration.routes && calibration.routes.length > 0) {
+        lastCalRoutesRef.current = calibration.routes;
+    }
+    useEffect(() => {
+        if (pendingRouteIsoRef.current !== null) return;
+        setRouteIsoUi(calibrationRouteIsolation);
+    }, [calibrationRouteIsolation]);
+    useEffect(() => () => {
+        if (routeIsoTimerRef.current !== null) {
+            window.clearTimeout(routeIsoTimerRef.current);
+            routeIsoTimerRef.current = null;
+        }
+        if (pendingRouteIsoRef.current !== null) {
+            const pending = pendingRouteIsoRef.current;
+            pendingRouteIsoRef.current = null;
+            setRouteIsoLatestRef.current(pending);
+        }
+    }, []);
+    const handleToggleRouteIsolation = (next: boolean) => {
+        setRouteIsoUi(next);
+        pendingRouteIsoRef.current = next;
+        if (routeIsoTimerRef.current !== null) window.clearTimeout(routeIsoTimerRef.current);
+        routeIsoTimerRef.current = window.setTimeout(() => {
+            routeIsoTimerRef.current = null;
+            const committed = pendingRouteIsoRef.current;
+            pendingRouteIsoRef.current = null;
+            if (committed !== null) {
+                React.startTransition(() => setRouteIsoLatestRef.current(committed));
+            }
+        }, 300);
+    };
     const isDesktop = useMediaQuery(DESKTOP_QUERY);
     const [cat, setCat] = useState<SettingsCat>(_savedCat);
     const [mobileView, setMobileView] = useState<MobileView>(_savedMobileView);
@@ -871,29 +918,161 @@ const Settings: React.FC<SettingsProps> = ({
                 label={t('cal.method')}
             />
 
-            <div className="flex flex-col gap-2">
-                <p className="section-title">{t('cal.history')}</p>
-                <ConnectedButtonGroup
-                    options={CALIBRATION_HISTORY_MODES.map(m => ({ value: m, label: t(`cal.${m}`) }))}
-                    value={calibrationHistoryMode}
-                    onChange={(next) => {
-                        setCalibrationHistoryMode(next);
-                        setCalibrationReplay(n => n + 1);
-                    }}
-                    label={t('cal.history')}
-                />
-            </div>
+            {calibrationMethod !== 'off' && (
+                <div className="flex flex-col gap-2">
+                    <p className="lab" style={{ margin: '2px 4px 0' }}>{t('cal.history')}</p>
+                    <ConnectedButtonGroup
+                        options={CALIBRATION_HISTORY_MODES.map(m => ({ value: m, label: t(`cal.${m}`) }))}
+                        value={calibrationHistoryMode}
+                        onChange={(next) => {
+                            setCalibrationHistoryMode(next);
+                            setCalibrationReplay(n => n + 1);
+                        }}
+                        label={t('cal.history')}
+                    />
+                </div>
+            )}
 
-            <div className="card flex flex-wrap items-center gap-3">
-                <span className="stat-label">{t('cal.current')}</span>
-                <span className="font-semibold">{t(`cal.${calibrationMethod}`)}</span>
-                <span className="chip soft">{t('cal.labs')} {calibration.n}</span>
-                <span className="chip soft">{t('cal.fit')} {calibration.fitErrPct === null ? '—' : `±${calibration.fitErrPct.toFixed(0)}%`}</span>
-                <span className="chip soft">{t('cal.halflife')} ×{calibration.scale.toFixed(2)}</span>
-                {calibration.kMul !== 1 && (
-                    <span className="chip warn">{calibration.kMul.toFixed(2)}×</span>
-                )}
-            </div>
+            {calibrationMethod !== 'off' && mode === 'transfem' && (
+                <SegmentedList>
+                    <div className="li" style={{ cursor: 'pointer' }} onClick={() => handleToggleRouteIsolation(!routeIsoUi)}>
+                        <span className="ic p" aria-hidden="true">
+                            <Icon icon={TestTube2} size={20} />
+                        </span>
+                        <div className="t">
+                            <b>{t('cal.route_isolation')}</b>
+                            <span className="s" style={{ whiteSpace: 'normal' }}>{t('cal.route_isolation_desc')}</span>
+                        </div>
+                        <div onClick={(e) => e.stopPropagation()}>
+                            <Switch
+                                checked={routeIsoUi}
+                                onChange={handleToggleRouteIsolation}
+                                label={t('cal.route_isolation')}
+                            />
+                        </div>
+                    </div>
+                </SegmentedList>
+            )}
+
+            {calibrationMethod === 'off' ? (
+                <SegmentedList>
+                    <div className="li no-hover" style={{ cursor: 'default' }}>
+                        <span className="ic" aria-hidden="true">
+                            <Icon icon={CircleOff} size={20} />
+                        </span>
+                        <div className="t">
+                            <b>{t('cal.current')}</b>
+                            <span className="s">{t('cal.off')}</span>
+                        </div>
+                    </div>
+                </SegmentedList>
+            ) : (
+                <>
+                    <div className="hero" style={{ borderRadius: 28, minHeight: 112, padding: '18px 20px' }}>
+                        <CookiePolygon size={130} n={8} radius={58} className="deco" style={{ overflow: 'visible' }} />
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, position: 'relative' }}>
+                            <span className="l">{t('cal.current')}</span>
+                            <span
+                                className="chip"
+                                style={{
+                                    background: 'color-mix(in srgb, var(--onpric) 14%, transparent)',
+                                    color: 'inherit',
+                                    borderRadius: 999,
+                                    padding: '4px 11px',
+                                    fontSize: 12,
+                                }}
+                            >
+                                {t(`cal.${calibrationMethod}`)}
+                            </span>
+                        </div>
+                        <div className="row2" style={{ alignItems: 'flex-end', marginTop: 6 }}>
+                            <div className="n" style={{ fontSize: 42 }}>
+                                ×{calibration.scale.toFixed(2)}
+                            </div>
+                            <div style={{ display: 'flex', gap: 16, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                                <div>
+                                    <div style={{ fontSize: 11.5, opacity: 0.78 }}>{t('cal.labs')}</div>
+                                    <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>{calibration.n}</div>
+                                </div>
+                                <div>
+                                    <div style={{ fontSize: 11.5, opacity: 0.78 }}>{t('cal.fit')}</div>
+                                    <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>
+                                        {calibration.fitErrPct === null ? '—' : `±${calibration.fitErrPct.toFixed(0)}%`}
+                                    </div>
+                                </div>
+                                {calibration.kMul !== 1 && (
+                                    <div>
+                                        <div style={{ fontSize: 11.5, opacity: 0.78 }}>k</div>
+                                        <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>{calibration.kMul.toFixed(2)}×</div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {(() => {
+                        const candidateRoutes = (calibration.routes && calibration.routes.length > 0
+                            ? calibration.routes
+                            : lastCalRoutesRef.current
+                        )?.filter(r => r.calibrated || calibration.uncalibratedRoutes?.includes(r.route)) ?? [];
+                        const showRouteBreakdown = routeIsoUi && calibration.n > 0 && candidateRoutes.length > 0;
+                        return (
+                            <div
+                                aria-hidden={!showRouteBreakdown}
+                                style={{
+                                    display: 'grid',
+                                    gridTemplateRows: showRouteBreakdown ? '1fr' : '0fr',
+                                    opacity: showRouteBreakdown ? 1 : 0,
+                                    marginTop: showRouteBreakdown ? 0 : -16,
+                                    transition: 'grid-template-rows .28s var(--spring-settled), opacity .2s var(--spring-effects), margin-top .28s var(--spring-settled)',
+                                    pointerEvents: showRouteBreakdown ? 'auto' : 'none',
+                                }}
+                            >
+                                <div style={{ overflow: 'hidden', minHeight: 0 }}>
+                                    <div className="flex flex-col gap-2" style={{ paddingTop: 2 }}>
+                                        <p className="lab" style={{ margin: '2px 4px 0' }}>{t('cal.by_route')}</p>
+                                        <SegmentedList label={t('cal.by_route')}>
+                                            {candidateRoutes.map((r) => {
+                                                const spriteMap: Record<CalibrationRouteKey, string> = {
+                                                    injection: 'syr',
+                                                    oral: 'pill',
+                                                    transdermal: 'gel',
+                                                };
+                                                return (
+                                                    <SegmentedListItem
+                                                        key={r.route}
+                                                        sprite={spriteMap[r.route]}
+                                                        leadingTone={r.calibrated ? 'primary' : 'amber'}
+                                                        title={t(`cal.route.${r.route}`)}
+                                                        subtitle={r.calibrated ? `${r.labs} ${t('cal.labs')}` : t('cal.route_uncalibrated_badge')}
+                                                        trailing={r.calibrated ? (
+                                                            <b>×{r.scale.toFixed(2)}</b>
+                                                        ) : (
+                                                            <span
+                                                                className="chip"
+                                                                style={{
+                                                                    background: 'var(--terc)',
+                                                                    color: 'var(--onterc)',
+                                                                    borderRadius: 999,
+                                                                    padding: '4px 10px',
+                                                                    fontSize: 12,
+                                                                    fontVariantNumeric: 'tabular-nums',
+                                                                }}
+                                                            >
+                                                                ×1.00
+                                                            </span>
+                                                        )}
+                                                    />
+                                                );
+                                            })}
+                                        </SegmentedList>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
+                </>
+            )}
 
             {/* `关闭` is already one of the four methods above, so the wide danger
                 button that repeated it has gone. */}

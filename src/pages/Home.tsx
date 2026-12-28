@@ -2,8 +2,9 @@ import { useDeviceTimeZone } from '../hooks/useDeviceTimeZone';
 import { ReminderAdjustment } from '../components/ReminderAdjustment';
 import React from 'react';
 import Icon from '../components/Icon';
-import { Info, Share2, AlertTriangle, TriangleWarning, X, Bookmark, Check } from '../icons';
-import { DoseEvent, ExtraKey, Route, SimulationResult, LabResult, AntiandrogenChartMode, getDoseAdvisory, getHormoneLevelAdvisory, isTestosteroneLab, isEstradiolLab, isMonitoringOnlyLab, modelledEvents, antiandrogenReading } from '../../logic';
+import { Info, Share2, AlertTriangle, TriangleWarning, X, Bookmark, Check, ChevronRight, Upload } from '../icons';
+import { M3LoadingIndicator } from '@alerix/m3-loading-indicator/react';
+import { DoseEvent, ExtraKey, Route, SimulationResult, LabResult, AntiandrogenChartMode, CalibrationResult, CalibrationRouteKey, getDoseAdvisory, getHormoneLevelAdvisory, isTestosteroneLab, isEstradiolLab, isMonitoringOnlyLab, modelledEvents, antiandrogenReading } from '../../logic';
 import ResultChart from '../components/ResultChart';
 import FitText from '../components/FitText';
 import EstimateInfoModal from '../components/EstimateInfoModal';
@@ -17,8 +18,11 @@ import { getShareCopy } from '../i18n/share';
 import { formatRelativeParts } from '../utils/helpers';
 import { readMedPlans, planStatuses, planQuickEntries, plansForMode, activePatches, patchRemovalEvent, ignorePlanOccurrences, restorePlanOccurrences, MED_PLAN_CHANGED_EVENT, type PlanStatus } from '../utils/medPlan/medPlan';
 import { templateToEvent } from '../utils/templateToEvent';
+import { findSuspiciousImportedOralE2 } from '../utils/backup/importMerge';
+import { get as secureGet, set as secureSet } from '../utils/security/secureStore';
 import {
     AdaptiveSheet,
+    CookiePolygon,
     SegmentedList,
     SegmentedListItem,
     Snackbar,
@@ -42,10 +46,17 @@ interface HomeProps {
     calibrationFn: (timeH: number) => number;
     /** Additive endogenous baseline in pg/mL, when the engine estimates one. */
     calibrationOffsetFn?: (timeH: number) => number;
+    /** Full calibration result, surfaced in the bottom sheet when tapping the ×1.xx chip. */
+    calibration?: CalibrationResult;
+    /** Whether 3-class per-route isolation is enabled. */
+    calibrationRouteIsolation?: boolean;
     theme: AppTheme;
     onNavigateToHistory: () => void;
     onNavigateToLab: () => void;
     onNavigateToShare: () => void;
+    onNavigateToImport?: () => void;
+    /** Active account id (null when signed out), used to scope local dismissals. */
+    userId?: string | null;
     authToken: string | null;
     onAuthRequired: () => void;
     /** Saved doses the overview can log in one tap. */
@@ -109,10 +120,14 @@ const Home: React.FC<HomeProps> = ({
     onEditEvent,
     calibrationFn,
     calibrationOffsetFn,
+    calibration,
+    calibrationRouteIsolation = true,
     theme,
     onNavigateToHistory,
     onNavigateToLab,
     onNavigateToShare,
+    onNavigateToImport,
+    userId = null,
     authToken,
     onAuthRequired,
     doseTemplates,
@@ -148,36 +163,104 @@ const Home: React.FC<HomeProps> = ({
         if (!quickRecordOpen) setArmedTemplate(null);
     }, [quickRecordOpen]);
 
-    // Show a subtle header pill only when a sync takes >250ms OR actually pulls
-    // remote changes from another device — fast no-op syncs stay completely quiet.
-    const [pillMode, setPillMode] = React.useState<'syncing' | 'synced' | null>(null);
-    const [pillVisible, setPillVisible] = React.useState(false);
+    // M3E contained sync indicator: stays quiet on fast no-op syncs (<250ms),
+    // springs in as a tonal circular M3LoadingIndicator during longer syncs,
+    // morphs into a tonal Check when done (or whenever remote changes arrive),
+    // and always exits with a complete fade + scale-down before unmounting.
+    const [badgeMode, setBadgeMode] = React.useState<'syncing' | 'synced' | null>(null);
+    const [badgePhase, setBadgePhase] = React.useState<'enter' | 'in' | 'out'>('enter');
+    const badgeRef = React.useRef<HTMLSpanElement | null>(null);
+    const [indicatorColor, setIndicatorColor] = React.useState('#f7b1de');
+    const badgeModeRef = React.useRef<'syncing' | 'synced' | null>(null);
+    badgeModeRef.current = badgeMode;
     const prevSyncRef = React.useRef<CoreSyncStatus | undefined>(undefined);
     const shownForSyncRef = React.useRef(false);
     const lastRemoteRevRef = React.useRef(syncRemoteRevision);
     const hadRemoteChangeRef = React.useRef(false);
+    const badgeTimersRef = React.useRef<{
+        delay: number;
+        hold: number;
+        unmount: number;
+        raf1: number;
+        raf2: number;
+    }>({ delay: 0, hold: 0, unmount: 0, raf1: 0, raf2: 0 });
 
     if (syncRemoteRevision !== lastRemoteRevRef.current) {
         lastRemoteRevRef.current = syncRemoteRevision;
         hadRemoteChangeRef.current = true;
     }
 
+    const clearBadgeTimers = React.useCallback(() => {
+        const tm = badgeTimersRef.current;
+        if (tm.delay) { window.clearTimeout(tm.delay); tm.delay = 0; }
+        if (tm.hold) { window.clearTimeout(tm.hold); tm.hold = 0; }
+        if (tm.unmount) { window.clearTimeout(tm.unmount); tm.unmount = 0; }
+        if (tm.raf1) { window.cancelAnimationFrame(tm.raf1); tm.raf1 = 0; }
+        if (tm.raf2) { window.cancelAnimationFrame(tm.raf2); tm.raf2 = 0; }
+    }, []);
+
+    React.useEffect(() => () => clearBadgeTimers(), [clearBadgeTimers]);
+
+    // M3LoadingIndicator draws on a 2D <canvas>, which ignores `currentColor`
+    // and `var(--pri)` and falls back to #000. Read `--pri` directly from the
+    // document root (never from `.sync-badge`'s transitioning `color`, which can
+    // still be mid-transition from `--ok` green) and keep it live across theme,
+    // OS prefers-color-scheme, and keyColor changes.
+    React.useEffect(() => {
+        if (!badgeMode) return;
+        const syncColor = () => {
+            const root = document.documentElement;
+            const raw = getComputedStyle(root).getPropertyValue('--pri').trim();
+            if (raw) setIndicatorColor(raw);
+        };
+        syncColor();
+        const mo = new MutationObserver(syncColor);
+        mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
+        return () => mo.disconnect();
+    }, [badgeMode, theme]);
+
     React.useEffect(() => {
         const prev = prevSyncRef.current;
         prevSyncRef.current = syncStatus;
+        const tm = badgeTimersRef.current;
+
+        const reveal = (nextMode: 'syncing' | 'synced', alreadyVisible: boolean) => {
+            if (tm.unmount) { window.clearTimeout(tm.unmount); tm.unmount = 0; }
+            setBadgeMode(nextMode);
+            if (alreadyVisible) {
+                setBadgePhase('in');
+                return;
+            }
+            setBadgePhase('enter');
+            tm.raf1 = window.requestAnimationFrame(() => {
+                tm.raf1 = 0;
+                tm.raf2 = window.requestAnimationFrame(() => {
+                    tm.raf2 = 0;
+                    setBadgePhase('in');
+                });
+            });
+        };
+
+        const fadeOut = () => {
+            if (tm.unmount) window.clearTimeout(tm.unmount);
+            setBadgePhase('out');
+            tm.unmount = window.setTimeout(() => {
+                tm.unmount = 0;
+                setBadgeMode(null);
+                setBadgePhase('enter');
+            }, 300);
+        };
 
         if (syncStatus === 'syncing') {
+            clearBadgeTimers();
             shownForSyncRef.current = false;
-            let raf = 0;
-            const delayTimer = window.setTimeout(() => {
+            if (badgeModeRef.current) fadeOut();
+            tm.delay = window.setTimeout(() => {
+                tm.delay = 0;
                 shownForSyncRef.current = true;
-                setPillMode('syncing');
-                raf = window.requestAnimationFrame(() => setPillVisible(true));
+                reveal('syncing', false);
             }, 250);
-            return () => {
-                window.clearTimeout(delayTimer);
-                if (raf) window.cancelAnimationFrame(raf);
-            };
+            return;
         }
 
         if (prev === 'syncing' && syncStatus === 'synced') {
@@ -185,33 +268,26 @@ const Home: React.FC<HomeProps> = ({
             const hasRemote = hadRemoteChangeRef.current;
             shownForSyncRef.current = false;
             hadRemoteChangeRef.current = false;
-            if (!wasShown && !hasRemote) return;
-
-            setPillMode('synced');
-            let raf = 0;
-            if (wasShown) {
-                setPillVisible(true);
-            } else {
-                raf = window.requestAnimationFrame(() => setPillVisible(true));
+            clearBadgeTimers();
+            if (!wasShown && !hasRemote) {
+                if (badgeModeRef.current) fadeOut();
+                return;
             }
-            let unmountTimer = 0;
-            const hideTimer = window.setTimeout(() => {
-                setPillVisible(false);
-                unmountTimer = window.setTimeout(() => setPillMode(null), 260);
-            }, 1500);
-            return () => {
-                if (raf) window.cancelAnimationFrame(raf);
-                window.clearTimeout(hideTimer);
-                if (unmountTimer) window.clearTimeout(unmountTimer);
-            };
+            reveal('synced', wasShown);
+            tm.hold = window.setTimeout(() => {
+                tm.hold = 0;
+                fadeOut();
+            }, 1150);
+            return;
         }
 
+        // Any other transition (idle / error / off): never cancel an active
+        // hold/fade-out abruptly; if still showing 'syncing', fade out cleanly.
         shownForSyncRef.current = false;
         hadRemoteChangeRef.current = false;
-        setPillVisible(false);
-        const unmountTimer = window.setTimeout(() => setPillMode(null), 260);
-        return () => window.clearTimeout(unmountTimer);
-    }, [syncStatus]);
+        if (tm.delay) { window.clearTimeout(tm.delay); tm.delay = 0; }
+        if (badgeModeRef.current === 'syncing') fadeOut();
+    }, [syncStatus, clearBadgeTimers]);
     const { isTransmasc } = useHRTMode();
     const { lang } = useTranslation();
     const shareCopy = getShareCopy(lang);
@@ -250,6 +326,25 @@ const Home: React.FC<HomeProps> = ({
     const nowSec = nowMs / 1000;
 
     const [showOverdue, setShowOverdue] = React.useState(false);
+    const [showSuspectImport, setShowSuspectImport] = React.useState(false);
+    const [showCalDetail, setShowCalDetail] = React.useState(false);
+    const suspiciousOralE2 = React.useMemo(
+        () => (isTransmasc ? [] : findSuspiciousImportedOralE2(events)),
+        [events, isTransmasc],
+    );
+    const suspiciousKey = React.useMemo(
+        () => suspiciousOralE2.map(e => e.id).sort().join(','),
+        [suspiciousOralE2],
+    );
+    const dismissStorageKey = userId ? `hrt-u${userId}-import-e2-warn-dismissed` : 'hrt-import-e2-warn-dismissed';
+    const [dismissedImportWarn, setDismissedImportWarn] = React.useState<string>(() => secureGet(dismissStorageKey) ?? '');
+    React.useEffect(() => {
+        setDismissedImportWarn(secureGet(dismissStorageKey) ?? '');
+    }, [dismissStorageKey]);
+    const showSuspiciousImportBanner = suspiciousOralE2.length > 0 && dismissedImportWarn !== suspiciousKey;
+    React.useEffect(() => {
+        if (showSuspectImport && suspiciousOralE2.length === 0) setShowSuspectImport(false);
+    }, [showSuspectImport, suspiciousOralE2.length]);
     // The plan is read from storage inside the memo, not from props — a plan write
     // (an ignore, an edit in settings) re-renders nothing otherwise. Bump a
     // revision on the plan's own change event so the banner keeps up instantly.
@@ -469,30 +564,230 @@ const Home: React.FC<HomeProps> = ({
                 onClose={() => setUndo(null)}
             />
 
-            <div className="hrow">
+            <div className="hrow home-hrow">
                 <h1>{t('nav.home')}</h1>
-                {pillMode && (
+                {badgeMode && (
                     <span
-                        className={`sync-pill${pillVisible ? ' in' : ''}${pillMode === 'synced' ? ' synced' : ''}`}
+                        ref={badgeRef}
+                        className={`sync-badge ${badgePhase}${badgeMode === 'synced' ? ' synced' : ''}`}
                         role="status"
                         aria-live="polite"
+                        aria-label={t(badgeMode === 'syncing' ? 'sync.status.syncing' : 'sync.status.synced')}
+                        title={t(badgeMode === 'syncing' ? 'sync.status.syncing' : 'sync.status.synced')}
                     >
-                        <span className="sync-pill-ic" aria-hidden="true">
-                            <span className={`sync-pill-glyph${pillMode === 'syncing' ? ' on' : ''}`}>
-                                <svg className="spin" viewBox="0 0 24 24">
-                                    <circle cx="12" cy="12" r="9" />
-                                </svg>
-                            </span>
-                            <span className={`sync-pill-glyph${pillMode === 'synced' ? ' on' : ''}`}>
-                                <Icon icon={Check} size={13} />
-                            </span>
+                        <span className={`sync-badge-glyph${badgeMode === 'syncing' ? ' on' : ''}`} aria-hidden="true">
+                            <M3LoadingIndicator size={24} color={indicatorColor} paused={badgeMode !== 'syncing'} />
                         </span>
-                        <span key={pillMode} className="sync-pill-label">
-                            {t(pillMode === 'syncing' ? 'sync.status.syncing' : 'sync.status.synced')}
+                        <span className={`sync-badge-glyph${badgeMode === 'synced' ? ' on' : ''}`} aria-hidden="true">
+                            <Icon icon={Check} size={20} />
                         </span>
                     </span>
                 )}
             </div>
+
+            <AdaptiveSheet
+                open={showSuspectImport && suspiciousOralE2.length > 0}
+                onClose={() => setShowSuspectImport(false)}
+                title={t('import.suspect_sheet_title').replace('{n}', String(suspiciousOralE2.length))}
+                closeLabel={t('btn.close')}
+                footer={(
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                            type="button"
+                            className="btn x"
+                            style={{ flex: 1 }}
+                            onClick={() => {
+                                secureSet(dismissStorageKey, suspiciousKey);
+                                setDismissedImportWarn(suspiciousKey);
+                                setShowSuspectImport(false);
+                            }}
+                        >
+                            {t('import.suspect_dismiss')}
+                        </button>
+                        {onNavigateToImport && (
+                            <button
+                                type="button"
+                                className="btn"
+                                style={{ flex: 1 }}
+                                onClick={() => {
+                                    // Close the sheet first so `dropOverlayEntry()` pops its
+                                    // history entry before `handleViewChange` pushes the next view.
+                                    setShowSuspectImport(false);
+                                    window.setTimeout(() => onNavigateToImport(), 0);
+                                }}
+                            >
+                                <Icon icon={Upload} size={16} />
+                                {t('import.suspect_reimport')}
+                            </button>
+                        )}
+                    </div>
+                )}
+            >
+                <div className="d-col" style={{ gap: 14 }}>
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: 12,
+                            padding: '12px 14px',
+                            borderRadius: 20,
+                            background: 'var(--warnc)',
+                            border: '1px solid color-mix(in srgb, var(--warn) 18%, transparent)',
+                            color: 'var(--warn)',
+                        }}
+                    >
+                        <span
+                            aria-hidden="true"
+                            style={{
+                                display: 'grid',
+                                placeItems: 'center',
+                                flex: 'none',
+                                width: 34,
+                                height: 34,
+                                borderRadius: '50%',
+                                background: 'color-mix(in srgb, var(--warn) 15%, transparent)',
+                                marginTop: 1,
+                            }}
+                        >
+                            <Icon icon={AlertTriangle} weight="Filled" size={18} />
+                        </span>
+                        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: 'inherit', opacity: 0.95, whiteSpace: 'pre-line' }}>
+                            {t('import.suspect_sheet_body').replace('{n}', String(suspiciousOralE2.length))}
+                        </p>
+                    </div>
+                    <SegmentedList label={t('import.suspect_list_label')}>
+                        {suspiciousOralE2.slice(0, 12).map((ev) => (
+                            <SegmentedListItem
+                                key={ev.id}
+                                sprite="pill"
+                                leadingTone="amber"
+                                title={t('ester.E2')}
+                                subtitle={t('route.oral')}
+                                trailing={(
+                                    <div className="r">
+                                        <b>{`${ev.doseMG} mg`}</b>
+                                        <span className="s">{timeLabel(ev.timeH)}</span>
+                                    </div>
+                                )}
+                                onClick={() => {
+                                    setShowSuspectImport(false);
+                                    onEditEvent(ev);
+                                }}
+                            />
+                        ))}
+                        {suspiciousOralE2.length > 12 && (
+                            <div className="li no-hover" style={{ cursor: 'default', minHeight: 40, opacity: 0.78 }}>
+                                <div className="t">
+                                    <span className="s">{t('import.suspect_more').replace('{n}', String(suspiciousOralE2.length - 12))}</span>
+                                </div>
+                            </div>
+                        )}
+                    </SegmentedList>
+                </div>
+            </AdaptiveSheet>
+
+            <AdaptiveSheet
+                open={showCalDetail && Boolean(calibration && calibration.method !== 'off' && calibration.n > 0)}
+                onClose={() => setShowCalDetail(false)}
+                title={t('cal.current')}
+                closeLabel={t('btn.close')}
+            >
+                {calibration && (
+                    <div className="d-col" style={{ gap: 14 }}>
+                        <div className="hero" style={{ borderRadius: 28, minHeight: 112, padding: '18px 20px' }}>
+                            <CookiePolygon size={130} n={8} radius={58} className="deco" style={{ overflow: 'visible' }} />
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, position: 'relative' }}>
+                                <span
+                                    className="chip"
+                                    style={{
+                                        background: 'color-mix(in srgb, var(--onpric) 14%, transparent)',
+                                        color: 'inherit',
+                                        borderRadius: 999,
+                                        padding: '4px 11px',
+                                        fontSize: 12,
+                                    }}
+                                >
+                                    {t(`cal.${calibration.method}`)}
+                                </span>
+                                <span className="l" style={{ fontSize: 12 }}>
+                                    {calibrationRouteIsolation ? t('cal.route_isolation') : t('cal.current')}
+                                </span>
+                            </div>
+                            <div className="row2" style={{ alignItems: 'flex-end', marginTop: 6 }}>
+                                <div className="n" style={{ fontSize: 42 }}>
+                                    ×{calibrationFn(nowMs / 3_600_000).toFixed(2)}
+                                </div>
+                                <div style={{ display: 'flex', gap: 16, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                                    <div>
+                                        <div style={{ fontSize: 11.5, opacity: 0.78 }}>{t('cal.labs')}</div>
+                                        <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>{calibration.n}</div>
+                                    </div>
+                                    <div>
+                                        <div style={{ fontSize: 11.5, opacity: 0.78 }}>{t('cal.fit')}</div>
+                                        <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>
+                                            {calibration.fitErrPct === null ? '—' : `±${calibration.fitErrPct.toFixed(0)}%`}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {calibrationRouteIsolation && calibration.routes && calibration.routes.length > 0 ? (
+                            <>
+                                <p className="lab" style={{ margin: '2px 6px -6px' }}>{t('cal.by_route')}</p>
+                                <SegmentedList label={t('cal.by_route')}>
+                                    {calibration.routes.map((r) => {
+                                        const spriteMap: Record<CalibrationRouteKey, string> = {
+                                            injection: 'syr',
+                                            oral: 'pill',
+                                            transdermal: 'gel',
+                                        };
+                                        return (
+                                            <SegmentedListItem
+                                                key={r.route}
+                                                sprite={spriteMap[r.route]}
+                                                leadingTone={r.calibrated ? 'primary' : 'amber'}
+                                                title={t(`cal.route.${r.route}`)}
+                                                subtitle={r.calibrated ? `${r.labs} ${t('cal.labs')}` : t('cal.route_uncalibrated_badge')}
+                                                trailing={r.calibrated ? (
+                                                    <b>×{r.scale.toFixed(2)}</b>
+                                                ) : (
+                                                    <span
+                                                        className="chip"
+                                                        style={{
+                                                            background: 'var(--terc)',
+                                                            color: 'var(--onterc)',
+                                                            borderRadius: 999,
+                                                            padding: '4px 10px',
+                                                            fontSize: 12,
+                                                            fontVariantNumeric: 'tabular-nums',
+                                                        }}
+                                                    >
+                                                        ×1.00
+                                                    </span>
+                                                )}
+                                            />
+                                        );
+                                    })}
+                                </SegmentedList>
+                            </>
+                        ) : (
+                            <SegmentedList>
+                                <div className="li no-hover" style={{ cursor: 'default', minHeight: 56 }}>
+                                    <span className="ic" aria-hidden="true">
+                                        <Icon icon={Info} size={20} />
+                                    </span>
+                                    <div className="t">
+                                        <span className="s" style={{ marginTop: 0, whiteSpace: 'normal', color: 'var(--on)' }}>
+                                            {t('cal.unified_note')}
+                                        </span>
+                                    </div>
+                                </div>
+                            </SegmentedList>
+                        )}
+                    </div>
+                )}
+            </AdaptiveSheet>
 
             {planState.overdue && (
                 <div
@@ -528,6 +823,67 @@ const Home: React.FC<HomeProps> = ({
                         {t('plan.overdue_view')}
                     </span>
                 </div>
+            )}
+
+            {showSuspiciousImportBanner && (
+                <button
+                    type="button"
+                    className="tap anim-in"
+                    data-m
+                    onClick={() => setShowSuspectImport(true)}
+                    style={{
+                        ['--mo' as string]: '16px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        width: '100%',
+                        padding: '10px 14px 10px 12px',
+                        marginBottom: 10,
+                        borderRadius: 22,
+                        border: '1px solid color-mix(in srgb, var(--warn) 20%, transparent)',
+                        background: 'var(--warnc)',
+                        color: 'var(--warn)',
+                        textAlign: 'left',
+                        font: 'inherit',
+                        cursor: 'pointer',
+                    }}
+                >
+                    <span
+                        aria-hidden="true"
+                        style={{
+                            display: 'grid',
+                            placeItems: 'center',
+                            flex: 'none',
+                            width: 32,
+                            height: 32,
+                            borderRadius: '50%',
+                            background: 'color-mix(in srgb, var(--warn) 16%, transparent)',
+                            color: 'var(--warn)',
+                        }}
+                    >
+                        <Icon icon={AlertTriangle} weight="Filled" size={17} />
+                    </span>
+                    <span
+                        style={{
+                            minWidth: 0,
+                            flex: 1,
+                            fontSize: 14,
+                            fontWeight: 600,
+                            lineHeight: 1.3,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                        }}
+                    >
+                        {t('import.suspect_banner_title').replace('{n}', String(suspiciousOralE2.length))}
+                    </span>
+                    <span
+                        aria-hidden="true"
+                        style={{ display: 'inline-flex', flex: 'none', opacity: 0.72 }}
+                    >
+                        <Icon icon={ChevronRight} size={18} />
+                    </span>
+                </button>
             )}
 
             {events.length === 0 ? (
@@ -683,6 +1039,8 @@ const Home: React.FC<HomeProps> = ({
                                 labResults={hormoneLabs}
                                 calibrationFn={calibrationFn}
                                 calibrationOffsetFn={calibrationOffsetFn}
+                                onCalFactorClick={!isTransmasc && calibration && calibration.method !== 'off' && calibration.n > 0 ? () => setShowCalDetail(true) : undefined}
+                                hasRouteCalibration={Boolean(!isTransmasc && calibrationRouteIsolation && calibration?.routes?.some(r => r.calibrated))}
                                 isDarkMode={isDarkMode}
                                 chartStyle={chartStyle}
                                 tall

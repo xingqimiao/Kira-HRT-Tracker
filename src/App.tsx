@@ -135,6 +135,7 @@ const AppContent = () => {
         calibrationOffsetFn,
         calibrationMethod, setCalibrationMethod,
         calibrationHistoryMode, setCalibrationHistoryMode,
+        calibrationRouteIsolation, setCalibrationRouteIsolation,
         aaChartMode, setAaChartMode,
         hrtStartDate, setHrtStartDate,
         recheckIntervals, setRecheckIntervals,
@@ -162,6 +163,7 @@ const AppContent = () => {
         inactiveImportRevision,
         mergeImportedData,
         countInvalidImport,
+        countRepairableImport,
         buildExportPayload,
         applySyncedState,
         scope,
@@ -375,6 +377,7 @@ const AppContent = () => {
     const [isQuickAddLabOpen, setIsQuickAddLabOpen] = useState(false);
     // The overview's FAB opens the saved-dose sheet; the page owns its contents.
     const [quickRecordOpen, setQuickRecordOpen] = useState(false);
+    const [importReturnView, setImportReturnView] = useState<'home' | 'settings'>('settings');
     // The checkup FAB's scan entry opens a full-screen scanner page. Manual add
     // and scan are siblings, not one form with a scan panel inside it.
     const [isLabScanOpen, setIsLabScanOpen] = useState(false);
@@ -584,6 +587,7 @@ const AppContent = () => {
         showDialog,
         buildExportPayload,
         countInvalidImport,
+        countRepairableImport,
         mergeImportedData,
         restoreToCloud: coreSyncState.restoreToCloud,
         previewRestore: coreSyncState.previewRestore,
@@ -844,10 +848,14 @@ const AppContent = () => {
                             onEditEvent={handleEditEvent}
                             calibrationFn={calibrationFn}
                             calibrationOffsetFn={calibrationOffsetFn}
+                            calibration={calibration}
+                            calibrationRouteIsolation={calibrationRouteIsolation}
                             theme={theme}
                             onNavigateToHistory={() => handleViewChange('history')}
                             onNavigateToLab={() => handleViewChange('lab')}
                             onNavigateToShare={() => handleViewChange('share')}
+                            onNavigateToImport={() => { setImportReturnView('home'); handleViewChange('settings-import'); }}
+                            userId={coreSession.user?.userId ?? null}
                             /* Same reason as ShareSettings below: the share feature
                                authenticates against the Core. */
                             authToken={coreSession.token}
@@ -940,6 +948,8 @@ const AppContent = () => {
                             setMethod={setCalibrationMethod}
                             historyMode={calibrationHistoryMode}
                             setHistoryMode={setCalibrationHistoryMode}
+                            routeIsolation={calibrationRouteIsolation}
+                            setRouteIsolation={setCalibrationRouteIsolation}
                             calibration={calibration}
                             onBack={() => handleViewChange('lab')}
                         />
@@ -972,7 +982,7 @@ const AppContent = () => {
                             onNavigateToAppearance={() => handleViewChange('settings-appearance')}
                             onNavigateToWeight={() => handleViewChange('settings-weight')}
                             onNavigateToExport={() => handleViewChange('settings-export')}
-                            onNavigateToImport={() => handleViewChange('settings-import')}
+                            onNavigateToImport={() => { setImportReturnView('settings'); handleViewChange('settings-import'); }}
                             autoSync={autoSync}
                             setAutoSync={setAutoSync}
                             isLoggedIn={coreSession.isSignedIn}
@@ -993,6 +1003,8 @@ const AppContent = () => {
                             setCalibrationMethod={setCalibrationMethod}
                             calibrationHistoryMode={calibrationHistoryMode}
                             setCalibrationHistoryMode={setCalibrationHistoryMode}
+                            calibrationRouteIsolation={calibrationRouteIsolation}
+                            setCalibrationRouteIsolation={setCalibrationRouteIsolation}
                             calibration={calibration}
                             doseTemplates={doseTemplates}
                             resetSignal={settingsResetTick}
@@ -1066,7 +1078,7 @@ const AppContent = () => {
                             onPreview={previewImport}
                             review={importReview}
                             onReviewConsumed={() => setImportReview(null)}
-                            onBack={() => handleViewChange('settings')}
+                            onBack={() => handleViewChange(importReturnView)}
                         />
                     )}
 

@@ -28,9 +28,9 @@ const cssVar = (name: string): string =>
     getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const norm = (k: number): number => {
-    let m = 0;
-    for (let x = 0; x < 25; x += 0.1) m = Math.max(m, Math.exp(-k * x) - Math.exp(-KA * x));
-    return m;
+    if (Math.abs(KA - k) < 1e-6) return Math.exp(-1);
+    const xStar = Math.log(KA / k) / (KA - k);
+    return Math.exp(-k * xStar) - Math.exp(-KA * xStar);
 };
 const conc = (t: number, A: number, k: number): number => {
     let s = 0;
@@ -417,11 +417,26 @@ export function CalibrationAnimation({
         });
         canvases.forEach(cv => io.observe(cv));
 
+        const readColors = (): Colors => ({
+            ink: cssVar('--on'),
+            mut: cssVar('--out'),
+            c0: cssVar('--var'),
+            c1: cssVar('--pri'),
+            c2: cssVar('--ok'),
+            c3: cssVar('--warn'),
+            bad: cssVar('--err'),
+        });
+        C = readColors();
+        const themeMo = new MutationObserver(() => {
+            C = readColors();
+        });
+        themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+
+        let lastDraw = 0;
         const loop = (nowMs: number): void => {
             frame = requestAnimationFrame(loop);
             const dt = Math.min(0.1, (nowMs - last) / 1000);
             last = nowMs;
-            seed = Math.floor(nowMs / 140);
             if (reduced) {
                 dayRef.current = DAYS;
             } else {
@@ -429,17 +444,12 @@ export function CalibrationAnimation({
                 if (dayRef.current > DAYS + 3) dayRef.current = 0;
             }
             if (!visible) return;
+            // Hand-drawn wobble updates every 140ms; ~30fps keeps motion crisp
+            // while halving WebView canvas work during page transitions.
+            if (lastDraw !== 0 && nowMs - lastDraw < 32) return;
+            lastDraw = nowMs;
+            seed = Math.floor(nowMs / 140);
             const d = Math.min(dayRef.current, DAYS);
-
-            C = {
-                ink: cssVar('--on'),
-                mut: cssVar('--out'),
-                c0: cssVar('--var'),
-                c1: cssVar('--pri'),
-                c2: cssVar('--ok'),
-                c3: cssVar('--warn'),
-                bad: cssVar('--err'),
-            };
 
             const cv = canvases[0];
             const dim = dims[0];
@@ -455,6 +465,7 @@ export function CalibrationAnimation({
         return () => {
             cancelAnimationFrame(frame);
             window.removeEventListener('resize', size);
+            themeMo.disconnect();
             io.disconnect();
             ro.disconnect();
         };

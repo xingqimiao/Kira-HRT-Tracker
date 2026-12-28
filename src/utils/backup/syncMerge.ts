@@ -98,6 +98,8 @@ export interface AppSettings {
     chartStyle?: string;
     calMethod?: string;
     calHistoryMode?: string;
+    /** Opt-in per-route calibration isolation (injection / oral / transdermal). Default false. */
+    calRouteIsolation?: boolean;
     /** How the Home card's anti-androgen column reads — see antiandrogenReading. */
     aaChartMode?: string;
     /**
@@ -147,7 +149,7 @@ export interface AppSettings {
 
 /** Every key `sanitizeAppSettings` will carry. An unknown key is dropped. */
 export const APP_SETTING_KEYS: readonly (keyof AppSettings)[] = [
-    'theme', 'keyColor', 'lang', 'hrtMode', 'calMethod', 'calHistoryMode', 'aaChartMode',
+    'theme', 'keyColor', 'lang', 'hrtMode', 'calMethod', 'calHistoryMode', 'calRouteIsolation', 'aaChartMode',
     'hrtStartDate', 'recheckIntervals', 'ocrModelTier', 'pkEngine', 'last_known_timezone',
     'chartStyle', 'readingDecimals', 'hideAA', 'gelProducts',
 ];
@@ -325,7 +327,7 @@ export function sanitizeTombstones(raw: unknown): Tombstones {
  * as a string, where its own reader — which compares against the string 'false' —
  * would read it as *true*.
  */
-const BOOLEAN_SETTING_KEYS: ReadonlySet<keyof AppSettings> = new Set(['readingDecimals', 'hideAA']);
+const BOOLEAN_SETTING_KEYS: ReadonlySet<keyof AppSettings> = new Set(['readingDecimals', 'hideAA', 'calRouteIsolation']);
 
 export function sanitizeAppSettings(raw: unknown): AppSettings {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};

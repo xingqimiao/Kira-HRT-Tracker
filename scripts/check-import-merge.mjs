@@ -27,7 +27,12 @@ import { load as tsLoad, resolve as tsResolve } from './lib/ts-extension-hook.mj
 // Synchronous, so it is in force before the first import below is resolved.
 registerHooks({ resolve: tsResolve, load: tsLoad });
 
-const { importedAdditions } = await import('../src/utils/backup/importMerge.ts');
+const {
+  importedAdditions,
+  countRepairableRecords,
+  importedRepairs,
+  findSuspiciousImportedOralE2,
+} = await import('../src/utils/backup/importMerge.ts');
 const { mergeSyncStates, normalizeSyncState } = await import('../src/utils/backup/syncMerge.ts');
 const { applyLegacyAnalyteToPayload, normalizeImportedAnalyte, normalizeImportUnit } = await import('../src/utils/backup/labAnalyteImport.ts');
 
@@ -167,6 +172,103 @@ check('without the switch, a missing analyte stays unknown in both paths', () =>
 check('the payload walker leaves a file without labs untouched', () => {
   const payload = { modes: { transfem: { events: [] }, transmasc: {} } };
   assert.deepEqual(applyLegacyAnalyteToPayload(payload), payload);
+});
+
+// --- 5. Same-ID in-place repair & targeted affected-account detection --------
+
+check('countRepairableRecords counts only changed same-ID rows and ignores timestamp-only diffs', () => {
+  const existing = [
+    { id: 'a', route: 'oral', ester: 'E2', doseMG: 50, timeH: 100, extras: {}, updatedAt: 1_000 },
+    { id: 'b', route: 'oral', ester: 'EV', doseMG: 2, timeH: 101, extras: {}, updatedAt: 1_000 },
+    { id: 'c', route: 'gel', ester: 'E2', doseMG: 1.5, timeH: 102, extras: { gelSite: 2 }, updatedAt: 1_000 },
+  ];
+  const incoming = [
+    { id: 'a', route: 'oral', ester: 'BICAL', doseMG: 50, timeH: 100, extras: {}, updatedAt: 500 },
+    { id: 'b', route: 'oral', ester: 'EV', doseMG: 2, timeH: 101, extras: {}, updatedAt: 9_999 },
+    { id: 'd', route: 'oral', ester: 'E2', doseMG: 2, timeH: 103, extras: {}, updatedAt: 500 },
+  ];
+  assert.equal(countRepairableRecords(incoming, existing), 1);
+  const { next, repaired } = importedRepairs(incoming, existing, 8_888);
+  assert.equal(repaired, 1);
+  assert.equal(next.find(r => r.id === 'a').ester, 'BICAL');
+  assert.equal(next.find(r => r.id === 'a').updatedAt, 8_888);
+  assert.equal(next.find(r => r.id === 'b').updatedAt, 1_000, 'unchanged rows keep their original stamp');
+  assert.equal(next.find(r => r.id === 'c').doseMG, 1.5, 'records added after import stay untouched');
+});
+
+check('countRepairableRecords ignores local sync metadata and importedRepairs preserves it', () => {
+  const existing = [
+    {
+      id: 'clean',
+      route: 'oral',
+      ester: 'EV',
+      doseMG: 2,
+      timeH: 100,
+      extras: {},
+      timestamp_utc_ms: 360_000_000,
+      recorded_tz: 'Asia/Shanghai',
+      medPlanId: 'plan-1',
+      loggedAtUtcMs: 360_001_000,
+      updatedAt: 1_000,
+    },
+    {
+      id: 'broken',
+      route: 'oral',
+      ester: 'E2',
+      doseMG: 50,
+      timeH: 101,
+      extras: {},
+      timestamp_utc_ms: 363_600_000,
+      recorded_tz: 'Asia/Shanghai',
+      medPlanId: 'plan-2',
+      updatedAt: 1_000,
+    },
+  ];
+  const incoming = [
+    { id: 'clean', route: 'oral', ester: 'EV', doseMG: 2, timeH: 100, extras: {} },
+    { id: 'broken', route: 'oral', ester: 'BICAL', doseMG: 50, timeH: 101, extras: {} },
+  ];
+  assert.equal(countRepairableRecords(incoming, existing), 1, 'clean row with local metadata must not look repairable');
+  const { next, repaired } = importedRepairs(incoming, existing, 9_999);
+  assert.equal(repaired, 1);
+  const fixed = next.find(r => r.id === 'broken');
+  assert.equal(fixed.ester, 'BICAL');
+  assert.equal(fixed.medPlanId, 'plan-2', 'local medPlanId survives clinical repair');
+  assert.equal(fixed.recorded_tz, 'Asia/Shanghai', 'local timezone survives clinical repair');
+  assert.equal(fixed.updatedAt, 9_999);
+});
+
+check('importedRepairs drops stale omitted clinical fields and never downgrades typed labs to unknown', () => {
+  const existing = [
+    { id: 'l1', timeH: 100, concValue: 0, unit: 'pg/ml', monitoringOnly: true, prolactin: 18, recorded_tz: 'Asia/Shanghai', updatedAt: 1_000 },
+    { id: 'l2', timeH: 101, concValue: 180, unit: 'pg/ml', analyte: 'E2', updatedAt: 1_000 },
+  ];
+  const incoming = [
+    { id: 'l1', timeH: 100, concValue: 160, unit: 'pg/ml', analyte: 'E2' },
+    { id: 'l2', timeH: 101, concValue: 180, unit: 'pg/ml', analyte: 'unknown' },
+  ];
+  const { next, repaired } = importedRepairs(incoming, existing, 5_000);
+  assert.equal(repaired, 1, 'l2 must not downgrade E2 to unknown');
+  const fixedL1 = next.find(r => r.id === 'l1');
+  assert.equal(fixedL1.analyte, 'E2');
+  assert.equal('monitoringOnly' in fixedL1, false, 'stale monitoringOnly must not leak from prev');
+  assert.equal('prolactin' in fixedL1, false, 'omitted monitoring field must not leak from prev');
+  assert.equal(fixedL1.recorded_tz, 'Asia/Shanghai', 'allowlisted local metadata preserved');
+  const keptL2 = next.find(r => r.id === 'l2');
+  assert.equal(keptL2.analyte, 'E2');
+});
+
+check('findSuspiciousImportedOralE2 flags only oral E2 >= 20 mg', () => {
+  const sample = [
+    { id: 'ok1', route: 'oral', ester: 'E2', doseMG: 4, timeH: 100 },
+    { id: 'ok2', route: 'oral', ester: 'BICAL', doseMG: 50, timeH: 101 },
+    { id: 'ok3', route: 'oral', ester: 'P4', doseMG: 200, timeH: 102 },
+    { id: 'ok4', route: 'injection', ester: 'EV', doseMG: 20, timeH: 103 },
+    { id: 'bad1', route: 'oral', ester: 'E2', doseMG: 50, timeH: 104 },
+    { id: 'bad2', route: 'oral', ester: 'E2', doseMG: 25, timeH: 105 },
+  ];
+  const flagged = findSuspiciousImportedOralE2(sample);
+  assert.deepEqual(flagged.map(e => e.id), ['bad2', 'bad1']);
 });
 
 for (const { name, message } of failures) {

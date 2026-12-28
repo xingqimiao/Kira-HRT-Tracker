@@ -23,8 +23,9 @@ interface UseBackupImportExportParams {
     t: (key: string) => string;
     showDialog: (type: 'alert' | 'confirm', message: string, onConfirm?: () => void) => void;
     buildExportPayload: () => any;
-    countInvalidImport: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode }) => number;
-    mergeImportedData: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode }) => boolean;
+    countInvalidImport: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean }) => number;
+    countRepairableImport: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean }) => number;
+    mergeImportedData: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean }) => boolean;
     restoreToCloud: (state: SyncState) => Promise<RestoreOutcome>;
     previewRestore: (state: SyncState, mode: 'transfem' | 'transmasc') => Promise<RestorePreview | null>;
 }
@@ -43,6 +44,7 @@ export function useBackupImportExport({
     showDialog,
     buildExportPayload,
     countInvalidImport,
+    countRepairableImport,
     mergeImportedData,
     restoreToCloud,
     previewRestore,
@@ -54,9 +56,9 @@ export function useBackupImportExport({
     const applyImportedPayload = async (
         parsed: unknown,
         source: ForeignSource | null,
-        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
+        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean },
     ): Promise<boolean> => {
-        const { payload, gelProducts } = convertForeignPayload(parsed, source ?? 'kira');
+        const { payload, gelProducts, skipped } = convertForeignPayload(parsed, source ?? 'kira');
         const versioned = payload as { version?: unknown; meta?: { version?: unknown } } | null;
         if (Number(versioned?.version) > 1 || Number(versioned?.meta?.version) > 3) {
             showDialog('alert', t('account.merge_failed'));
@@ -84,11 +86,20 @@ export function useBackupImportExport({
                 return false;
             }
         }
+        const notifySkipped = () => {
+            const count = (skipped.doses ?? 0) + (skipped.labs ?? 0);
+            if (count > 0 && skipped.reasons && skipped.reasons.length > 0) {
+                showDialog('alert', t('import.skipped_rows')
+                    .replace('{n}', String(count))
+                    .replace('{why}', skipped.reasons.join('; ')));
+            }
+        };
         if (opts?.mode === 'overwrite') {
             const whole = opts.legacyAnalyteFromUnit ? applyLegacyAnalyteToPayload(payload) : payload;
             const outcome = await restoreToCloud(normalizeSyncState(whole));
             if (outcome.ok) {
                 showDialog('alert', t('import.overwrite_success'));
+                notifySkipped();
                 return true;
             }
             showDialog('alert', t(
@@ -101,16 +112,18 @@ export function useBackupImportExport({
         const ok = mergeImportedData(payload, opts);
         if (!ok && newGelProducts.length) {
             showDialog('alert', t('import.merge_partial'));
+        } else if (ok) {
+            notifySkipped();
         }
         return ok;
     };
 
-    const previewImport = async (input: string | ArrayBuffer): Promise<{ source: string; doses: number; labs: number; legacyLabs: number } | null> => {
+    const previewImport = async (input: string | ArrayBuffer): Promise<{ source: string; doses: number; labs: number; legacyLabs: number; repairable: number; defaultRepair: boolean } | null> => {
         try {
             const backup = await parseBackupImport(input);
             if (backup.kind !== 'plaintext') return null;
             const source = backup.source ?? 'kira';
-            const { payload } = convertForeignPayload(backup.parsed, source);
+            const { payload, normalized } = convertForeignPayload(backup.parsed, source);
             const counted = payload as {
                 events?: unknown[];
                 labResults?: unknown[];
@@ -119,11 +132,28 @@ export function useBackupImportExport({
             const labs = counted.modes
                 ? Object.values(counted.modes).flatMap(b => Array.isArray(b?.labResults) ? b.labResults : [])
                 : Array.isArray(counted.labResults) ? counted.labResults : [];
+            const legacyLabs = countLegacyLabs(payload);
+            const repairable = countRepairableImport(payload, { legacyAnalyteFromUnit: legacyLabs > 0 });
+            const explicitOyama = Boolean(
+                backup.parsed && typeof backup.parsed === 'object'
+                && (backup.parsed as Record<string, unknown>).format === 'oyama-hrt-complete-backup',
+            );
+            // Only default in-place repair ON for genuine foreign backups (Featherline,
+            // Transmtf, explicit Oyama format, or payloads where alias normalization ran)
+            // so merging a pre-marker Kira v2/v3 backup never silently reverts newer edits.
+            const defaultRepair = repairable > 0 && (
+                source === 'featherline'
+                || source === 'transmtf'
+                || explicitOyama
+                || Boolean(normalized)
+            );
             return {
                 source,
                 doses: counted.modes ? Object.values(counted.modes).reduce((n, b) => n + (Array.isArray(b?.events) ? b.events.length : 0), 0) : counted.events?.length ?? 0,
                 labs: labs.length,
-                legacyLabs: countLegacyLabs(payload),
+                legacyLabs,
+                repairable,
+                defaultRepair,
             };
         } catch {
             return null;
@@ -143,7 +173,7 @@ export function useBackupImportExport({
 
     const importEventsFromJson = async (
         input: string | ArrayBuffer,
-        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
+        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean },
     ): Promise<boolean> => {
         try {
             const backup = await parseBackupImport(input);
@@ -179,12 +209,10 @@ export function useBackupImportExport({
                 if (currentView === 'settings-import') {
                     setIsPasswordInputOpen(false);
                     setPendingImport(null);
-                    setImportReview({ data: JSON.stringify(mapped), nonce: Date.now() });
-                    if (mapped.skipped.reasons.length > 0) {
-                        showDialog('alert', t('import.skipped_rows')
-                            .replace('{n}', String(mapped.skipped.doses + mapped.skipped.labs))
-                            .replace('{why}', mapped.skipped.reasons.join('; ')));
-                    }
+                    // Pass the raw decrypted Featherline snapshot so previewImport
+                    // detects `source: 'featherline'`, defaults in-place repair on,
+                    // and reports skipped rows only after the user confirms.
+                    setImportReview({ data: json, nonce: Date.now() });
                     return;
                 }
                 const ok = mergeImportedData(mapped);

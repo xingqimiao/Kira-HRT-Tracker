@@ -7,7 +7,7 @@ import {
     interpolateConcentration_E2, interpolateConcentration_CPA, interpolateConcentration_T,
     convertToPgMl, convertToNgDl, isTestosteroneLab, isEstradiolLab, T_ESTERS,
 } from '../../logic';
-import { Activity } from '../icons';
+import { Activity, ChevronDown } from '../icons';
 import { ConnectedButtonGroup } from '../ui/proto';
 import { useHRTMode } from '../contexts/HRTModeContext';
 import { useElementSize } from '../hooks/useElementSize';
@@ -206,6 +206,8 @@ const ResultChart = ({
     labResults = [],
     calibrationFn = (_t: number) => 1,
     calibrationOffsetFn,
+    onCalFactorClick,
+    hasRouteCalibration = false,
     onPointClick,
     isDarkMode = false,
     mode,
@@ -220,6 +222,10 @@ const ResultChart = ({
     calibrationFn?: (timeH: number) => number;
     /** Additive endogenous baseline in pg/mL; see CalibrationResult.offsetFn. */
     calibrationOffsetFn?: (timeH: number) => number;
+    /** Tap handler for the current calibration multiplier chip (opens detail sheet). */
+    onCalFactorClick?: () => void;
+    /** Keep the multiplier chip visible even at ×1.00 when per-route calibration is active. */
+    hasRouteCalibration?: boolean;
     onPointClick?: (e: DoseEvent) => void;
     isDarkMode?: boolean;
     mode?: HRTMode;
@@ -935,10 +941,43 @@ const ResultChart = ({
                             </span>
                         )}
                         {isCandle && <span className="tabular-nums opacity-70">{kIntervalLabel}</span>}
-                        {Math.abs(calFactor - 1) > 0.001 && (
-                            <span className="chip" style={{ background: 'var(--pric)', color: 'var(--onpric)', padding: '3px 8px' }}>
-                                ×{calFactor.toFixed(2)}
-                            </span>
+                        {(Math.abs(calFactor - 1) > 0.001 || hasRouteCalibration) && (
+                            onCalFactorClick ? (
+                                <button
+                                    type="button"
+                                    className="chip tap"
+                                    onClick={onCalFactorClick}
+                                    aria-label={t('cal.current')}
+                                    style={{
+                                        background: 'var(--pric)',
+                                        color: 'var(--onpric)',
+                                        borderRadius: 999,
+                                        padding: '3px 7px 3px 9px',
+                                        gap: 3,
+                                        border: 0,
+                                        cursor: 'pointer',
+                                        font: 'inherit',
+                                        fontWeight: 700,
+                                        fontVariantNumeric: 'tabular-nums',
+                                    }}
+                                >
+                                    <span>×{calFactor.toFixed(2)}</span>
+                                    <Icon icon={ChevronDown} size={12} className="opacity-75" />
+                                </button>
+                            ) : (
+                                <span
+                                    className="chip"
+                                    style={{
+                                        background: 'var(--pric)',
+                                        color: 'var(--onpric)',
+                                        borderRadius: 999,
+                                        padding: '3px 9px',
+                                        fontVariantNumeric: 'tabular-nums',
+                                    }}
+                                >
+                                    ×{calFactor.toFixed(2)}
+                                </span>
+                            )
                         )}
                     </div>
                 </div>

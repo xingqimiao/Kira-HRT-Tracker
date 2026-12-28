@@ -1333,6 +1333,66 @@ function logRmsePct(sse: number, n: number): number | null {
     return (Math.exp(rmse) - 1) * 100;
 }
 
+/**
+ * Calibration route channel.
+ *
+ * Amplitude calibration corrects bioavailability (plus assay cross-reactivity
+ * like E1 on oral/sublingual immunoassays), which is largely independent across
+ * administration routes. Scrotal gel is separated from standard skin gel
+ * because its modelled permeability is 5× higher with distinct variance.
+ */
+/**
+ * Coarse administration route class for optional per-route calibration isolation.
+ *
+ * Grouped into 3 physiological classes so switching gel sites (arm ↔ scrotal),
+ * swapping oral ↔ sublingual, or changing injection esters does not demand a new
+ * blood test, while still isolating major absorption-pathway shifts when enabled.
+ */
+export type CalibrationRouteKey =
+    | 'injection'
+    | 'oral'
+    | 'transdermal';
+
+/** Per-route calibration summary exposed for UI diagnostics. */
+export interface RouteCalibrationSummary {
+    route: CalibrationRouteKey;
+    /** Fitted amplitude multiplier for this route (1 when uncalibrated). */
+    scale: number;
+    /** Number of post-dose labs informing this route (contribution share ≥ 5%). */
+    labs: number;
+    /** True when at least one lab informed this route's amplitude. */
+    calibrated: boolean;
+}
+
+/** Map an E2 dose event to its calibration route class (null for non-E2). */
+export function calibrationRouteKey(event: DoseEvent): CalibrationRouteKey | null {
+    if (!isEstradiolEster(event.ester)) return null;
+    switch (event.route) {
+        case Route.injection: return 'injection';
+        case Route.oral:
+        case Route.sublingual: return 'oral';
+        case Route.gel:
+        case Route.patchApply:
+        case Route.patchRemove: return 'transdermal';
+        default:
+            return null;
+    }
+}
+
+const CALIBRATION_ROUTE_ORDER: readonly CalibrationRouteKey[] = [
+    'injection', 'oral', 'transdermal',
+];
+
+function activeCalibrationRoutes(events: readonly DoseEvent[]): CalibrationRouteKey[] {
+    const present = new Set<CalibrationRouteKey>();
+    for (const e of events) {
+        if (e.route === Route.patchRemove) continue;
+        const key = calibrationRouteKey(e);
+        if (key) present.add(key);
+    }
+    return CALIBRATION_ROUTE_ORDER.filter(k => present.has(k));
+}
+
 /** Outcome of fitting the personal E2 calibration to the user's labs. */
 export interface CalibrationResult {
     method: CalibrationMethod;
@@ -1382,6 +1442,13 @@ export interface CalibrationResult {
     fitErrPct: number | null;
     /** Per-lab measured-vs-model comparison points. */
     points: CalibrationPoint[];
+    /** Per-route amplitude breakdown when calibration is active. */
+    routes?: RouteCalibrationSummary[];
+    /**
+     * Currently active routes (contributing ≥ 10% of current drug E2) that have
+     * no lab data yet while another route *is* calibrated. Stay at ×1.00.
+     */
+    uncalibratedRoutes?: CalibrationRouteKey[];
 }
 
 // Clearance search bounds for the personal-clearance fit: personal clearance
@@ -1758,6 +1825,697 @@ function baselineFnFor(
         : () => final;
 }
 
+/** Linearly interpolate a series aligned with a sorted `timeH` grid. */
+function interpolateSeries(timeH: readonly number[], values: readonly number[], hour: number): number {
+    const len = timeH.length;
+    if (len === 0) return 0;
+    if (hour <= timeH[0]) return values[0];
+    if (hour >= timeH[len - 1]) return values[len - 1];
+    let low = 0;
+    let high = len - 1;
+    while (high - low > 1) {
+        const mid = (low + high) >> 1;
+        if (timeH[mid] === hour) return values[mid];
+        if (timeH[mid] < hour) low = mid;
+        else high = mid;
+    }
+    const span = timeH[high] - timeH[low];
+    if (span === 0) return values[low];
+    const frac = (hour - timeH[low]) / span;
+    return values[low] + (values[high] - values[low]) * frac;
+}
+
+/**
+ * Evaluate each E2 route's concentration contribution (pg/mL) on an ascending
+ * list of timestamps. Uses the exact same `PrecomputedEventModel` + sliding
+ * active window as `runSimulation`, so ∑_r conc[r][i] === baselineSim.concPGmL_E2[i].
+ */
+function evaluateE2RoutesAtTimes(
+    events: DoseEvent[],
+    bodyWeightKG: number,
+    times: readonly number[],
+    routeKeys: readonly CalibrationRouteKey[],
+    paramsOverride?: PKCustomParams,
+): number[][] {
+    const M = routeKeys.length;
+    const T = times.length;
+    const out: number[][] = Array.from({ length: M }, () => new Array<number>(T).fill(0));
+    if (M === 0 || T === 0 || !Number.isFinite(bodyWeightKG) || bodyWeightKG <= 0) return out;
+
+    const prevParams = _activePKParams;
+    if (paramsOverride) _activePKParams = paramsOverride;
+    try {
+        const sortedEvents = [...events].sort((a, b) => a.timeH - b.timeH);
+        const routeIdxMap = new Map<CalibrationRouteKey, number>();
+        routeKeys.forEach((k, idx) => routeIdxMap.set(k, idx));
+
+        const precomputed: {
+            model: PrecomputedEventModel;
+            routeIdx: number;
+            startTimeH: number;
+            maxLifetimeH: number;
+        }[] = [];
+
+        for (const e of sortedEvents) {
+            if (e.route === Route.patchRemove) continue;
+            const rk = calibrationRouteKey(e);
+            if (!rk) continue;
+            const routeIdx = routeIdxMap.get(rk);
+            if (routeIdx === undefined) continue;
+            const model = new PrecomputedEventModel(e, sortedEvents);
+            const params = resolveParams(e);
+            const maxLifetimeH = computeMaxLifetimeH(params, e, sortedEvents);
+            precomputed.push({ model, routeIdx, startTimeH: e.timeH, maxLifetimeH });
+        }
+
+        const plasmaVolumeML_E2 = CorePK.vdPerKG * e2VolumeWeightKG(bodyWeightKG) * 1000;
+        const scaleToPgMl = 1e9 / plasmaVolumeML_E2;
+
+        let activateIdx = 0;
+        const active: typeof precomputed = [];
+
+        for (let i = 0; i < T; i++) {
+            const t = times[i];
+            while (activateIdx < precomputed.length && precomputed[activateIdx].startTimeH <= t) {
+                active.push(precomputed[activateIdx]);
+                activateIdx++;
+            }
+            for (let j = 0; j < active.length;) {
+                if (t - active[j].startTimeH > active[j].maxLifetimeH) {
+                    active[j] = active[active.length - 1];
+                    active.pop();
+                } else {
+                    j++;
+                }
+            }
+            for (const item of active) {
+                const amt = item.model.amount(t);
+                if (amt > 0) out[item.routeIdx][i] += amt * scaleToPgMl;
+            }
+        }
+    } finally {
+        if (paramsOverride) _activePKParams = prevParams;
+    }
+    return out;
+}
+
+/** Solve small dense SPD/linear system Ax = b via Gaussian elimination with partial pivoting. */
+function solveLinearSystem(A: number[][], b: number[]): number[] | null {
+    const n = b.length;
+    const M = A.map((row, i) => [...row, b[i]]);
+    for (let col = 0; col < n; col++) {
+        let pivotRow = col;
+        let maxAbs = Math.abs(M[col][col]);
+        for (let r = col + 1; r < n; r++) {
+            const v = Math.abs(M[r][col]);
+            if (v > maxAbs) { maxAbs = v; pivotRow = r; }
+        }
+        if (maxAbs < 1e-12) return null;
+        if (pivotRow !== col) {
+            const tmp = M[col]; M[col] = M[pivotRow]; M[pivotRow] = tmp;
+        }
+        const piv = M[col][col];
+        for (let r = col + 1; r < n; r++) {
+            const f = M[r][col] / piv;
+            if (f === 0) continue;
+            for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
+        }
+    }
+    const x = new Array<number>(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) {
+        let sum = M[i][n];
+        for (let c = i + 1; c < n; c++) sum -= M[i][c] * x[c];
+        x[i] = sum / M[i][i];
+    }
+    return x;
+}
+
+/** Invert a small dense matrix (used for multi-route RTS smoother gain). */
+function invertMatrix(A: number[][]): number[][] | null {
+    const n = A.length;
+    const inv: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+    for (let col = 0; col < n; col++) {
+        const e = new Array<number>(n).fill(0);
+        e[col] = 1;
+        const x = solveLinearSystem(A, e);
+        if (!x) return null;
+        for (let r = 0; r < n; r++) inv[r][col] = x[r];
+    }
+    return inv;
+}
+
+/**
+ * Multi-route clearance field.
+ *
+ * Each route channel r has its own log-amplitude a_r (bioavailability + route-
+ * specific assay bias) while sharing the optional systemic clearance k. Only
+ * routes that actually contributed at lab times receive gradient updates; any
+ * uncalibrated route stays strictly at a_r = 0 (×1.00).
+ */
+interface MultiRouteField {
+    routeKeys: CalibrationRouteKey[];
+    timeH: number[];
+    baseRouteConc: number[][];       // [M][T] on baselineSim.timeH
+    baseTotalConc: number[];         // [T] = baselineSim.concPGmL_E2
+    logK: number[];                  // [K] knots (length 1 when !allowClearance)
+    labRouteConc: number[][][];      // [K][M][n] route conc at lab times
+    events: DoseEvent[];
+    bodyWeightKG: number;
+    baseParams: PKCustomParams;
+    gridCache: Map<number, number[][]>; // knot index -> [M][T] on baselineSim.timeH
+}
+
+function buildMultiRouteField(
+    baselineSim: SimulationResult,
+    events: DoseEvent[],
+    bodyWeightKG: number,
+    routeKeys: CalibrationRouteKey[],
+    labTimes: number[],
+    allowClearance: boolean,
+): MultiRouteField {
+    const baseParams = getActivePKParams();
+    const baseRouteConc = evaluateE2RoutesAtTimes(events, bodyWeightKG, baselineSim.timeH, routeKeys);
+    const M = routeKeys.length;
+    const gridCache = new Map<number, number[][]>();
+
+    if (!allowClearance) {
+        const labConc = Array.from({ length: M }, (_, r) =>
+            labTimes.map(t => interpolateSeries(baselineSim.timeH, baseRouteConc[r], t)),
+        );
+        gridCache.set(0, baseRouteConc);
+        return {
+            routeKeys,
+            timeH: baselineSim.timeH,
+            baseRouteConc,
+            baseTotalConc: baselineSim.concPGmL_E2,
+            logK: [0],
+            labRouteConc: [labConc],
+            events,
+            bodyWeightKG,
+            baseParams,
+            gridCache,
+        };
+    }
+
+    const logKmin = Math.log(KMUL_MIN);
+    const logKmax = Math.log(KMUL_MAX);
+    const logK: number[] = [];
+    const labRouteConc: number[][][] = [];
+
+    for (let j = 0; j < KMUL_STEPS; j++) {
+        const lk = logKmin + (logKmax - logKmin) * (j / (KMUL_STEPS - 1));
+        const kMul = Math.exp(lk);
+        const atUnity = Math.abs(kMul - 1) < 1e-3;
+        logK.push(lk);
+        if (atUnity) {
+            gridCache.set(j, baseRouteConc);
+            labRouteConc.push(
+                Array.from({ length: M }, (_, r) =>
+                    labTimes.map(t => interpolateSeries(baselineSim.timeH, baseRouteConc[r], t)),
+                ),
+            );
+        } else {
+            labRouteConc.push(
+                evaluateE2RoutesAtTimes(events, bodyWeightKG, labTimes, routeKeys, {
+                    ...baseParams,
+                    e2_kClear: baseParams.e2_kClear * kMul,
+                    e2_kClearInj: baseParams.e2_kClearInj * kMul,
+                }),
+            );
+        }
+    }
+
+    return {
+        routeKeys,
+        timeH: baselineSim.timeH,
+        baseRouteConc,
+        baseTotalConc: baselineSim.concPGmL_E2,
+        logK,
+        labRouteConc,
+        events,
+        bodyWeightKG,
+        baseParams,
+        gridCache,
+    };
+}
+
+function multiRouteConcAtLab(field: MultiRouteField, labIdx: number, k: number): number[] {
+    const M = field.routeKeys.length;
+    const K = field.logK.length;
+    if (K === 1 || k <= field.logK[0]) {
+        return Array.from({ length: M }, (_, r) => field.labRouteConc[0][r][labIdx]);
+    }
+    if (k >= field.logK[K - 1]) {
+        return Array.from({ length: M }, (_, r) => field.labRouteConc[K - 1][r][labIdx]);
+    }
+    let j = 1;
+    while (j < K && field.logK[j] < k) j++;
+    const t = (k - field.logK[j - 1]) / (field.logK[j] - field.logK[j - 1]);
+    return Array.from({ length: M }, (_, r) =>
+        field.labRouteConc[j - 1][r][labIdx] * (1 - t) + field.labRouteConc[j][r][labIdx] * t,
+    );
+}
+
+function multiEvalLab(
+    field: MultiRouteField,
+    labIdx: number,
+    a: readonly number[],
+    k: number,
+    allowClearance: boolean,
+): { logPred: number; jac: number[] } {
+    const M = field.routeKeys.length;
+    const conc = multiRouteConcAtLab(field, labIdx, k);
+    let yHat = 0;
+    const scaled = new Array<number>(M);
+    for (let r = 0; r < M; r++) {
+        const v = Math.exp(a[r]) * conc[r];
+        scaled[r] = v;
+        yHat += v;
+    }
+    const safeY = Math.max(yHat, 1e-9);
+    const logPred = Math.log(safeY);
+    const jac = new Array<number>(M + 1).fill(0);
+    if (yHat > 1e-12) {
+        for (let r = 0; r < M; r++) jac[r] = scaled[r] / yHat;
+    }
+    if (allowClearance && field.logK.length > 1) {
+        const K = field.logK.length;
+        let j = 1;
+        if (k >= field.logK[K - 1]) j = K - 1;
+        else if (k > field.logK[0]) { while (j < K - 1 && field.logK[j] < k) j++; }
+        let yLo = 0, yHi = 0;
+        for (let r = 0; r < M; r++) {
+            const ea = Math.exp(a[r]);
+            yLo += ea * field.labRouteConc[j - 1][r][labIdx];
+            yHi += ea * field.labRouteConc[j][r][labIdx];
+        }
+        jac[M] = (Math.log(Math.max(yHi, 1e-9)) - Math.log(Math.max(yLo, 1e-9))) / (field.logK[j] - field.logK[j - 1]);
+    }
+    return { logPred, jac };
+}
+
+function multiGridForK(field: MultiRouteField, k: number): number[][] {
+    const K = field.logK.length;
+    if (K === 1) return field.baseRouteConc;
+    const lo = field.logK[0], hi = field.logK[K - 1];
+    const frac = (Math.max(lo, Math.min(hi, k)) - lo) / (hi - lo);
+    const idx = Math.round(frac * (K - 1));
+    const cached = field.gridCache.get(idx);
+    if (cached) return cached;
+    const kMul = Math.exp(field.logK[idx]);
+    const grid = evaluateE2RoutesAtTimes(field.events, field.bodyWeightKG, field.timeH, field.routeKeys, {
+        ...field.baseParams,
+        e2_kClear: field.baseParams.e2_kClear * kMul,
+        e2_kClearInj: field.baseParams.e2_kClearInj * kMul,
+    });
+    field.gridCache.set(idx, grid);
+    return grid;
+}
+
+function multiConstantFactor(
+    field: MultiRouteField,
+    a: readonly number[],
+    k: number,
+): (timeH: number) => number {
+    const M = field.routeKeys.length;
+    const scales = a.map(v => clampFactor(Math.exp(v)));
+    const grid = multiGridForK(field, k);
+    return (timeH: number) => {
+        const totalBase = interpolateSeries(field.timeH, field.baseTotalConc, timeH);
+        if (!Number.isFinite(totalBase) || totalBase < 1e-9) return 1;
+        let calSum = 0;
+        for (let r = 0; r < M; r++) {
+            calSum += scales[r] * interpolateSeries(field.timeH, grid[r], timeH);
+        }
+        if (!Number.isFinite(calSum) || calSum <= 0) return 1;
+        return clampFactor(calSum / totalBase);
+    };
+}
+
+function multiPiecewiseFactor(
+    field: MultiRouteField,
+    labTimes: number[],
+    params: { a: number[]; k: number }[],
+): (timeH: number) => number {
+    const segFns = params.map(p => multiConstantFactor(field, p.a, p.k));
+    return (timeH: number) => {
+        if (!labTimes.length || timeH < labTimes[0]) return 1;
+        let idx = 0;
+        for (let i = 0; i < labTimes.length; i++) {
+            if (labTimes[i] <= timeH) idx = i; else break;
+        }
+        return segFns[idx](timeH);
+    };
+}
+
+function multiSseAt(
+    field: MultiRouteField,
+    logObs: readonly number[],
+    a: readonly number[],
+    k: number,
+): number {
+    let s = 0;
+    for (let i = 0; i < logObs.length; i++) {
+        const { logPred } = multiEvalLab(field, i, a, k, false);
+        const r = logObs[i] - logPred;
+        s += r * r;
+    }
+    return s;
+}
+
+/** Multi-route Hybrid-MIPD MAP fit over [a_0, ..., a_{M-1}, k] with Student-t IRLS. */
+function mipdMultiFit(
+    field: MultiRouteField,
+    logObs: readonly number[],
+    count: number,
+    allowClearance: boolean,
+): { a: number[]; k: number } {
+    const M = field.routeKeys.length;
+    const D = M + 1;
+    const theta = new Array<number>(D).fill(0);
+    const sigma = CAL_MEAS_SD;
+    const nu = CAL_STUDENT_NU;
+    const prec = new Array<number>(D).fill(1 / CAL_PRIOR_SD_AMP ** 2);
+    prec[M] = allowClearance ? 1 / CAL_PRIOR_SD_K ** 2 : 1e8;
+    const logKMin = Math.log(KMUL_MIN);
+    const logKMax = Math.log(KMUL_MAX);
+
+    for (let iter = 0; iter < 24; iter++) {
+        const A: number[][] = Array.from({ length: D }, () => new Array<number>(D).fill(0));
+        const b = new Array<number>(D).fill(0);
+        for (let d = 0; d < D; d++) {
+            A[d][d] = prec[d];
+            b[d] = -prec[d] * theta[d];
+        }
+        for (let i = 0; i < count; i++) {
+            const { logPred, jac } = multiEvalLab(field, i, theta, theta[M], allowClearance);
+            const r = logObs[i] - logPred;
+            const u = r / sigma;
+            const w = (nu + 1) / (nu + u * u) / (sigma * sigma);
+            for (let p = 0; p < D; p++) {
+                if (jac[p] === 0) continue;
+                b[p] += w * jac[p] * r;
+                for (let q = 0; q < D; q++) {
+                    if (jac[q] === 0) continue;
+                    A[p][q] += w * jac[p] * jac[q];
+                }
+            }
+        }
+        const delta = solveLinearSystem(A, b);
+        if (!delta) break;
+        // Clamp step magnitude for numerical stability under nonlinear mixing.
+        let maxStep = 0;
+        let stepSum = 0;
+        for (let d = 0; d < D; d++) {
+            const ad = Math.abs(delta[d]);
+            if (ad > maxStep) maxStep = ad;
+            stepSum += ad;
+        }
+        const damp = maxStep > 1.0 ? 1.0 / maxStep : 1.0;
+        for (let r = 0; r < M; r++) {
+            theta[r] = clampLogFactor(theta[r] + damp * delta[r]);
+        }
+        theta[M] = allowClearance
+            ? Math.max(logKMin, Math.min(logKMax, theta[M] + damp * delta[M]))
+            : 0;
+        if (stepSum < 1e-5) break;
+    }
+
+    return { a: theta.slice(0, M), k: theta[M] };
+}
+
+/**
+ * Multi-route Extended Kalman Filter over [a_0, ..., a_{M-1}, k].
+ *
+ * Only routes that actually contributed at a lab receive process noise and
+ * Jensen variance correction — uncalibrated routes stay strictly at 0 (×1.00)
+ * instead of getting lifted to exp(0.5 · σ_prior²) ≈ ×1.13.
+ */
+function ekfMultiFit(
+    field: MultiRouteField,
+    logObs: readonly number[],
+    allowClearance: boolean,
+) {
+    const M = field.routeKeys.length;
+    const D = M + 1;
+    const x = new Array<number>(D).fill(0);
+    const P: number[][] = Array.from({ length: D }, () => new Array<number>(D).fill(0));
+    for (let r = 0; r < M; r++) P[r][r] = CAL_PRIOR_SD_AMP ** 2;
+    P[M][M] = allowClearance ? CAL_PRIOR_SD_K ** 2 : 1e-8;
+    const R = CAL_MEAS_SD ** 2;
+    const qa = Math.log(1.01) ** 2;
+    const qk = allowClearance ? Math.log(1.005) ** 2 : 0;
+    const logKMin = Math.log(KMUL_MIN);
+    const logKMax = Math.log(KMUL_MAX);
+    const seenLab = new Array<boolean>(M).fill(false);
+    const priorVar = CAL_PRIOR_SD_AMP ** 2;
+    const snapshots: { a: number[]; k: number }[] = [];
+
+    for (let i = 0; i < logObs.length; i++) {
+        const { logPred, jac: H } = multiEvalLab(field, i, x, x[M], allowClearance);
+        for (let r = 0; r < M; r++) {
+            if (H[r] >= 0.05) {
+                P[r][r] += qa;
+                seenLab[r] = true;
+            }
+        }
+        P[M][M] += qk;
+
+        const innov = logObs[i] - logPred;
+        const PH = new Array<number>(D).fill(0);
+        for (let p = 0; p < D; p++) {
+            let s = 0;
+            for (let q = 0; q < D; q++) s += P[p][q] * H[q];
+            PH[p] = s;
+        }
+        let S = R;
+        for (let p = 0; p < D; p++) S += H[p] * PH[p];
+        const K = PH.map(v => v / S);
+
+        for (let r = 0; r < M; r++) x[r] = clampLogFactor(x[r] + K[r] * innov);
+        x[M] = allowClearance
+            ? Math.max(logKMin, Math.min(logKMax, x[M] + K[M] * innov))
+            : 0;
+
+        // P ← (I − K·H)·P
+        const nP: number[][] = Array.from({ length: D }, () => new Array<number>(D).fill(0));
+        for (let p = 0; p < D; p++) {
+            for (let q = 0; q < D; q++) {
+                let s = 0;
+                for (let u = 0; u < D; u++) {
+                    const ikh = (p === u ? 1 : 0) - K[p] * H[u];
+                    s += ikh * P[u][q];
+                }
+                nP[p][q] = s;
+            }
+        }
+        for (let p = 0; p < D; p++) for (let q = 0; q < D; q++) P[p][q] = nP[p][q];
+
+        // Snapshot with Jensen correction applied ONLY to routes with lab evidence
+        // (matching routeLabCount / calibratedMask), scaled by posterior variance
+        // shrinkage so a low-share route (H ≈ 0.05) does not get an unshrunk
+        // prior-variance lift (+13%) when obs === pred.
+        const aSnap = x.slice(0, M).map((v, r) => {
+            if (!seenLab[r]) return 0;
+            const info = Math.max(0, Math.min(1, 1 - P[r][r] / priorVar));
+            return clampLogFactor(v + 0.5 * P[r][r] * info);
+        });
+        snapshots.push({ a: aSnap, k: x[M] });
+    }
+
+    const last = snapshots[snapshots.length - 1] ?? { a: new Array<number>(M).fill(0), k: 0 };
+    return { snapshots, aFinal: last.a, kFinal: last.k };
+}
+
+/**
+ * Multi-route Ornstein-Uhlenbeck Kalman calibration.
+ *
+ * Each route carries its own mean-reverting log-correction z_r(t) relaxing
+ * independently back to 0 (×1.00) with τ = 336 h. Routes absent from a lab have
+ * H_{i,r} = 0 and receive zero update.
+ */
+function ouMultiCalibrate(
+    field: MultiRouteField,
+    points: CalibrationPoint[],
+    logObs: readonly number[],
+    historyMode: CalibrationHistoryMode,
+): EstimatorOut & { routeScales: number[] } {
+    const M = field.routeKeys.length;
+    const n = points.length;
+    const labTimes = points.map(p => p.timeH);
+    const theta = 1 / OU_TAU_H;
+    const Pstat = OU_STAT_SD ** 2;
+    const R = CAL_MEAS_SD ** 2;
+
+    const zf: number[][] = [];
+    const Pf: number[][][] = [];
+    const zPred: number[][] = [];
+    const Ppred: number[][][] = [];
+
+    for (let i = 0; i < n; i++) {
+        let zp: number[];
+        let Pp: number[][];
+        if (i === 0) {
+            zp = new Array<number>(M).fill(0);
+            Pp = Array.from({ length: M }, (_, r) =>
+                Array.from({ length: M }, (__, c) => (r === c ? Pstat : 0)),
+            );
+        } else {
+            const phi = Math.exp(-theta * (labTimes[i] - labTimes[i - 1]));
+            const qDiag = Pstat * (1 - phi * phi);
+            zp = zf[i - 1].map(v => phi * v);
+            Pp = Array.from({ length: M }, (_, r) =>
+                Array.from({ length: M }, (__, c) =>
+                    phi * phi * Pf[i - 1][r][c] + (r === c ? qDiag : 0),
+                ),
+            );
+        }
+        zPred.push(zp);
+        Ppred.push(Pp);
+
+        const { logPred, jac } = multiEvalLab(field, i, zp, 0, false);
+        const H = jac.slice(0, M);
+        const innov = logObs[i] - logPred;
+        const PH = new Array<number>(M).fill(0);
+        for (let r = 0; r < M; r++) {
+            let s = 0;
+            for (let c = 0; c < M; c++) s += Pp[r][c] * H[c];
+            PH[r] = s;
+        }
+        let S = R;
+        for (let r = 0; r < M; r++) S += H[r] * PH[r];
+        const K = PH.map(v => v / S);
+        const zNew = zp.map((v, r) => clampLogFactor(v + K[r] * innov));
+        const PNew: number[][] = Array.from({ length: M }, (_, r) =>
+            Array.from({ length: M }, (__, c) => {
+                let s = 0;
+                for (let u = 0; u < M; u++) s += ((r === u ? 1 : 0) - K[r] * H[u]) * Pp[u][c];
+                return s;
+            }),
+        );
+        zf.push(zNew);
+        Pf.push(PNew);
+    }
+
+    // RTS backward smoother
+    const zs = zf.map(v => v.slice());
+    for (let i = n - 2; i >= 0; i--) {
+        const phi = Math.exp(-theta * (labTimes[i + 1] - labTimes[i]));
+        const invPp = invertMatrix(Ppred[i + 1]);
+        if (!invPp) continue;
+        // C = Pf[i] * phi * invPp
+        const diff = zs[i + 1].map((v, r) => v - zPred[i + 1][r]);
+        const tmp = new Array<number>(M).fill(0);
+        for (let r = 0; r < M; r++) {
+            let s = 0;
+            for (let c = 0; c < M; c++) s += invPp[r][c] * diff[c];
+            tmp[r] = s;
+        }
+        for (let r = 0; r < M; r++) {
+            let s = 0;
+            for (let c = 0; c < M; c++) s += Pf[i][r][c] * phi * tmp[c];
+            zs[i][r] = clampLogFactor(zf[i][r] + s);
+        }
+    }
+
+    const forward = historyMode === 'forward';
+    const zUse = forward ? zf : zs;
+
+    const zVecAt = (t: number): number[] => {
+        if (forward) {
+            let j = -1;
+            for (let i = 0; i < n; i++) { if (labTimes[i] <= t) j = i; else break; }
+            if (j < 0) return new Array<number>(M).fill(0);
+            const decay = Math.exp(-theta * (t - labTimes[j]));
+            return zf[j].map(v => decay * v);
+        }
+        if (t <= labTimes[0]) {
+            const decay = Math.exp(-theta * (labTimes[0] - t));
+            return zs[0].map(v => decay * v);
+        }
+        if (t >= labTimes[n - 1]) {
+            const decay = Math.exp(-theta * (t - labTimes[n - 1]));
+            return zs[n - 1].map(v => decay * v);
+        }
+        let j = 0;
+        for (let i = 0; i < n - 1; i++) { if (labTimes[i] <= t) j = i; else break; }
+        const D = labTimes[j + 1] - labTimes[j];
+        const s = t - labTimes[j];
+        const sh = Math.sinh(theta * D);
+        if (Number.isFinite(sh) && sh !== 0) {
+            const w0 = Math.sinh(theta * (D - s)) / sh;
+            const w1 = Math.sinh(theta * s) / sh;
+            return zs[j].map((v, r) => w0 * v + w1 * zs[j + 1][r]);
+        }
+        const decay = Math.exp(-theta * Math.min(Math.abs(t - labTimes[j]), Math.abs(labTimes[j + 1] - t)));
+        const src = t - labTimes[j] <= labTimes[j + 1] - t ? zs[j] : zs[j + 1];
+        return src.map(v => decay * v);
+    };
+
+    const factorFn = (t: number): number => {
+        const totalBase = interpolateSeries(field.timeH, field.baseTotalConc, t);
+        if (!Number.isFinite(totalBase) || totalBase < 1e-9) return 1;
+        const zv = zVecAt(t);
+        let calSum = 0;
+        for (let r = 0; r < M; r++) {
+            calSum += clampFactor(Math.exp(zv[r])) * interpolateSeries(field.timeH, field.baseRouteConc[r], t);
+        }
+        if (!Number.isFinite(calSum) || calSum <= 0) return 1;
+        return clampFactor(calSum / totalBase);
+    };
+
+    let sse = 0;
+    for (let i = 0; i < n; i++) {
+        const { logPred } = multiEvalLab(field, i, zUse[i], 0, false);
+        const r = logObs[i] - logPred;
+        sse += r * r;
+    }
+
+    const atLabs = points.map(p => factorFn(p.timeH)).filter(r => Number.isFinite(r) && r > 0);
+    const scale = atLabs.length
+        ? clampFactor(Math.exp(atLabs.reduce((acc, v) => acc + Math.log(v), 0) / atLabs.length))
+        : 1;
+    // Per-route latest state at the last lab where that route contributed.
+    const routeScales = new Array<number>(M).fill(1);
+    for (let r = 0; r < M; r++) {
+        for (let i = n - 1; i >= 0; i--) {
+            const tot = field.labRouteConc[0].reduce((acc, arr) => acc + arr[i], 0);
+            if (tot > 1e-9 && field.labRouteConc[0][r][i] / tot >= 0.05) {
+                routeScales[r] = clampFactor(Math.exp(zUse[i][r]));
+                break;
+            }
+        }
+    }
+
+    return {
+        factorFn,
+        scale,
+        kMul: 1,
+        halfLifeDeltaPct: 0,
+        fitErrPct: logRmsePct(sse, n),
+        routeScales,
+    };
+}
+
+/** Identify routes actively contributing right now (≥10% share) with no lab backing. */
+function detectUncalibratedActiveRoutes(
+    routeKeys: readonly CalibrationRouteKey[],
+    timeH: readonly number[],
+    baseRouteConc: readonly (readonly number[])[],
+    calibratedMask: readonly boolean[],
+): CalibrationRouteKey[] {
+    if (!calibratedMask.some(Boolean)) return [];
+    const nowH = Date.now() / 3600000;
+    const conc = routeKeys.map((_, r) => interpolateSeries(timeH, baseRouteConc[r], nowH));
+    const total = conc.reduce((a, b) => a + b, 0);
+    if (!Number.isFinite(total) || total <= 1) return [];
+    const out: CalibrationRouteKey[] = [];
+    for (let r = 0; r < routeKeys.length; r++) {
+        if (!calibratedMask[r] && conc[r] / total >= 0.1) out.push(routeKeys[r]);
+    }
+    return out;
+}
+
 export function computeCalibration(
     baselineSim: SimulationResult | null,
     events: DoseEvent[],
@@ -1765,6 +2523,7 @@ export function computeCalibration(
     results: LabResult[],
     method: CalibrationMethod = 'mipd',
     historyMode: CalibrationHistoryMode = 'retrospective',
+    routeIsolation: boolean = true,
 ): CalibrationResult {
     const points = computeCalibrationPoints(baselineSim, results);
     const nUnknown = results.filter(r => !isMonitoringOnlyLab(r) && isUnknownAnalyteLab(r)).length;
@@ -1793,12 +2552,16 @@ export function computeCalibration(
         return {
             ...shared, baselinePGmL: 0, nBaseline: 0, baselineOnly: false,
             factorFn: () => 1, offsetFn: () => 0, scale: 1, kMul: 1, halfLifeDeltaPct: 0,
+            routes: [], uncalibratedRoutes: [],
         };
     }
     if (points.length === 0) {
         // A background can be estimated from pre-dose draws alone; that is not a
         // PK fit, so the result says so explicitly (baselineOnly).
-        return { ...shared, factorFn: () => 1, offsetFn, baselineOnly: baselineValue > 0, scale: 1, kMul: 1, halfLifeDeltaPct: 0 };
+        return {
+            ...shared, factorFn: () => 1, offsetFn, baselineOnly: baselineValue > 0,
+            scale: 1, kMul: 1, halfLifeDeltaPct: 0, routes: [], uncalibratedRoutes: [],
+        };
     }
 
     const n = points.length;
@@ -1808,14 +2571,137 @@ export function computeCalibration(
     const fitObs = points.map(p => Math.max(p.obs - baselineValue, 1e-6));
     const logObs = fitObs.map(v => Math.log(v));
     const labTimes = points.map(p => p.timeH);
+    const routeKeys = activeCalibrationRoutes(events);
 
+    // ── Multi-route path: isolate bioavailability amplitude per route ────────
+    // A scale learned on sublingual (or oral) carries that route's mucosal
+    // uptake and E1 immunoassay bias — multiplying an uncalibrated gel or
+    // injection curve by it inflates the new route dramatically. When ≥ 2
+    // routes exist, each route fits its own amplitude and unseen routes stay at ×1.
+    if (routeIsolation && routeKeys.length >= 2) {
+        const allowClearance = method !== 'ou_kalman' && n >= MIN_LABS_FOR_CLEARANCE;
+        const mField = buildMultiRouteField(baselineSim, events, bodyWeightKG, routeKeys, labTimes, allowClearance);
+        const M = routeKeys.length;
+        // Count labs where each route contributed ≥ 5% of baseline drug E2.
+        const routeLabCount = new Array<number>(M).fill(0);
+        for (let i = 0; i < n; i++) {
+            const conc = multiRouteConcAtLab(mField, i, 0);
+            const tot = conc.reduce((a, b) => a + b, 0);
+            if (tot <= 1e-9) continue;
+            for (let r = 0; r < M; r++) {
+                if (conc[r] / tot >= 0.05) routeLabCount[r]++;
+            }
+        }
+        const calibratedMask = routeLabCount.map(c => c > 0);
+        const uncalibratedRoutes = detectUncalibratedActiveRoutes(
+            routeKeys, mField.timeH, mField.baseRouteConc, calibratedMask,
+        );
+
+        if (method === 'ou_kalman') {
+            const out = ouMultiCalibrate(mField, points, logObs, historyMode);
+            const routes: RouteCalibrationSummary[] = routeKeys.map((rk, r) => ({
+                route: rk,
+                scale: calibratedMask[r] ? out.routeScales[r] : 1,
+                labs: routeLabCount[r],
+                calibrated: calibratedMask[r],
+            }));
+            return {
+                method,
+                factorFn: out.factorFn,
+                offsetFn,
+                scale: out.scale,
+                kMul: 1,
+                halfLifeDeltaPct: 0,
+                n,
+                nUnknown,
+                nBaseline,
+                baselinePGmL: baselineValue,
+                baselineOnly: false,
+                fitErrPct: out.fitErrPct,
+                points,
+                routes,
+                uncalibratedRoutes,
+            };
+        }
+
+        let factorFn: (timeH: number) => number;
+        let aRep: number[];
+        let kRep: number;
+
+        if (method === 'ekf') {
+            const fit = ekfMultiFit(mField, logObs, allowClearance);
+            if (historyMode === 'forward' && allowClearance) {
+                for (let i = 0; i < MIN_LABS_FOR_CLEARANCE - 1; i++) {
+                    const prefix = ekfMultiFit(mField, logObs.slice(0, i + 1), false);
+                    fit.snapshots[i] = prefix.snapshots[i];
+                }
+            }
+            aRep = fit.aFinal;
+            kRep = fit.kFinal;
+            factorFn = historyMode === 'forward'
+                ? multiPiecewiseFactor(mField, labTimes, fit.snapshots)
+                : multiConstantFactor(mField, aRep, kRep);
+        } else {
+            // Hybrid-MIPD
+            if (historyMode === 'forward') {
+                const params: { a: number[]; k: number }[] = [];
+                for (let i = 0; i < n; i++) {
+                    params.push(mipdMultiFit(mField, logObs, i + 1, i + 1 >= MIN_LABS_FOR_CLEARANCE));
+                }
+                factorFn = multiPiecewiseFactor(mField, labTimes, params);
+                aRep = params[n - 1].a;
+                kRep = params[n - 1].k;
+            } else {
+                const f = mipdMultiFit(mField, logObs, n, allowClearance);
+                aRep = f.a;
+                kRep = f.k;
+                factorFn = multiConstantFactor(mField, aRep, kRep);
+            }
+        }
+
+        const kMul = Math.exp(kRep);
+        const atLabs = points.map(p => factorFn(p.timeH)).filter(r => Number.isFinite(r) && r > 0);
+        const scale = atLabs.length
+            ? clampFactor(Math.exp(atLabs.reduce((acc, v) => acc + Math.log(v), 0) / atLabs.length))
+            : 1;
+        const routes: RouteCalibrationSummary[] = routeKeys.map((rk, r) => ({
+            route: rk,
+            scale: calibratedMask[r] ? clampFactor(Math.exp(aRep[r])) : 1,
+            labs: routeLabCount[r],
+            calibrated: calibratedMask[r],
+        }));
+
+        return {
+            method,
+            factorFn,
+            offsetFn,
+            scale,
+            kMul,
+            halfLifeDeltaPct: (1 / kMul - 1) * 100,
+            n,
+            nUnknown,
+            nBaseline,
+            baselinePGmL: baselineValue,
+            baselineOnly: false,
+            fitErrPct: logRmsePct(multiSseAt(mField, logObs, aRep, kRep), n),
+            points,
+            routes,
+            uncalibratedRoutes,
+        };
+    }
+
+    // ── Single-route fast path (bit-for-bit identical to legacy behaviour) ───
     // OU-Kalman models a time-varying amplitude correction; no clearance grid needed.
     if (method === 'ou_kalman') {
         const fitPoints = points.map((p, i) => ({ ...p, obs: fitObs[i] }));
         const out = ouCalibrate(fitPoints, historyMode);
+        const routes: RouteCalibrationSummary[] = routeKeys.length === 1
+            ? [{ route: routeKeys[0], scale: out.scale, labs: n, calibrated: true }]
+            : [];
         return {
             method, ...out, n, nUnknown, nBaseline,
             baselinePGmL: baselineValue, baselineOnly: false, offsetFn, points,
+            routes, uncalibratedRoutes: [],
         };
     }
 
@@ -1858,11 +2744,15 @@ export function computeCalibration(
     }
 
     const kMul = Math.exp(kRep);
+    const scale = clampFactor(Math.exp(aRep));
+    const routes: RouteCalibrationSummary[] = routeKeys.length === 1
+        ? [{ route: routeKeys[0], scale, labs: n, calibrated: true }]
+        : [];
     return {
         method,
         factorFn,
         offsetFn,
-        scale: clampFactor(Math.exp(aRep)),
+        scale,
         kMul,
         halfLifeDeltaPct: (1 / kMul - 1) * 100, // half-life ∝ 1/clearance
         n,
@@ -1872,6 +2762,8 @@ export function computeCalibration(
         baselineOnly: false,
         fitErrPct: logRmsePct(sseAt(field, logObs, aRep, kRep), n),
         points,
+        routes,
+        uncalibratedRoutes: [],
     };
 }
 

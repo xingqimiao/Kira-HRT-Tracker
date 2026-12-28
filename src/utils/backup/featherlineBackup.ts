@@ -24,7 +24,7 @@
  * exercise it headlessly, with a real encrypt/decrypt round trip.
  */
 
-import { decompressGzipText } from './boundedDecompression.ts';
+import { decompressGzipBytes, decompressGzipText } from './boundedDecompression.ts';
 
 /** A record shaped for `sanitizeImportedEvents`, before that helper sees it. */
 interface RawDose {
@@ -72,9 +72,12 @@ export class FeatherlineError extends Error {}
 
 // ── The envelope ─────────────────────────────────────────────────────────────
 
-const MAGIC = 'HRTBKP1';
+const MAGIC_V3 = 'HRTBKP1';
+const MAGIC_V4 = 'FLNBKUP';
 const HEADER_FIXED_V2 = 28;
 const HEADER_FIXED_V3 = 37;
+const HEADER_FIXED_V4_PREFIX = 53; // 7 magic + 1 ver + 1 kdf + 1 cipher + 1 comp + 8 len + 16 argon2(0) + 1 saltLen(0) + 1 nonceLen(12) + 12 nonce + 4 keyringLen
+const KDF_NONE = 0;
 const KDF_ARGON2_ID = 2;
 const CIPHER_AES_256_GCM = 1;
 const COMPRESSION_NONE = 0;
@@ -84,41 +87,90 @@ const AES_KEY_LENGTH_BYTES = 32;
 const MAX_TIME_COST = 10;
 const MAX_MEMORY_KIB = 256 * 1024;
 const MAX_PARALLELISM = 4;
+const MAX_KEYRING_BYTES = 64 * 1024;
 /** A decompression-bomb ceiling, the same one the writer enforces. */
 const MAX_JSON_BYTES = 128 * 1024 * 1024;
 
 const utf8 = new TextDecoder();
 
-/** True when these bytes begin with Featherline's magic. */
-export function isFeatherlineBackup(bytes: Uint8Array): boolean {
-    if (bytes.length < MAGIC.length) return false;
-    for (let i = 0; i < MAGIC.length; i++) {
-        if (bytes[i] !== MAGIC.charCodeAt(i)) return false;
+function hasMagic(bytes: Uint8Array, magic: string): boolean {
+    if (bytes.length < magic.length) return false;
+    for (let i = 0; i < magic.length; i++) {
+        if (bytes[i] !== magic.charCodeAt(i)) return false;
     }
     return true;
 }
 
-interface Container {
-    /** The full header — also the AES-GCM additional authenticated data. */
-    header: Uint8Array;
-    salt: Uint8Array;
-    nonce: Uint8Array;
-    ciphertext: Uint8Array;
-    compression: number;
-    argon2: { iterations: number; memoryKib: number; parallelism: number; hashLength: number };
+/** True when these bytes begin with Featherline's v2/v3 (`HRTBKP1`) or v4 (`FLNBKUP`) magic. */
+export function isFeatherlineBackup(bytes: Uint8Array): boolean {
+    return hasMagic(bytes, MAGIC_V3) || hasMagic(bytes, MAGIC_V4);
 }
+
+type Container =
+    | {
+        version: 2 | 3;
+        /** The full header — also the AES-GCM additional authenticated data. */
+        header: Uint8Array;
+        salt: Uint8Array;
+        nonce: Uint8Array;
+        ciphertext: Uint8Array;
+        compression: number;
+        argon2: { iterations: number; memoryKib: number; parallelism: number; hashLength: number };
+    }
+    | {
+        version: 4;
+        /** Full header including keyring bytes — used as AES-GCM AAD. */
+        header: Uint8Array;
+        nonce: Uint8Array;
+        keyringJson: string;
+        ciphertext: Uint8Array;
+        compression: number;
+    };
 
 function readContainer(bytes: Uint8Array): Container {
     if (!isFeatherlineBackup(bytes)) throw new FeatherlineError('not a Featherline backup');
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-    let at = MAGIC.length;
+    let at = MAGIC_V3.length; // Both HRTBKP1 and FLNBKUP are 7 ASCII bytes.
     const version = bytes[at++];
     const kdf = bytes[at++];
     const cipher = bytes[at++];
 
-    if (kdf !== KDF_ARGON2_ID) throw new FeatherlineError(`unsupported KDF ${kdf}`);
     if (cipher !== CIPHER_AES_256_GCM) throw new FeatherlineError(`unsupported cipher ${cipher}`);
+
+    // v4 keyring container (FLNBKUP / HRTBKP1 with version === 4, kdf === 0)
+    if (version === 4) {
+        if (kdf !== KDF_NONE) throw new FeatherlineError(`unsupported KDF ${kdf}`);
+        const compression = bytes[at++];
+        if (bytes.length <= HEADER_FIXED_V4_PREFIX) throw new FeatherlineError('truncated v4 container');
+        const hi = view.getUint32(at); at += 4;
+        const lo = view.getUint32(at); at += 4;
+        const uncompressedLength = hi * 0x1_0000_0000 + lo;
+        if (uncompressedLength > MAX_JSON_BYTES) throw new FeatherlineError('declared payload too large');
+        at += 16; // 4 zeroed argon2 int32 fields
+        const saltLength = bytes[at++];
+        const nonceLength = bytes[at++];
+        if (saltLength !== 0 || nonceLength < 1) throw new FeatherlineError('invalid v4 salt or nonce length');
+        if (bytes.length <= at + nonceLength + 4) throw new FeatherlineError('truncated v4 header');
+        const nonce = bytes.subarray(at, at + nonceLength); at += nonceLength;
+        const keyringLength = view.getInt32(at); at += 4;
+        if (keyringLength <= 0 || keyringLength > MAX_KEYRING_BYTES) {
+            throw new FeatherlineError('invalid or missing v4 keyring');
+        }
+        const headerLength = at + keyringLength;
+        if (bytes.length <= headerLength) throw new FeatherlineError('truncated v4 container');
+        const keyringJson = utf8.decode(bytes.subarray(at, headerLength));
+        return {
+            version: 4,
+            header: bytes.subarray(0, headerLength),
+            nonce,
+            keyringJson,
+            ciphertext: bytes.subarray(headerLength),
+            compression,
+        };
+    }
+
+    if (kdf !== KDF_ARGON2_ID) throw new FeatherlineError(`unsupported KDF ${kdf}`);
 
     // v2 predates the compression byte and the uncompressed-length field; its
     // payload is stored uncompressed. Featherline still reads it, so we do too.
@@ -164,6 +216,7 @@ function readContainer(bytes: Uint8Array): Container {
     const nonce = bytes.subarray(at, at + nonceLength); at += nonceLength;
 
     return {
+        version: version as 2 | 3,
         header: bytes.subarray(0, headerLength),
         salt,
         nonce,
@@ -173,18 +226,15 @@ function readContainer(bytes: Uint8Array): Container {
     };
 }
 
-/**
- * Decrypt a Featherline backup to its snapshot JSON.
- *
- * `hash-wasm` is imported here and nowhere else, so its weight is paid only when a
- * Featherline file is actually opened.
- */
-export async function decryptFeatherline(bytes: Uint8Array, password: string): Promise<string> {
-    const container = readContainer(bytes);
+function base64ToUint8(b64: string): Uint8Array {
+    const bin = atob(b64.trim());
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+}
 
+async function decryptV2V3Raw(container: Extract<Container, { version: 2 | 3 }>, password: string): Promise<Uint8Array> {
     const { argon2id } = await import('hash-wasm');
-    // The parameters come out of the file, not our defaults: a backup written
-    // with stronger settings must still open with those settings.
     const keyBytes = await argon2id({
         password,
         salt: container.salt,
@@ -199,28 +249,91 @@ export async function decryptFeatherline(bytes: Uint8Array, password: string): P
         'raw', keyBytes as BufferSource, { name: 'AES-GCM' }, false, ['decrypt'],
     );
 
-    let compressed: ArrayBuffer;
+    let raw: ArrayBuffer;
     try {
-        compressed = await crypto.subtle.decrypt(
-            // The whole header is authenticated, so a tampered parameter fails here
-            // rather than yielding a wrong key silently.
+        raw = await crypto.subtle.decrypt(
             { name: 'AES-GCM', iv: container.nonce as BufferSource, additionalData: container.header as BufferSource },
             key,
             container.ciphertext as BufferSource,
         );
     } catch {
-        // Wrong password and tampered ciphertext are indistinguishable by design —
-        // AES-GCM cannot tell them apart, and neither can we.
         throw new FeatherlineError('wrong password or damaged file');
     }
 
     if (container.compression === COMPRESSION_NONE) {
-        if (compressed.byteLength > MAX_JSON_BYTES) throw new FeatherlineError('payload too large');
-        return utf8.decode(compressed);
+        if (raw.byteLength > MAX_JSON_BYTES) throw new FeatherlineError('payload too large');
+        return new Uint8Array(raw);
     }
     if (container.compression !== COMPRESSION_GZIP) throw new FeatherlineError('unsupported compression');
+    return decompressGzipBytes(new Uint8Array(raw), MAX_JSON_BYTES);
+}
 
-    return decompressGzipText(new Uint8Array(compressed), MAX_JSON_BYTES);
+/**
+ * Decrypt a Featherline backup (v2/v3 password envelope or v4 keyring envelope
+ * via recovery key) to its snapshot JSON.
+ *
+ * `hash-wasm` is imported here and nowhere else, so its weight is paid only when a
+ * Featherline file is actually opened.
+ */
+export async function decryptFeatherline(bytes: Uint8Array, password: string): Promise<string> {
+    const container = readContainer(bytes);
+
+    if (container.version === 4) {
+        let keyring: any;
+        try {
+            keyring = JSON.parse(container.keyringJson);
+        } catch {
+            throw new FeatherlineError('malformed v4 keyring');
+        }
+        const slots = Array.isArray(keyring?.slots) ? keyring.slots : [];
+        const recoverySlots = slots.filter((s: any) =>
+            s && typeof s === 'object' && s.type === 'recovery' && typeof s.wrapped === 'string');
+        if (recoverySlots.length === 0) throw new FeatherlineError('v4 backup has no recovery slot');
+        let mkBytes: Uint8Array | null = null;
+        let lastErr: unknown = null;
+        for (const slot of recoverySlots) {
+            try {
+                const wrappedBytes = base64ToUint8(slot.wrapped);
+                const wrappedContainer = readContainer(wrappedBytes);
+                if (wrappedContainer.version === 4) throw new FeatherlineError('nested v4 recovery slot');
+                const unwrapped = await decryptV2V3Raw(wrappedContainer, password);
+                if (unwrapped.byteLength !== AES_KEY_LENGTH_BYTES) {
+                    throw new FeatherlineError('invalid unwrapped master key length');
+                }
+                mkBytes = unwrapped;
+                break;
+            } catch (e) {
+                lastErr = e;
+            }
+        }
+        if (!mkBytes) {
+            throw lastErr instanceof FeatherlineError
+                ? lastErr
+                : new FeatherlineError('wrong recovery key or damaged file');
+        }
+        const key = await crypto.subtle.importKey(
+            'raw', mkBytes as BufferSource, { name: 'AES-GCM' }, false, ['decrypt'],
+        );
+        let compressed: ArrayBuffer;
+        try {
+            compressed = await crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: container.nonce as BufferSource, additionalData: container.header as BufferSource },
+                key,
+                container.ciphertext as BufferSource,
+            );
+        } catch {
+            throw new FeatherlineError('wrong recovery key or damaged file');
+        }
+        if (container.compression === COMPRESSION_NONE) {
+            if (compressed.byteLength > MAX_JSON_BYTES) throw new FeatherlineError('payload too large');
+            return utf8.decode(compressed);
+        }
+        if (container.compression !== COMPRESSION_GZIP) throw new FeatherlineError('unsupported compression');
+        return decompressGzipText(new Uint8Array(compressed), MAX_JSON_BYTES);
+    }
+
+    const rawBytes = await decryptV2V3Raw(container, password);
+    return utf8.decode(rawBytes);
 }
 
 // ── Snapshot → this app's records ────────────────────────────────────────────
@@ -264,7 +377,7 @@ function routeFor(value: unknown): string | null {
  * One table covers all three because all three arrive as text. The longest names
  * are tested first so `ESTRADIOL` cannot win over `ESTRADIOL_VALERATE`.
  */
-const ESTER_TABLE: ReadonlyArray<[string, string]> = [
+const LONG_ESTER_TABLE: ReadonlyArray<[string, string]> = [
     ['estradiolvalerate', 'EV'], ['estradiolbenzoate', 'EB'],
     ['estradiolcypionate', 'EC'], ['estradiolenanthate', 'EN'],
     ['estradiolundecylate', 'EU'], ['estradiolundecanoate', 'EU'],
@@ -274,19 +387,67 @@ const ESTER_TABLE: ReadonlyArray<[string, string]> = [
     ['bicalutamide', 'BICAL'], ['bica', 'BICAL'],
     ['testosteronecypionate', 'TC'], ['testosteroneenanthate', 'TE'],
     ['testosteroneundecanoate', 'TU'], ['testosterone', 'T'],
-    ['ev', 'EV'], ['eb', 'EB'], ['ec', 'EC'], ['en', 'EN'], ['eu', 'EU'],
+    ['medroxyprogesteroneacetate', 'MPA'], ['medroxyprogesterone', 'MPA'], ['mpa', 'MPA'],
+    ['progesterone', 'P4'],
+    ['norethisterone', 'NET'], ['norethindrone', 'NET'],
+    ['raloxifene', 'RALOX'],
+    ['finasteride', 'FIN'], ['dutasteride', 'DUT'],
+    ['leuprolide', 'GNRH'], ['leuprorelin', 'GNRH'], ['triptorelin', 'GNRH'], ['goserelin', 'GNRH'], ['gnrh', 'GNRH'],
 ];
 
-function esterFor(...candidates: unknown[]): string | null {
-    const hay = candidates
-        .filter((c) => typeof c === 'string' && c !== '')
-        .join('|')
-        .toLowerCase()
-        .replace(/[^a-z0-9|]/g, '');
-    // Split on the identity-key separator too, so each segment is matched whole.
-    const parts = hay.split('|').flatMap((p) => p.split('_'));
-    for (const [needle, ester] of ESTER_TABLE) {
-        if (parts.includes(needle)) return ester;
+/** Short 2–3 letter ester codes only trusted in structured catalog/identity keys, never free-text names. */
+const KEY_ONLY_ESTER_TABLE: ReadonlyArray<[string, string]> = [
+    ['ev', 'EV'], ['eb', 'EB'], ['ec', 'EC'], ['en', 'EN'], ['eu', 'EU'],
+    ['p4', 'P4'], ['rlx', 'RALOX'],
+];
+
+function matchEsterText(raw: string, allowShortCodes: boolean): string | 'reject' | null {
+    const lower = raw.toLowerCase();
+    const compact = lower.replace(/[^a-z0-9]/g, '');
+    // Synthetic ethinyl estradiol is NOT bioidentical E2; reject explicitly so
+    // splitting "Ethinyl Estradiol" cannot fall through to the "estradiol" token.
+    if (compact.includes('ethinylestradiol') || compact.includes('ethinyl')) return 'reject';
+    const tokens = new Set<string>();
+    if (compact) tokens.add(compact);
+    const words = lower.split(/[^a-z0-9]+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+        tokens.add(words[i]);
+        if (i + 1 < words.length) tokens.add(words[i] + words[i + 1]);
+    }
+    for (const [needle, ester] of LONG_ESTER_TABLE) {
+        if (tokens.has(needle)) return ester;
+    }
+    if (allowShortCodes) {
+        for (const [needle, ester] of KEY_ONLY_ESTER_TABLE) {
+            if (tokens.has(needle)) return ester;
+        }
+    }
+    return null;
+}
+
+/**
+ * Resolve substance in strict authority order: structured `medicationKey` and
+ * `identityKey` first (where short codes like `EV`/`EN` are safe), then free-text
+ * `customMedicationName` (full names only, so "(EU)" or "en" cannot misclassify),
+ * and `log.category` last.
+ */
+function esterFor(
+    medicationKey: unknown,
+    customMedicationName: unknown,
+    identityKey: unknown,
+    category: unknown,
+): string | null {
+    const ordered: ReadonlyArray<[unknown, boolean]> = [
+        [medicationKey, true],
+        [identityKey, true],
+        [customMedicationName, false],
+        [category, true],
+    ];
+    for (const [cand, allowShort] of ordered) {
+        if (typeof cand !== 'string' || !cand) continue;
+        const hit = matchEsterText(cand, allowShort);
+        if (hit === 'reject') return null;
+        if (hit !== null) return hit;
     }
     return null;
 }
@@ -319,8 +480,20 @@ function roundDose(mg: number): number {
  * which is why a real gel export shows the same number in both fields, and why
  * reading `strengthMgPerVial` here is not the coincidence it looks like.
  */
+function gelSiteFor(area: unknown): number | null {
+    if (typeof area !== 'string' || !area) return null;
+    const token = area.toLowerCase().replace(/[^a-z]/g, '');
+    if (!token || token === 'none' || token === 'unspecified' || token === 'other') return null;
+    if (token.includes('scrot')) return 2;
+    if (token.includes('thigh') || token.includes('leg')) return 1;
+    if (token.includes('abdom') || token.includes('belly') || token.includes('stomach')) return 3;
+    if (token.includes('arm') || token.includes('shoulder') || token.includes('forearm')) return 0;
+    return null;
+}
+
 function doseMgFor(log: Record<string, any>, medicine: Record<string, any> | undefined): number | null {
     const count = num(log.count) ?? 1;
+    const delta = num(log.doseAmountDelta) ?? 0;
     const n = num(log.tabletFractionNumerator);
     const d = num(log.tabletFractionDenominator);
     const fraction = n !== null && d !== null && d !== 0 ? n / d : 1;
@@ -334,19 +507,42 @@ function doseMgFor(log: Record<string, any>, medicine: Record<string, any> | und
         if (prep.includes('patch') && num(medicine.patchTotalMg) !== null) {
             return roundDose((medicine.patchTotalMg as number) * count);
         }
-        // An imported injection or gel stores the administered mg directly (the
-        // format doc is explicit about this), so the vial/concentration fields are
-        // the fallbacks rather than the primary reading.
-        if (num(medicine.concentrationMgPerMl) !== null && num(log.doseVolumeMl) !== null) {
-            return roundDose((medicine.concentrationMgPerMl as number) * (log.doseVolumeMl as number) * count);
+        // Gel container / sachet: concentrationPercent (%) × 10 mg/g × grams.
+        // Only treat `log.doseWeightGrams` as an explicit weight when > 0, so a
+        // zero-defaulted numeric column on a GEL_SACHET falls through to sachetWeightGrams.
+        const concPct = num(medicine.concentrationPercent);
+        if (concPct !== null && concPct > 0) {
+            const grams = num(log.doseWeightGrams);
+            if (grams !== null && grams > 0) {
+                const effGrams = grams + delta;
+                return effGrams > 0 ? roundDose(concPct * 10 * effGrams * count) : null;
+            }
+            const sachetGrams = num(medicine.sachetWeightGrams);
+            if (sachetGrams !== null && sachetGrams > 0) {
+                const effGrams = sachetGrams + delta;
+                return effGrams > 0 ? roundDose(concPct * 10 * effGrams * count) : null;
+            }
         }
-        if (num(medicine.strengthMgPerVial) !== null) {
-            return roundDose((medicine.strengthMgPerVial as number) * count);
+        // Multi-use injection vial: concentrationMgPerMl × (doseVolumeMl + delta).
+        const concMl = num(medicine.concentrationMgPerMl);
+        const volMl = num(log.doseVolumeMl);
+        if (concMl !== null && concMl > 0 && volMl !== null && volMl > 0) {
+            const effVol = volMl + delta;
+            return effVol > 0 ? roundDose(concMl * effVol * count) : null;
+        }
+        // Single-use vial, imported injection, or imported gel (applied mg stored in strengthMgPerVial).
+        const vialMg = num(medicine.strengthMgPerVial);
+        if (vialMg !== null && vialMg > 0) {
+            const effMg = vialMg + delta;
+            return effMg > 0 ? roundDose(effMg * count) : null;
         }
     }
-    // Last resort: an imported gel row may carry its own applied weight.
+    // Last resort: an imported gel row without medicine metadata.
     const grams = num(log.doseWeightGrams);
-    if (grams !== null) return roundDose(grams * count);
+    if (grams !== null && grams > 0) {
+        const effGrams = grams + delta;
+        return effGrams > 0 ? roundDose(effGrams * count) : null;
+    }
     return null;
 }
 
@@ -379,17 +575,21 @@ function analyteFor(key: unknown): 'e2' | 't' | 'prolactin' | 'alt' | 'ast' | 'p
 }
 
 /**
- * Map a decrypted Featherline snapshot onto this app's records.
+ * Map a decrypted or plaintext Featherline snapshot onto this app's records.
  *
- * Returns plain data for the import pipeline to validate; see the module header for
- * why this does not build the app's enum-typed records directly.
+ * Accepts either the raw JSON string (from `decryptFeatherline`) or an already-
+ * parsed snapshot object (from Featherline's unencrypted "Export as JSON").
  */
-export function mapFeatherlineSnapshot(json: string): FeatherlineImport {
+export function mapFeatherlineSnapshot(input: string | Record<string, unknown>): FeatherlineImport {
     let snap: Record<string, any>;
-    try {
-        snap = JSON.parse(json);
-    } catch {
-        throw new FeatherlineError('snapshot is not valid JSON');
+    if (typeof input === 'string') {
+        try {
+            snap = JSON.parse(input);
+        } catch {
+            throw new FeatherlineError('snapshot is not valid JSON');
+        }
+    } else {
+        snap = input as Record<string, any>;
     }
     if (!isObj(snap)) throw new FeatherlineError('snapshot is not an object');
 
@@ -437,27 +637,59 @@ export function mapFeatherlineSnapshot(json: string): FeatherlineImport {
         );
         if (ester === null) { skipped.doses++; reason('dose with an unrecognised substance'); continue; }
 
-        const doseMG = doseMgFor(log, medicine);
-        if (doseMG === null || doseMG <= 0) { skipped.doses++; reason('dose whose amount could not be derived'); continue; }
+        const extras: Record<string, number> = {};
+        const count = num(log.count) ?? 1;
+
+        if (route === 'gel') {
+            const site = gelSiteFor(log.gelApplicationArea);
+            if (site !== null) extras.gelSite = site;
+        }
+
+        if (route === 'patchApply') {
+            const rate = num(medicine?.patchReleaseRateMcgPerDay);
+            if (rate !== null && rate > 0) {
+                extras.releaseRateUGPerDay = roundDose(rate * count);
+            }
+            // Actual removal timestamp (v8) supersedes scheduled wear duration.
+            const removedAt = num(log.patchRemovedAtEpochMillis);
+            const wearH = num(log.patchWearHours);
+            if (removedAt !== null && removedAt > appliedAt) {
+                extras.patchWearH = Number(((removedAt - appliedAt) / 3_600_000).toPrecision(4));
+            } else if (wearH !== null && wearH > 0) {
+                extras.patchWearH = wearH;
+            }
+        }
+
+        const rawDose = doseMgFor(log, medicine);
+        // Release-rate patches carry their dose in extras.releaseRateUGPerDay with doseMG = 0.
+        const isReleaseRatePatch = route === 'patchApply' && (extras.releaseRateUGPerDay ?? 0) > 0;
+        if (!isReleaseRatePatch && (rawDose === null || rawDose <= 0)) {
+            skipped.doses++;
+            reason('dose whose amount could not be derived');
+            continue;
+        }
 
         events.push({
             id: String(log.uuid ?? `fl-${appliedAt}`),
             timeH: appliedAt / 3_600_000,
             route,
             ester,
-            doseMG,
+            doseMG: isReleaseRatePatch ? 0 : (rawDose as number),
+            ...(Object.keys(extras).length > 0 ? { extras } : {}),
         });
     }
 
-    // One panel becomes one lab record: our model carries the hormone reading and
-    // any monitoring values on the same row, which is what a single draw is.
+    // One panel becomes one lab record per hormone reading: our model carries
+    // one hormone + monitoring values on a row, so a panel with both E2 and T
+    // emits one primary row (carrying the monitoring values) plus a companion
+    // row at the exact same timestamp rather than silently dropping T.
     const labResults: RawLab[] = [];
     for (const panel of arr(snap.bloodTestPanels)) {
         if (!isObj(panel)) { skipped.labs++; reason('malformed lab panel'); continue; }
         const collectedAt = num(panel.collectedAtInstantEpochMillis);
         if (collectedAt === null) { skipped.labs++; reason('lab panel without a time'); continue; }
 
-        let hormone: { value: number; unit: string; kind: 'e2' | 't' } | null = null;
+        const hormones: { value: number; unit: string; kind: 'e2' | 't' }[] = [];
         const monitoring: Partial<Record<'prolactin' | 'alt' | 'ast' | 'potassium' | 'lh' | 'fsh', number>> = {};
 
         for (const result of arr(panel.results)) {
@@ -467,38 +699,45 @@ export function mapFeatherlineSnapshot(json: string): FeatherlineImport {
             if (kind === null || value === null) continue;
 
             if (kind === 'e2' || kind === 't') {
-                // Prefer the first hormone reading; a panel with two would need two
-                // rows, which our one-reading-per-record model cannot express.
-                if (hormone === null) {
-                    const unit = unitFor(result.unitSnapshot);
-                    if (unit === null) { continue; }
-                    hormone = { value, unit, kind };
+                const unit = unitFor(result.unitSnapshot);
+                if (unit === null) continue;
+                // Keep at most one reading per hormone kind per panel.
+                if (!hormones.some(h => h.kind === kind)) {
+                    hormones.push({ value, unit, kind });
                 }
             } else {
                 monitoring[kind] = value;
             }
         }
 
-        if (hormone === null && Object.keys(monitoring).length === 0) {
+        if (hormones.length === 0 && Object.keys(monitoring).length === 0) {
             skipped.labs++;
             reason('lab panel with no reading we carry');
             continue;
         }
 
-        labResults.push({
-            id: String(panel.uuid ?? `fl-lab-${collectedAt}`),
-            timeH: collectedAt / 3_600_000,
-            // Our model requires a value and a unit even on a monitoring-only row;
-            // the placeholder is neutral and `monitoringOnly` keeps it unplotted.
-            concValue: hormone?.value ?? 0,
-            unit: hormone?.unit ?? 'pg/ml',
-            // Featherline knows the analyte separately from the unit snapshot; keep
-            // that fact instead of re-deriving it from a possibly mislabelled unit.
-            ...(hormone === null
-                ? { monitoringOnly: true }
-                : { analyte: hormone.kind === 'e2' ? 'E2' : 'T' }),
-            ...monitoring,
-        });
+        const baseId = String(panel.uuid ?? `fl-lab-${collectedAt}`);
+        if (hormones.length === 0) {
+            labResults.push({
+                id: baseId,
+                timeH: collectedAt / 3_600_000,
+                concValue: 0,
+                unit: 'pg/ml',
+                monitoringOnly: true,
+                ...monitoring,
+            });
+        } else {
+            hormones.forEach((h, idx) => {
+                labResults.push({
+                    id: idx === 0 ? baseId : `${baseId}-${h.kind}`,
+                    timeH: collectedAt / 3_600_000,
+                    concValue: h.value,
+                    unit: h.unit,
+                    analyte: h.kind === 'e2' ? 'E2' : 'T',
+                    ...(idx === 0 ? monitoring : {}),
+                } as RawLab);
+            });
+        }
     }
 
     const profile = isObj(snap.userProfile) ? snap.userProfile : null;

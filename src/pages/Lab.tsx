@@ -147,7 +147,7 @@ const LabItemRow: React.FC<{
         originalTimeLabel(res, deviceTimeZone(), LOCALE_MAP[lang]),
         analyte,
         ...(item.uln !== undefined ? [`${t('monitor.uln')} ${item.uln} ${item.unit}`] : []),
-    ].join(' · ');
+    ].filter(Boolean).join(' · ');
     const tone = item.kind === 'E2' ? 'p' : item.kind === 'T' ? 'am' : '';
 
     return (

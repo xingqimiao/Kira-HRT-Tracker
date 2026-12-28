@@ -18,6 +18,10 @@ export interface ImportPreview {
     labs: number;
     /** Labs with no analyte (a backup from before the field existed). */
     legacyLabs?: number;
+    /** Existing same-ID records whose parsed fields differ from the stored copy. */
+    repairable?: number;
+    /** True when the repair switch should default ON (genuine foreign backup, not legacy Kira). */
+    defaultRepair?: boolean;
 }
 
 interface ImportSectionProps {
@@ -30,7 +34,7 @@ interface ImportSectionProps {
      */
     onImportJson: (
         data: string | ArrayBuffer,
-        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode },
+        opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean },
     ) => boolean | Promise<boolean>;
     /** Whether "replace the cloud" is available at all (a signed-in Core session). */
     canOverwrite?: boolean;
@@ -75,6 +79,7 @@ const ImportSection: React.FC<ImportSectionProps> = ({
     const [pending, setPending] = useState<string | ArrayBuffer | null>(null);
     const [busy, setBusy] = useState(false);
     const [legacyCompat, setLegacyCompat] = useState(false);
+    const [repairExisting, setRepairExisting] = useState(false);
     /**
      * The destructive path is its own dialog, not a mode toggle next to the safe
      * button: merging can never remove anything, so it stays the primary action and
@@ -100,7 +105,9 @@ const ImportSection: React.FC<ImportSectionProps> = ({
             await onImportJson(data);
             return;
         }
+        setOverwrite(false);
         setLegacyCompat((counted.legacyLabs ?? 0) > 0);
+        setRepairExisting(Boolean(counted.defaultRepair));
         setPreview(counted);
         setPending(data);
     };
@@ -110,8 +117,9 @@ const ImportSection: React.FC<ImportSectionProps> = ({
         const data = pending;
         setPreview(null);
         setPending(null);
-        await onImportJson(data, { legacyAnalyteFromUnit: legacyCompat });
+        await onImportJson(data, { legacyAnalyteFromUnit: legacyCompat, updateExisting: repairExisting });
         setLegacyCompat(false);
+        setRepairExisting(false);
         setText('');
         setShowPaste(false);
     };
@@ -129,6 +137,7 @@ const ImportSection: React.FC<ImportSectionProps> = ({
         setPreview(null);
         setPending(null);
         setLegacyCompat(false);
+        setRepairExisting(false);
     };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,6 +184,23 @@ const ImportSection: React.FC<ImportSectionProps> = ({
                                 checked={legacyCompat}
                                 onChange={setLegacyCompat}
                                 label={t('import.legacy_analyte').replace('{n}', String(preview.legacyLabs))}
+                            />
+                        </div>
+                    </SegmentedList>
+                )}
+
+                {!overwrite && (preview.repairable ?? 0) > 0 && (
+                    <SegmentedList>
+                        <div className="li" style={{ cursor: 'pointer' }}>
+                            <span className="ic p"><Icon icon={TriangleWarning} size={22} /></span>
+                            <div className="t" onClick={() => setRepairExisting(v => !v)}>
+                                <b>{t('import.repair_existing').replace('{n}', String(preview.repairable))}</b>
+                                <span className="s" style={{ whiteSpace: 'normal' }}>{t('import.repair_existing_hint')}</span>
+                            </div>
+                            <Switch
+                                checked={repairExisting}
+                                onChange={setRepairExisting}
+                                label={t('import.repair_existing').replace('{n}', String(preview.repairable))}
                             />
                         </div>
                     </SegmentedList>
@@ -327,7 +353,7 @@ const ImportSection: React.FC<ImportSectionProps> = ({
             <input
                 ref={fileInputRef}
                 type="file"
-                accept=".json,.hrtbackup,application/json,application/octet-stream"
+                accept=".json,.hrtbackup,.flbackup,application/json,application/octet-stream"
                 style={{ display: 'none' }}
                 onChange={handleFileChange}
             />

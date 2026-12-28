@@ -38,6 +38,7 @@
 (globalThis as unknown as { window?: unknown }).window ??= globalThis;
 
 import {
+  applyPKOverrides,
   runSimulation,
   runSimulationWithParams,
   computeCalibration,
@@ -171,11 +172,13 @@ export function calibrateForEngine(
   labs: LabResult[],
   method: CalibrationMethod = 'mipd',
   historyMode: CalibrationHistoryMode = 'retrospective',
+  params?: PKCustomParams,
+  routeIsolation: boolean = true,
 ): CalibrationResult {
   if (engine === 'transmtf') {
-    return vendorComputeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode);
+    return vendorComputeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode, routeIsolation);
   }
-  return calibrate(baselineSim, events, bodyWeightKG, labs, method, historyMode);
+  return calibrate(baselineSim, events, bodyWeightKG, labs, method, historyMode, params, routeIsolation);
 }
 
 /** Fit a personal calibration to lab results. */
@@ -186,8 +189,18 @@ export function calibrate(
   labs: LabResult[],
   method: CalibrationMethod = 'mipd',
   historyMode: CalibrationHistoryMode = 'retrospective',
+  params?: PKCustomParams,
+  routeIsolation: boolean = true,
 ): CalibrationResult {
-  return computeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode);
+  if (params && Object.keys(params).length > 0) {
+    applyPKOverrides(params);
+    try {
+      return computeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode, routeIsolation);
+    } finally {
+      applyPKOverrides({});
+    }
+  }
+  return computeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode, routeIsolation);
 }
 
 export function doseAdvisory(events: DoseEvent[], nowH?: number): DoseAdvisory | null {

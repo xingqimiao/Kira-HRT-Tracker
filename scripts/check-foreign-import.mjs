@@ -275,4 +275,201 @@ check('another app\'s backup is refused by its package name', async () => {
     )
 })
 
+// ── New compatibility regressions (Oyama + Featherline 2026) ─────────────────
+
+check('Oyama BICA/RLX/LEUP/P4, sc route, and unsupported drugs (ANA) are normalised/skipped safely', () => {
+    const input = {
+        format: 'oyama-hrt-complete-backup',
+        formatVersion: 1,
+        mode: 'transfem',
+        modes: {
+            transfem: {
+                events: [
+                    { id: '1', route: 'oral', ester: 'BICA', doseMG: 50, timeH: 499000 },
+                    { id: '2', route: 'sc', ester: 'EV', doseMG: 4, timeH: 499010 },
+                    { id: '3', route: 'oral', ester: 'P4', doseMG: 200, timeH: 499020 },
+                    { id: '4', route: 'oral', ester: 'RLX', doseMG: 60, timeH: 499030 },
+                    { id: '5', route: 'injection', ester: 'LEUP', doseMG: 3.75, timeH: 499040 },
+                    { id: '6', route: 'oral', ester: 'ANA', doseMG: 1, timeH: 499050 },
+                ],
+                doseTemplates: [
+                    { id: 't1', name: 'Bica', route: 'oral', ester: 'BICA', doseMG: 50 },
+                    { id: 't2', name: 'Ana', route: 'oral', ester: 'ANA', doseMG: 1 },
+                ],
+            },
+        },
+    }
+    const d = detectForeignFormat(JSON.stringify(input))
+    assert.equal(d.source, 'oyama')
+    const { payload, skipped } = convertForeignPayload(d.parsed, 'oyama')
+    const evs = payload.modes.transfem.events
+    assert.equal(evs.length, 5, 'ANA must be skipped while P4/RLX/LEUP/BICA are preserved')
+    assert.equal(evs[0].ester, 'BICAL', 'BICA maps to BICAL')
+    assert.equal(evs[1].route, 'injection', 'sc maps to injection')
+    assert.equal(evs[2].ester, 'P4', 'P4 is preserved as Kira Ester.P4')
+    assert.equal(evs[3].ester, 'RALOX', 'RLX maps to RALOX')
+    assert.equal(evs[4].ester, 'GNRH', 'LEUP maps to GNRH')
+    assert.equal(payload.modes.transfem.doseTemplates.length, 1)
+    assert.equal(payload.modes.transfem.doseTemplates[0].ester, 'BICAL')
+    assert.equal(skipped.doses, 2)
+    assert.ok(skipped.reasons.some((r) => r.includes('ANA')))
+})
+
+check('Featherline plaintext JSON export (PlainExport.kt) is detected and mapped', () => {
+    const plain = {
+        snapshotVersion: 9,
+        app: { packageName: 'com.mkx.hrttracker' },
+        userProfile: { weightKg: 62 },
+        medicines: [
+            { uuid: 'g1', preparationType: 'GEL_CONTAINER', concentrationPercent: 0.06, medicationKey: 'ESTRADIOL_GEL' },
+            { uuid: 'g2', preparationType: 'GEL_SACHET', concentrationPercent: 0.1, sachetWeightGrams: 1.0, medicationKey: 'ESTRADIOL_GEL' },
+            { uuid: 'p1', preparationType: 'PATCH', patchReleaseRateMcgPerDay: 100, medicationKey: 'ESTRADIOL_PATCH' },
+        ],
+        medicationLogs: [
+            { uuid: 'l1', medicineUuid: 'g1', applicationType: 'GEL', doseWeightGrams: 2.5, gelApplicationArea: 'SCROTAL', count: 1, appliedAtEpochMillis: 1735689600000 },
+            { uuid: 'l2', medicineUuid: 'g2', applicationType: 'GEL', gelApplicationArea: 'INNER_THIGH', count: 1, appliedAtEpochMillis: 1735776000000 },
+            { uuid: 'l3', medicineUuid: 'p1', applicationType: 'PATCH_ON', patchWearHours: 84, count: 1, appliedAtEpochMillis: 1735862400000 },
+            { uuid: 'l4', medicineUuid: 'p1', applicationType: 'PATCH_ON', patchWearHours: 84, patchRemovedAtEpochMillis: 1735862400000 + 48 * 3600000, count: 1, appliedAtEpochMillis: 1735862400000 },
+        ],
+        bloodTestPanels: [
+            {
+                uuid: 'bp1',
+                collectedAtInstantEpochMillis: 1735689600000,
+                results: [
+                    { builtinAnalyteKey: 'e2', value: 180, unitSnapshot: 'pg_ml' },
+                    { builtinAnalyteKey: 't', value: 0.9, unitSnapshot: 'nmol_l' },
+                    { builtinAnalyteKey: 'prl', value: 15, unitSnapshot: 'ng_ml' },
+                ],
+            },
+        ],
+    }
+    const d = detectForeignFormat(JSON.stringify(plain))
+    assert.equal(d.source, 'featherline')
+    assert.equal(d.encrypted, false)
+    const { payload } = convertForeignPayload(d.parsed, 'featherline')
+    const byId = Object.fromEntries(payload.events.map((e) => [e.id, e]))
+    assert.equal(byId.l1.doseMG, 1.5, '2.5 g of 0.06% gel = 1.5 mg E2, not 2.5 mg')
+    assert.equal(byId.l1.extras.gelSite, 2, 'SCROTAL maps to gelSite 2')
+    assert.equal(byId.l2.doseMG, 1, '1.0 g sachet of 0.1% gel = 1.0 mg E2')
+    assert.equal(byId.l2.extras.gelSite, 1, 'INNER_THIGH maps to gelSite 1')
+    assert.equal(byId.l3.doseMG, 0, 'release-rate patch keeps doseMG 0')
+    assert.equal(byId.l3.extras.releaseRateUGPerDay, 100)
+    assert.equal(byId.l3.extras.patchWearH, 84)
+    assert.equal(byId.l4.extras.patchWearH, 48, 'actual patchRemovedAtEpochMillis supersedes scheduled patchWearHours')
+    assert.equal(payload.labResults.length, 2, 'both E2 and T from one panel are preserved')
+    assert.equal(payload.labResults[0].analyte, 'E2')
+    assert.equal(payload.labResults[0].prolactin, 15)
+    assert.equal(payload.labResults[1].analyte, 'T')
+    assert.equal(payload.labResults[1].concValue, 0.9)
+    assert.equal(payload.labResults[1].unit, 'nmol/l')
+})
+
+await checkAsync('Featherline v4 FLNBKUP keyring container decrypts via recovery key', async () => {
+    const recoveryKey = 'ABCD-EFGH-JKLM-NPQR'
+    const mk = crypto.getRandomValues(new Uint8Array(32))
+    const salt = crypto.getRandomValues(new Uint8Array(16))
+    const v3Nonce = crypto.getRandomValues(new Uint8Array(12))
+    const v3Header = new Uint8Array(37 + 16 + 12)
+    const v3Dv = new DataView(v3Header.buffer)
+    let p = 0
+    for (const ch of 'HRTBKP1') v3Header[p++] = ch.charCodeAt(0)
+    v3Header[p++] = 3; v3Header[p++] = 2; v3Header[p++] = 1; v3Header[p++] = 0
+    v3Dv.setUint32(p, 0); p += 4; v3Dv.setUint32(p, mk.length); p += 4
+    v3Dv.setInt32(p, 2); p += 4; v3Dv.setInt32(p, 16384); p += 4; v3Dv.setInt32(p, 1); p += 4; v3Dv.setInt32(p, 32); p += 4
+    v3Header[p++] = 16; v3Header[p++] = 12
+    v3Header.set(salt, p); p += 16; v3Header.set(v3Nonce, p); p += 12
+    const wrapKeyBytes = await argon2id({
+        password: recoveryKey, salt, parallelism: 1, iterations: 2, memorySize: 16384, hashLength: 32, outputType: 'binary',
+    })
+    const wrapKey = await crypto.subtle.importKey('raw', wrapKeyBytes, { name: 'AES-GCM' }, false, ['encrypt'])
+    const wrappedCt = new Uint8Array(await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: v3Nonce, additionalData: v3Header }, wrapKey, mk,
+    ))
+    const wrappedV3 = new Uint8Array(v3Header.length + wrappedCt.length)
+    wrappedV3.set(v3Header, 0); wrappedV3.set(wrappedCt, v3Header.length)
+    const wrappedB64 = Buffer.from(wrappedV3).toString('base64')
+
+    const keyringBytes = enc.encode(JSON.stringify({
+        version: 1,
+        slots: [{ type: 'recovery', id: 'slot-1', createdAt: 1735689600000, wrapped: wrappedB64 }],
+    }))
+    const raw = enc.encode(sampleSnapshot)
+    const compressed = new Uint8Array(await new Response(
+        new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')),
+    ).arrayBuffer())
+    const v4Nonce = crypto.getRandomValues(new Uint8Array(12))
+    const v4Header = new Uint8Array(53 + keyringBytes.length)
+    const v4Dv = new DataView(v4Header.buffer)
+    p = 0
+    for (const ch of 'FLNBKUP') v4Header[p++] = ch.charCodeAt(0)
+    v4Header[p++] = 4; v4Header[p++] = 0; v4Header[p++] = 1; v4Header[p++] = 1
+    v4Dv.setUint32(p, 0); p += 4; v4Dv.setUint32(p, raw.length); p += 4
+    p += 16
+    v4Header[p++] = 0; v4Header[p++] = 12
+    v4Header.set(v4Nonce, p); p += 12
+    v4Dv.setInt32(p, keyringBytes.length); p += 4
+    v4Header.set(keyringBytes, p)
+    const mkKey = await crypto.subtle.importKey('raw', mk, { name: 'AES-GCM' }, false, ['encrypt'])
+    const v4Ct = new Uint8Array(await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: v4Nonce, additionalData: v4Header }, mkKey, compressed,
+    ))
+    const v4File = new Uint8Array(v4Header.length + v4Ct.length)
+    v4File.set(v4Header, 0); v4File.set(v4Ct, v4Header.length)
+
+    const det = detectForeignFormat(v4File)
+    assert.equal(det.source, 'featherline')
+    assert.equal(det.encrypted, true)
+    const decrypted = await decryptFeatherline(v4File, recoveryKey)
+    assert.equal(decrypted, sampleSnapshot)
+})
+
+check('Featherline esterFor rejects Ethinyl Estradiol and free-text (EU)/(EN) false positives, and doseMgFor avoids 1e-6 phantoms', () => {
+    const snap = {
+        snapshotVersion: 9,
+        app: { packageName: 'com.mkx.hrttracker' },
+        medicines: [
+            { uuid: 'ee', preparationType: 'PILL', strengthMgPerTablet: 0.035, customMedicationName: 'Ethinyl Estradiol' },
+            { uuid: 'ana', preparationType: 'PILL', strengthMgPerTablet: 1, customMedicationName: 'Anastrozole (EU)' },
+            { uuid: 'cpa_diane', preparationType: 'PILL', strengthMgPerTablet: 2, medicationKey: 'CYPROTERONE_ACETATE', customMedicationName: 'Diane-35 (Ethinyl Estradiol)' },
+            { uuid: 'sachet0', preparationType: 'GEL_SACHET', concentrationPercent: 0.1, sachetWeightGrams: 1.0, medicationKey: 'ESTRADIOL_GEL' },
+            { uuid: 'vial0', preparationType: 'VIAL', strengthMgPerVial: 0, medicationKey: 'ESTRADIOL_VALERATE' },
+        ],
+        medicationLogs: [
+            { uuid: 'bad1', medicineUuid: 'ee', applicationType: 'ORAL', count: 1, appliedAtEpochMillis: 1735689600000 },
+            { uuid: 'bad2', medicineUuid: 'ana', applicationType: 'ORAL', count: 1, appliedAtEpochMillis: 1735689600000 },
+            { uuid: 'ok_cpa', medicineUuid: 'cpa_diane', applicationType: 'ORAL', count: 1, appliedAtEpochMillis: 1735689600000 },
+            { uuid: 'ok_sachet', medicineUuid: 'sachet0', applicationType: 'GEL', doseWeightGrams: 0, count: 1, appliedAtEpochMillis: 1735689600000 },
+            { uuid: 'bad_zero', medicineUuid: 'vial0', applicationType: 'INJECTION', count: 1, appliedAtEpochMillis: 1735689600000 },
+        ],
+        bloodTestPanels: [],
+    }
+    const mapped = mapFeatherlineSnapshot(snap)
+    const byId = Object.fromEntries(mapped.events.map((e) => [e.id, e]))
+    assert.equal(byId.bad1, undefined, 'Ethinyl Estradiol must never map to bioidentical E2')
+    assert.equal(byId.bad2, undefined, 'Anastrozole (EU) must never match EU ester')
+    assert.equal(byId.ok_cpa.ester, 'CPA', 'authoritative medicationKey wins over customMedicationName')
+    assert.equal(byId.ok_sachet.doseMG, 1, 'doseWeightGrams: 0 falls back to sachetWeightGrams')
+    assert.equal(byId.bad_zero, undefined, 'zero strengthMgPerVial must be skipped, not clamped to 1e-6')
+    assert.equal(mapped.skipped.doses, 3)
+})
+
+check('Oyama mirrored root arrays do not double-count skipped doses and prototype keys are safe', () => {
+    const input = {
+        format: 'oyama-hrt-complete-backup',
+        mode: 'transfem',
+        events: [{ id: '1', route: 'oral', ester: 'ANA', doseMG: 1, timeH: 499000 }],
+        modes: {
+            transfem: {
+                events: [
+                    { id: '1', route: 'oral', ester: 'ANA', doseMG: 1, timeH: 499000 },
+                    { id: '2', route: 'oral', ester: 'toString', doseMG: 1, timeH: 499010 },
+                ],
+            },
+        },
+    }
+    const { payload, skipped } = convertForeignPayload(input, 'oyama')
+    assert.equal(payload.modes.transfem.events.length, 0)
+    assert.equal(skipped.doses, 2, 'mirrored root event is not double-counted')
+})
+
 console.log(`\n${pass} checks passed${process.exitCode ? ' (with failures)' : ''}`)

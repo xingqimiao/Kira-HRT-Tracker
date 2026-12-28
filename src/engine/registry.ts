@@ -52,6 +52,7 @@ export interface PkEngine {
         results: LabResult[],
         method: CalibrationMethod,
         historyMode: CalibrationHistoryMode,
+        routeIsolation?: boolean,
     ): CalibrationResult;
     interpolateConcentration_E2(sim: SimulationResult, hour: number): number | null;
     interpolateConcentration_T(sim: SimulationResult, hour: number): number | null;

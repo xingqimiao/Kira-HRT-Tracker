@@ -590,39 +590,41 @@ const Onboarding: React.FC<OnboardingProps> = ({
     );
 
     const importPanel = (
-        <div className="list">
-            <button
-                type="button"
-                className="li"
-                data-m
-                style={{ '--mo': '18px' } as React.CSSProperties}
-                onClick={() => fileRef.current?.click()}
-            >
-                <span className="ic p"><Icon icon={Upload} size={22} /></span>
-                <span className="tx">
-                    <span className="t">{t('ob2.import_pick')}</span>
-                    <span className="s">{t('ob2.import_formats')}</span>
-                </span>
-                <Icon icon={ChevronRight} size={20} className="chev" />
-            </button>
-            <div className="li is-static">
-                <span className="ic"><Icon icon={Info} size={22} /></span>
-                <span className="tx">
-                    <span className="t">{t('ob2.import_where')}</span>
-                    <span className="s">{t('ob2.import_where_desc')}</span>
-                </span>
+        <>
+            <div className="list">
+                <button
+                    type="button"
+                    className="li"
+                    data-m
+                    style={{ '--mo': '18px' } as React.CSSProperties}
+                    onClick={() => fileRef.current?.click()}
+                >
+                    <span className="ic p"><Icon icon={Upload} size={22} /></span>
+                    <span className="tx">
+                        <span className="t">{t('ob2.import_pick')}</span>
+                        <span className="s">{t('ob2.import_formats')}</span>
+                    </span>
+                    <Icon icon={ChevronRight} size={20} className="chev" />
+                </button>
+                <div className="li is-static">
+                    <span className="ic"><Icon icon={Info} size={22} /></span>
+                    <span className="tx">
+                        <span className="t">{t('ob2.import_where')}</span>
+                        <span className="s">{t('ob2.import_where_desc')}</span>
+                    </span>
+                </div>
             </div>
             <input
                 ref={fileRef}
                 type="file"
-                accept=".json,.csv,.txt,application/json,text/csv"
+                accept=".json,.hrtbackup,.flbackup,.csv,.txt,application/json,application/octet-stream,text/csv"
                 style={{ display: 'none' }}
                 onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) void handleFile(file);
                 }}
             />
-        </div>
+        </>
     );
 
     const appPanel = (

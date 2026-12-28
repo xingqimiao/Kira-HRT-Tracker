@@ -8,7 +8,7 @@ interface ImportSettingsProps {
     /** Accepts bytes too — see `ImportSection` for why (Featherline is binary). */
     onImportJson: (
         data: string | ArrayBuffer,
-        opts?: { legacyAnalyteFromUnit?: boolean; mode?: import('../components/ImportSection').ImportMode },
+        opts?: { legacyAnalyteFromUnit?: boolean; mode?: import('../components/ImportSection').ImportMode; updateExisting?: boolean },
     ) => boolean | Promise<boolean>;
     /** Whether the signed-in session allows replacing the cloud, not just merging. */
     canOverwrite?: boolean;

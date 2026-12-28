@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import Icon from '../components/Icon';
+import Switch from '../components/Switch';
 import { ArrowLeft, Check, Minus } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
 import { CalibrationMethod, CalibrationHistoryMode, CalibrationResult } from '../../logic';
@@ -11,6 +12,8 @@ interface CalibrationSettingsProps {
     setMethod: (m: CalibrationMethod) => void;
     historyMode: CalibrationHistoryMode;
     setHistoryMode: (m: CalibrationHistoryMode) => void;
+    routeIsolation: boolean;
+    setRouteIsolation: (enabled: boolean) => void;
     calibration: CalibrationResult;
     onBack: () => void;
 }
@@ -90,7 +93,7 @@ const OptionCard: React.FC<{
 );
 
 const CalibrationSettings: React.FC<CalibrationSettingsProps> = ({
-    method, setMethod, historyMode, setHistoryMode, calibration, onBack,
+    method, setMethod, historyMode, setHistoryMode, routeIsolation, setRouteIsolation, calibration, onBack,
 }) => {
     const { t } = useTranslation();
 
@@ -200,6 +203,23 @@ const CalibrationSettings: React.FC<CalibrationSettingsProps> = ({
                     </div>
                 )}
 
+                {method !== 'off' && (
+                    <div className="mt-6 flex items-center justify-between gap-4 rounded-2xl border border-[var(--color-m3-outline-variant)] p-4">
+                        <div
+                            className="min-w-0 flex-1 cursor-pointer"
+                            onClick={() => setRouteIsolation(!routeIsolation)}
+                        >
+                            <div className={`text-sm font-semibold ${on}`}>{t('cal.route_isolation')}</div>
+                            <p className={`text-xs leading-relaxed ${muted} mt-1`}>{t('cal.route_isolation_desc')}</p>
+                        </div>
+                        <Switch
+                            checked={routeIsolation}
+                            onChange={setRouteIsolation}
+                            label={t('cal.route_isolation')}
+                        />
+                    </div>
+                )}
+
                 {/* Current fit */}
                 {showStats && (
                     <div className="mt-8">
@@ -212,6 +232,26 @@ const CalibrationSettings: React.FC<CalibrationSettingsProps> = ({
                                 <span className={`text-sm font-medium tabular-nums ${on}`}>{value}</span>
                             </div>
                         ))}
+                        {hasFit && routeIsolation && calibration.routes && calibration.routes.length > 1 && (
+                            <div className={`py-3 ${divider}`}>
+                                <div className={`text-sm ${muted} mb-2`}>{t('cal.by_route')}</div>
+                                <div className="flex flex-wrap gap-2">
+                                    {calibration.routes
+                                        .filter(r => r.calibrated || calibration.uncalibratedRoutes?.includes(r.route))
+                                        .map(r => (
+                                            <span
+                                                key={r.route}
+                                                className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border border-[var(--color-m3-outline-variant)] tabular-nums"
+                                            >
+                                                <span className={muted}>{t(`cal.route.${r.route}`)}</span>
+                                                <span className={`font-medium ${on}`}>
+                                                    {r.calibrated ? `×${r.scale.toFixed(2)}` : t('cal.route_uncalibrated_badge')}
+                                                </span>
+                                            </span>
+                                        ))}
+                                </div>
+                            </div>
+                        )}
                         {background > 0 && (
                             <p className={`text-xs ${muted} mt-2`}>{t('cal.baseline_note')}</p>
                         )}

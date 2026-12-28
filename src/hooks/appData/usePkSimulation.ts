@@ -19,6 +19,7 @@ interface UsePkSimulationParams {
     activeEngine: PkEngine;
     calibrationMethod: CalibrationMethod;
     calibrationHistoryMode: CalibrationHistoryMode;
+    calibrationRouteIsolation: boolean;
     isTransmasc: boolean;
     currentTime: Date;
 }
@@ -35,6 +36,7 @@ export function usePkSimulation({
     activeEngine,
     calibrationMethod,
     calibrationHistoryMode,
+    calibrationRouteIsolation,
     isTransmasc,
     currentTime,
 }: UsePkSimulationParams) {
@@ -44,16 +46,16 @@ export function usePkSimulation({
     }, [events, weight, pkParams, activeEngine]);
 
     const calibration = useMemo(() => {
-        return activeEngine.computeCalibration(simulation, events, weight, labResults, calibrationMethod, calibrationHistoryMode);
-    }, [simulation, events, weight, labResults, calibrationMethod, calibrationHistoryMode, activeEngine]);
+        return activeEngine.computeCalibration(simulation, events, weight, labResults, calibrationMethod, calibrationHistoryMode, calibrationRouteIsolation);
+    }, [simulation, events, weight, labResults, calibrationMethod, calibrationHistoryMode, calibrationRouteIsolation, activeEngine]);
 
     const calibrationFn = calibration.factorFn;
     const calibrationOffsetFn = calibration.offsetFn;
 
     const calibrateFor = useCallback(
         (m: CalibrationMethod, hm: CalibrationHistoryMode) =>
-            activeEngine.computeCalibration(simulation, events, weight, labResults, m, hm),
-        [simulation, events, weight, labResults, activeEngine],
+            activeEngine.computeCalibration(simulation, events, weight, labResults, m, hm, calibrationRouteIsolation),
+        [simulation, events, weight, labResults, calibrationRouteIsolation, activeEngine],
     );
 
     const dosePeaks = useMemo(() => {

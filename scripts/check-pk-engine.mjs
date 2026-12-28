@@ -287,4 +287,125 @@ check('without a baseline simulation, calibration is the identity', () => {
   assert.equal(c.factorFn(NOW_H), 1);
 });
 
+// ---------------------------------------------------------------------------
+// Per-route calibration isolation (3 macro-classes, ON by default, opt-out)
+// ---------------------------------------------------------------------------
+check('builtin: route isolation defaults ON, and passing false restores unified calibration', () => {
+  const slEvents = [
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 10, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 9, { [L.ExtraKey.sublingualTier]: 2 }),
+  ];
+  const gelEvents = [
+    ev(L.Route.gel, L.Ester.E2, 1.5, 12, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 4, { [L.ExtraKey.gelSite]: 2 }),
+  ];
+  const events = [...slEvents, ...gelEvents];
+  const sim = L.runSimulation(events, 71);
+  const tSL = NOW_H - 24 * 9 + 2.5;
+  const labs = [
+    { id: 'sl1', timeH: tSL, concValue: L.interpolateConcentration_E2(sim, tSL) * 1.75, unit: 'pg/ml', analyte: 'E2' },
+  ];
+  const cDefault = L.computeCalibration(sim, events, 71, labs, 'mipd', 'retrospective');
+  assert.ok(Math.abs(cDefault.factorFn(NOW_H) - 1) < 0.02, 'default ON isolates uncalibrated transdermal to ~1.0');
+  const cUnified = L.computeCalibration(sim, events, 71, labs, 'mipd', 'retrospective', false);
+  assert.ok(cUnified.factorFn(NOW_H) > 1.3, 'explicit false shares multiplier across routes');
+  assert.equal(cUnified.routes?.length ?? 0, 0);
+});
+
+check('builtin: with routeIsolation ON, oral/sublingual does not leak onto transdermal', () => {
+  const slEvents = [
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 10, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 9, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 8, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 7, { [L.ExtraKey.sublingualTier]: 2 }),
+  ];
+  const gelEvents = [
+    ev(L.Route.gel, L.Ester.E2, 1.5, 24, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 12, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 4, { [L.ExtraKey.gelSite]: 2 }),
+  ];
+  const events = [...slEvents, ...gelEvents];
+  const sim = L.runSimulation(events, 71);
+  const labT1 = NOW_H - 24 * 8 + 2.5;
+  const labT2 = NOW_H - 24 * 7 + 2.5;
+  const labs = [
+    { id: 'sl1', timeH: labT1, concValue: L.interpolateConcentration_E2(sim, labT1) * 1.75, unit: 'pg/ml', analyte: 'E2' },
+    { id: 'sl2', timeH: labT2, concValue: L.interpolateConcentration_E2(sim, labT2) * 1.75, unit: 'pg/ml', analyte: 'E2' },
+  ];
+  for (const method of ['mipd', 'ekf', 'ou_kalman']) {
+    for (const hm of ['retrospective', 'forward']) {
+      const c = L.computeCalibration(sim, events, 71, labs, method, hm, true);
+      assert.ok(c.factorFn(labT2) > 1.4, `${method}/${hm}: oral/sublingual should stay calibrated, got ${c.factorFn(labT2).toFixed(3)}`);
+      assert.ok(Math.abs(c.factorFn(NOW_H) - 1) < 0.02, `${method}/${hm}: uncalibrated transdermal must stay ~1.0, got ${c.factorFn(NOW_H).toFixed(3)}`);
+      assert.ok(c.uncalibratedRoutes?.includes('transdermal'), `${method}/${hm}: should flag transdermal as uncalibrated`);
+    }
+  }
+});
+
+check('builtin: two macro-classes with separate labs fit independently', () => {
+  const slEvents = [
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 12, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 11, { [L.ExtraKey.sublingualTier]: 2 }),
+  ];
+  const gelEvents = [
+    ev(L.Route.gel, L.Ester.E2, 1.5, 48, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 24, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 8, { [L.ExtraKey.gelSite]: 2 }),
+  ];
+  const events = [...slEvents, ...gelEvents];
+  const sim = L.runSimulation(events, 71);
+  const tSL = NOW_H - 24 * 11 + 2;
+  const tGel1 = NOW_H - 24 + 6;
+  const tGel2 = NOW_H - 8 + 4;
+  const labs = [
+    { id: 'sl', timeH: tSL, concValue: L.interpolateConcentration_E2(sim, tSL) * 1.8, unit: 'pg/ml', analyte: 'E2' },
+    { id: 'g1', timeH: tGel1, concValue: L.interpolateConcentration_E2(sim, tGel1) * 0.75, unit: 'pg/ml', analyte: 'E2' },
+    { id: 'g2', timeH: tGel2, concValue: L.interpolateConcentration_E2(sim, tGel2) * 0.75, unit: 'pg/ml', analyte: 'E2' },
+  ];
+  const c = L.computeCalibration(sim, events, 71, labs, 'mipd', 'retrospective', true);
+  const oralSummary = c.routes?.find(r => r.route === 'oral');
+  const tdSummary = c.routes?.find(r => r.route === 'transdermal');
+  assert.ok(oralSummary && oralSummary.calibrated && oralSummary.scale > 1.4, 'oral/sublingual should learn >1.4x, got ' + oralSummary?.scale);
+  assert.ok(tdSummary && tdSummary.calibrated && tdSummary.scale < 0.9, 'transdermal should learn <0.9x, got ' + tdSummary?.scale);
+  assert.equal(c.uncalibratedRoutes?.length ?? 0, 0, 'both active macro-classes are calibrated');
+});
+
+check('builtin: arm gel and scrotal gel share the transdermal class (no retest needed on site switch)', () => {
+  const armEvents = [
+    ev(L.Route.gel, L.Ester.E2, 1.5, 24 * 10, { [L.ExtraKey.gelSite]: 0 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 24 * 9, { [L.ExtraKey.gelSite]: 0 }),
+  ];
+  const scrotalEvents = [
+    ev(L.Route.gel, L.Ester.E2, 1.5, 12, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 4, { [L.ExtraKey.gelSite]: 2 }),
+  ];
+  const events = [...armEvents, ...scrotalEvents];
+  const sim = L.runSimulation(events, 70);
+  const tArm = NOW_H - 24 * 9 + 6;
+  const labs = [
+    { id: 'a1', timeH: tArm, concValue: L.interpolateConcentration_E2(sim, tArm) * 1.6, unit: 'pg/ml', analyte: 'E2' },
+  ];
+  const c = L.computeCalibration(sim, events, 70, labs, 'mipd', 'retrospective', true);
+  assert.ok(c.factorFn(NOW_H) > 1.3, 'arm and scrotal gel share transdermal class, got ' + c.factorFn(NOW_H).toFixed(3));
+  assert.equal(c.uncalibratedRoutes?.length ?? 0, 0);
+});
+
+check('vendor: with routeIsolation ON, oral/sublingual does not leak onto transdermal', () => {
+  const events = [
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 10, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.sublingual, L.Ester.EV, 1, 24 * 9, { [L.ExtraKey.sublingualTier]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 16, { [L.ExtraKey.gelSite]: 2 }),
+    ev(L.Route.gel, L.Ester.E2, 1.5, 4, { [L.ExtraKey.gelSite]: 2 }),
+  ];
+  const sim = A.runSimulation(events, 71);
+  const tSL = NOW_H - 24 * 9 + 2.5;
+  const labs = [
+    { id: 'sl1', timeH: tSL, concValue: A.interpolateConcentration_E2(sim, tSL) * 1.8, unit: 'pg/ml', analyte: 'E2' },
+  ];
+  const c = A.computeCalibration(sim, events, 71, labs, 'mipd', 'retrospective', true);
+  assert.ok(c.factorFn(tSL) > 1.3, 'vendor oral/sublingual should be calibrated, got ' + c.factorFn(tSL).toFixed(3));
+  assert.ok(Math.abs(c.factorFn(NOW_H) - 1) < 0.03, 'vendor uncalibrated transdermal must stay ~1.0, got ' + c.factorFn(NOW_H).toFixed(3));
+  assert.ok(c.uncalibratedRoutes?.includes('transdermal'));
+});
+
 console.log('\npk engine adapter: ' + passed + ' checks passed');

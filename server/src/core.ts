@@ -843,7 +843,7 @@ export const PKSimulationService = {
 
         // The engine the *user chose* lives in the settings bag, which is the sealed
         // `scalar:appSettings` record overlaid on the row (see `mergeSealedPreferences`).
-        const bag = userSettings.appState as { settings?: { pkEngine?: string } } | null;
+        const bag = userSettings.appState as { settings?: { pkEngine?: string; calRouteIsolation?: boolean } } | null;
         const engine = engineForCurve(bag?.settings?.pkEngine, isTransmasc, { analyte, events });
 
         // The account's own gel products. A record naming id ≥ 1000 resolves against
@@ -891,6 +891,8 @@ export const PKSimulationService = {
                     e2Labs,
                     (userSettings.calibrationMethod as never) ?? 'mipd',
                     (userSettings.calibrationHistory as never) ?? 'retrospective',
+                    params,
+                    bag?.settings?.calRouteIsolation !== false,
                 ));
                 calibrationInfo = {
                     method: cal.method,

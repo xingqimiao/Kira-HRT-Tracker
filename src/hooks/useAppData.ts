@@ -22,7 +22,7 @@ import { JournalEntry, sanitizeJournalEntries } from '../utils/bodyJournal';
 import { hrtDaysSince, normalizeHrtStartDate } from '../utils/hrtStart';
 import { milestoneFor } from '../utils/hrtMilestone';
 import { backfillLegacyLabAnalyte, normalizeImportedAnalyte, normalizeImportUnit } from '../utils/backup/labAnalyteImport';
-import { importedAdditions } from '../utils/backup/importMerge';
+import { countRepairableRecords, importedAdditions, importedRepairs } from '../utils/backup/importMerge';
 import { get as secureGet, set as secureSet, remove as secureRemove, flushSecureStore } from '../utils/security/secureStore';
 import { clearConsumedPlanOverrides, readMedPlans, readMedPlanState, writeMedPlans, setMedPlanOwner, MED_PLAN_CHANGED_EVENT } from '../utils/medPlan/medPlan';
 import {
@@ -185,6 +185,14 @@ export const useAppData = (
     const setCalibrationHistoryMode = (m: CalibrationHistoryMode) => {
         setCalibrationHistoryModeState(m);
         secureSet(sharedKey('cal-history-mode'), m);
+        touchAppSettings();
+    };
+    const [calibrationRouteIsolation, setCalibrationRouteIsolationState] = useState<boolean>(() =>
+        secureGet(sharedKey('cal-route-isolation')) !== 'false'
+    );
+    const setCalibrationRouteIsolation = (enabled: boolean) => {
+        setCalibrationRouteIsolationState(enabled);
+        secureSet(sharedKey('cal-route-isolation'), enabled ? 'true' : 'false');
         touchAppSettings();
     };
     // Which reading the Home card's anti-androgen column shows. Account-scoped and
@@ -419,6 +427,7 @@ export const useAppData = (
         setWeightState(savedWeight ? parseFloat(savedWeight) : 70.0);
         setCalibrationMethodState(normalizeCalibrationMethod(secureGet(sharedKey('cal-method'))));
         setCalibrationHistoryModeState(secureGet(sharedKey('cal-history-mode')) === 'forward' ? 'forward' : 'retrospective');
+        setCalibrationRouteIsolationState(secureGet(sharedKey('cal-route-isolation')) !== 'false');
         setAaChartModeState(normalizeAntiandrogenChartMode(secureGet(sharedKey('aa-chart'))));
         setHrtStartDateState(normalizeHrtStartDate(secureGet(sharedKey('hrt-start'))) ?? '');
         setRecheckIntervalsState(normalizeRecheckIntervals(loadJSON<unknown>(sharedKey('recheck-intervals'), null)));
@@ -550,6 +559,7 @@ export const useAppData = (
         activeEngine,
         calibrationMethod,
         calibrationHistoryMode,
+        calibrationRouteIsolation,
         isTransmasc,
         currentTime,
     });
@@ -799,6 +809,18 @@ export const useAppData = (
      * cannot tell two apart or record a deletion for one. Junk entries are dropped
      * rather than repaired — a button with a made-up id would resurrect on every sync.
      */
+    const normalizeImportedRoute = (raw: unknown): Route | null => {
+        if (raw === 'sc') return Route.injection;
+        return Object.values(Route).includes(raw as Route) ? (raw as Route) : null;
+    };
+
+    const normalizeImportedEster = (raw: unknown): Ester | null => {
+        if (raw === 'BICA' || raw === 'bica') return Ester.BICAL;
+        if (raw === 'RLX' || raw === 'rlx') return Ester.RALOX;
+        if (raw === 'LEUP' || raw === 'leup' || raw === 'TRIP' || raw === 'trip') return Ester.GNRH;
+        return Object.values(Ester).includes(raw as Ester) ? (raw as Ester) : null;
+    };
+
     const sanitizeImportedQuickDoses = (raw: unknown): QuickDose[] => {
         if (!Array.isArray(raw)) return [];
         if (raw.length > 500) throw new Error('Too many entries');
@@ -806,11 +828,13 @@ export const useAppData = (
             if (!item || typeof item !== 'object') return [];
             const id = typeof item.id === 'string' && item.id ? item.id : null;
             if (!id) return [];
-            if (!Object.values(Route).includes(item.route)) return [];
+            const route = normalizeImportedRoute(item.route);
+            const ester = normalizeImportedEster(item.ester);
+            if (!route || !ester) return [];
             return [{
                 id,
-                route: item.route as Route,
-                ester: item.ester as Ester,
+                route,
+                ester,
                 value: Number(item.value) || 0,
                 createdAt: Number(item.createdAt) || Date.now(),
                 updatedAt: keepStamp(item),
@@ -887,15 +911,22 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         if (raw.length > MAX_IMPORT_ENTRIES) throw new Error('Too many entries');
         return raw.map((item: any) => {
             if (!item || typeof item !== 'object') return null;
-            const { route, timeH, doseMG, ester, extras } = item;
-            if (!Object.values(Route).includes(route)) return null;
+            const { route: rawRoute, timeH, doseMG, ester: rawEster, extras } = item;
+            const route = normalizeImportedRoute(rawRoute);
+            if (!route) return null;
             const timeNum = Number(timeH);
             // Out-of-range timestamps are dropped rather than clamped: moving a
             // record to a date the user never chose is worse than losing it, and
             // a stray one stretches the simulation grid over the whole span.
             if (!Number.isFinite(timeNum) || timeNum < EVENT_TIME_H_MIN || timeNum > EVENT_TIME_H_MAX) return null;
             const doseNum = Number(doseMG);
-            const validEster = Object.values(Ester).includes(ester) ? ester : Ester.E2;
+            // Never coerce an unknown drug code (e.g. P4/MPA) into Ester.E2 —
+            // turning 200 mg progesterone into 200 mg oral estradiol corrupts
+            // the curve silently. Only patchRemove may omit an ester.
+            const validEster = route === Route.patchRemove
+                ? (normalizeImportedEster(rawEster) ?? Ester.E2)
+                : normalizeImportedEster(rawEster);
+            if (!validEster) return null;
             const sanitizedExtras = importExtras(extras);
             return {
                 id: importId(item.id),
@@ -985,9 +1016,10 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         if (raw.length > MAX_IMPORT_ENTRIES) throw new Error('Too many entries');
         return raw.map((item: any) => {
             if (!item || typeof item !== 'object') return null;
-            const { name, route, ester, doseMG, extras, createdAt } = item;
-            if (!Object.values(Route).includes(route)) return null;
-            if (!Object.values(Ester).includes(ester)) return null;
+            const { name, route: rawRoute, ester: rawEster, doseMG, extras, createdAt } = item;
+            const route = normalizeImportedRoute(rawRoute);
+            const ester = normalizeImportedEster(rawEster);
+            if (!route || !ester) return null;
             const doseNum = Number(doseMG);
             if (!Number.isFinite(doseNum) || doseNum < 0) return null;
             return {
@@ -1296,7 +1328,52 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         return rejected;
     };
 
-    const mergeImportedData = (parsed: any, opts?: { legacyAnalyteFromUnit?: boolean }): boolean => {
+    const countRepairableImport = (parsed: any, opts?: { legacyAnalyteFromUnit?: boolean }): number => {
+        let total = 0;
+        const checkBlock = (block: any, m: 'transfem' | 'transmasc') => {
+            if (!block || typeof block !== 'object') return;
+            const curEvs = m === mode ? events : loadJSON<DoseEvent[]>(keyFor(m, 'events'), []);
+            const curLs = m === mode ? labResults : loadJSON<LabResult[]>(keyFor(m, 'lab-results'), []);
+            const curTmps = m === mode ? doseTemplates : loadJSON<DoseTemplate[]>(keyFor(m, 'dose-templates'), []);
+            const curQds = m === mode ? quickDoses : loadJSON<QuickDose[]>(keyFor(m, 'quick-doses'), []);
+            if (Array.isArray(block.events)) total += countRepairableRecords(sanitizeImportedEvents(block.events), curEvs);
+            if (Array.isArray(block.labResults)) total += countRepairableRecords(sanitizeImportedLabResults(block.labResults, opts), curLs);
+            if (Array.isArray(block.doseTemplates)) total += countRepairableRecords(sanitizeImportedTemplates(block.doseTemplates), curTmps);
+            if (Array.isArray(block.quickDoses)) total += countRepairableRecords(sanitizeImportedQuickDoses(block.quickDoses), curQds);
+        };
+        const checkFlat = (evsRaw: unknown, labsRaw: unknown, tmpsRaw: unknown, qdsRaw: unknown) => {
+            const otherMode: 'transfem' | 'transmasc' = mode === 'transmasc' ? 'transfem' : 'transmasc';
+            if (Array.isArray(evsRaw)) {
+                const evs = sanitizeImportedEvents(evsRaw);
+                const keep: DoseEvent[] = [];
+                const other: DoseEvent[] = [];
+                for (const e of evs) ((mode === 'transmasc' ? isTestosteroneEster(e.ester) : !isTestosteroneEster(e.ester)) ? keep : other).push(e);
+                total += countRepairableRecords(keep, events);
+                if (other.length) total += countRepairableRecords(other, loadJSON<DoseEvent[]>(keyFor(otherMode, 'events'), []));
+            }
+            if (Array.isArray(labsRaw)) {
+                const ls = sanitizeImportedLabResults(labsRaw, opts);
+                const keep: LabResult[] = [];
+                const other: LabResult[] = [];
+                for (const l of ls) ((mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l)) ? keep : other).push(l);
+                total += countRepairableRecords(keep, labResults);
+                if (other.length) total += countRepairableRecords(other, loadJSON<LabResult[]>(keyFor(otherMode, 'lab-results'), []));
+            }
+            if (Array.isArray(tmpsRaw)) total += countRepairableRecords(sanitizeImportedTemplates(tmpsRaw), doseTemplates);
+            if (Array.isArray(qdsRaw)) total += countRepairableRecords(sanitizeImportedQuickDoses(qdsRaw), quickDoses);
+        };
+        if (Array.isArray(parsed)) {
+            checkFlat(parsed, undefined, undefined, undefined);
+        } else if (parsed?.modes && typeof parsed.modes === 'object') {
+            checkBlock(parsed.modes.transfem, 'transfem');
+            checkBlock(parsed.modes.transmasc, 'transmasc');
+        } else if (parsed && typeof parsed === 'object') {
+            checkFlat(parsed.events, parsed.labResults, parsed.doseTemplates, parsed.quickDoses);
+        }
+        return total;
+    };
+
+    const mergeImportedData = (parsed: any, opts?: { legacyAnalyteFromUnit?: boolean; updateExisting?: boolean }): boolean => {
         let mayHaveWritten = false;
         try {
             const metaVersion = Number(parsed?.meta?.version), rootVersion = Number(parsed?.version);
@@ -1357,13 +1434,20 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                         // Before `forgetDeletions` below, which is what decides a
                         // revived record's stamp.
                         const deleted = readTombstones(m);
-                        const newEvs = added(evs, existingEvs, deleted.events);
-                        const newLs = added(ls, existingLs, deleted.labResults);
-                        const newTmps = added(tmps, existingTmps, deleted.doseTemplates);
+                        const repair = Boolean(opts?.updateExisting);
+                        const mergeList = <T extends { id: string }>(inc: T[], cur: T[], tombs: Readonly<Record<string, number>>) => {
+                            const rep = repair ? importedRepairs(inc, cur) : { next: cur, repaired: 0 };
+                            const newOnes = added(inc, rep.next, tombs);
+                            return { next: newOnes.length ? [...rep.next, ...newOnes] : rep.next, changed: rep.repaired + newOnes.length };
+                        };
+                        const evRes = mergeList(evs, existingEvs, deleted.events);
+                        const labRes = mergeList(ls, existingLs, deleted.labResults);
+                        const tmpRes = mergeList(tmps, existingTmps, deleted.doseTemplates);
                         const jour = Array.isArray(block.journal) ? sanitizeJournalEntries(block.journal) : [];
                         const newJour = added(jour, existingJour, deleted.journal);
+                        const jourRes = { next: newJour.length ? [...existingJour, ...newJour] : existingJour, changed: newJour.length };
                         const qds = Array.isArray(block.quickDoses) ? sanitizeImportedQuickDoses(block.quickDoses) : [];
-                        const newQuick = added(qds, existingQuick, deleted.quickDoses);
+                        const qdRes = mergeList(qds, existingQuick, deleted.quickDoses);
                         hadOther ||= Boolean(evs.length || ls.length || tmps.length || jour.length || qds.length);
                         // An explicit merge is the user asking for these records
                         // back, so any tombstone standing in the way goes.
@@ -1373,12 +1457,12 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                         forgetDeletions('doseTemplates', tmps.map(tm => tm.id), m);
                         forgetDeletions('journal', jour.map(j => j.id), m);
                         forgetDeletions('quickDoses', qds.map(q => q.id), m);
-                        if (newEvs.length) secureSet(keyFor(m, 'events'), JSON.stringify([...existingEvs, ...newEvs]));
-                        if (newLs.length) secureSet(keyFor(m, 'lab-results'), JSON.stringify([...existingLs, ...newLs]));
-                        if (newTmps.length) secureSet(keyFor(m, 'dose-templates'), JSON.stringify([...existingTmps, ...newTmps]));
-                        if (newJour.length) secureSet(keyFor(m, 'journal'), JSON.stringify([...existingJour, ...newJour]));
-                        if (newQuick.length) secureSet(keyFor(m, 'quick-doses'), JSON.stringify([...existingQuick, ...newQuick]));
-                        mergedOther += newEvs.length + newLs.length + newTmps.length + newJour.length + newQuick.length;
+                        if (evRes.changed) secureSet(keyFor(m, 'events'), JSON.stringify(evRes.next));
+                        if (labRes.changed) secureSet(keyFor(m, 'lab-results'), JSON.stringify(labRes.next));
+                        if (tmpRes.changed) secureSet(keyFor(m, 'dose-templates'), JSON.stringify(tmpRes.next));
+                        if (jourRes.changed) secureSet(keyFor(m, 'journal'), JSON.stringify(jourRes.next));
+                        if (qdRes.changed) secureSet(keyFor(m, 'quick-doses'), JSON.stringify(qdRes.next));
+                        mergedOther += evRes.changed + labRes.changed + tmpRes.changed + jourRes.changed + qdRes.changed;
                     }
                 }
             } else if (Array.isArray(parsed)) {
@@ -1409,12 +1493,14 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 if (otherEvs.length) {
                     mayHaveWritten = true;
                     const existing = loadJSON<DoseEvent[]>(keyFor(otherMode, 'events'), []);
-                    const newOnes = added(otherEvs, existing, readTombstones(otherMode).events);
+                    const rep = opts?.updateExisting ? importedRepairs(otherEvs, existing) : { next: existing, repaired: 0 };
+                    const newOnes = added(otherEvs, rep.next, readTombstones(otherMode).events);
                     hadOther = true;
                     forgetDeletions('events', otherEvs.map(e => e.id), otherMode);
-                    if (newOnes.length) {
-                        secureSet(keyFor(otherMode, 'events'), JSON.stringify([...existing, ...newOnes]));
-                        mergedOther += newOnes.length;
+                    if (rep.repaired > 0 || newOnes.length > 0) {
+                        const next = newOnes.length ? [...rep.next, ...newOnes] : rep.next;
+                        secureSet(keyFor(otherMode, 'events'), JSON.stringify(next));
+                        mergedOther += rep.repaired + newOnes.length;
                     }
                     incomingEvents = keepEvs;
                 }
@@ -1426,12 +1512,14 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 if (otherLs.length) {
                     mayHaveWritten = true;
                     const existing = loadJSON<LabResult[]>(keyFor(otherMode, 'lab-results'), []);
-                    const newOnes = added(otherLs, existing, readTombstones(otherMode).labResults);
+                    const rep = opts?.updateExisting ? importedRepairs(otherLs, existing) : { next: existing, repaired: 0 };
+                    const newOnes = added(otherLs, rep.next, readTombstones(otherMode).labResults);
                     hadOther = true;
                     forgetDeletions('labResults', otherLs.map(l => l.id), otherMode);
-                    if (newOnes.length) {
-                        secureSet(keyFor(otherMode, 'lab-results'), JSON.stringify([...existing, ...newOnes]));
-                        mergedOther += newOnes.length;
+                    if (rep.repaired > 0 || newOnes.length > 0) {
+                        const next = newOnes.length ? [...rep.next, ...newOnes] : rep.next;
+                        secureSet(keyFor(otherMode, 'lab-results'), JSON.stringify(next));
+                        mergedOther += rep.repaired + newOnes.length;
                     }
                     incomingLabs = keepLs;
                 }
@@ -1448,28 +1536,51 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
             // available immediately when showDialog is called (setter callbacks
             // are invoked asynchronously by React and would not update `merged`
             // in time).
+            const repair = Boolean(opts?.updateExisting);
+
             if (incomingEvents.length > 0) {
                 mayHaveWritten = true;
-                const newOnes = added(incomingEvents, events, deleted.events);
-                merged += newOnes.length;
+                const rep = repair ? importedRepairs(incomingEvents, events) : { next: events, repaired: 0 };
+                const newOnes = added(incomingEvents, rep.next, deleted.events);
+                merged += rep.repaired + newOnes.length;
                 forgetDeletions('events', incomingEvents.map(e => e.id));
-                if (newOnes.length > 0) setEvents(prev => [...prev, ...newOnes]);
+                if (rep.repaired > 0 || newOnes.length > 0) {
+                    setEvents(prev => {
+                        const r = repair ? importedRepairs(incomingEvents, prev) : { next: prev, repaired: 0 };
+                        const add = added(incomingEvents, r.next, deleted.events);
+                        return add.length > 0 ? [...r.next, ...add] : r.next;
+                    });
+                }
             }
 
             if (incomingLabs.length > 0) {
                 mayHaveWritten = true;
-                const newOnes = added(incomingLabs, labResults, deleted.labResults);
-                merged += newOnes.length;
+                const rep = repair ? importedRepairs(incomingLabs, labResults) : { next: labResults, repaired: 0 };
+                const newOnes = added(incomingLabs, rep.next, deleted.labResults);
+                merged += rep.repaired + newOnes.length;
                 forgetDeletions('labResults', incomingLabs.map(r => r.id));
-                if (newOnes.length > 0) setLabResults(prev => [...prev, ...newOnes]);
+                if (rep.repaired > 0 || newOnes.length > 0) {
+                    setLabResults(prev => {
+                        const r = repair ? importedRepairs(incomingLabs, prev) : { next: prev, repaired: 0 };
+                        const add = added(incomingLabs, r.next, deleted.labResults);
+                        return add.length > 0 ? [...r.next, ...add] : r.next;
+                    });
+                }
             }
 
             if (incomingTemplates.length > 0) {
                 mayHaveWritten = true;
-                const newOnes = added(incomingTemplates, doseTemplates, deleted.doseTemplates);
-                merged += newOnes.length;
+                const rep = repair ? importedRepairs(incomingTemplates, doseTemplates) : { next: doseTemplates, repaired: 0 };
+                const newOnes = added(incomingTemplates, rep.next, deleted.doseTemplates);
+                merged += rep.repaired + newOnes.length;
                 forgetDeletions('doseTemplates', incomingTemplates.map(t => t.id));
-                if (newOnes.length > 0) setDoseTemplates(prev => [...prev, ...newOnes]);
+                if (rep.repaired > 0 || newOnes.length > 0) {
+                    setDoseTemplates(prev => {
+                        const r = repair ? importedRepairs(incomingTemplates, prev) : { next: prev, repaired: 0 };
+                        const add = added(incomingTemplates, r.next, deleted.doseTemplates);
+                        return add.length > 0 ? [...r.next, ...add] : r.next;
+                    });
+                }
             }
 
             if (incomingJournal.length > 0) {
@@ -1482,10 +1593,17 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
 
             if (incomingQuickDoses.length > 0) {
                 mayHaveWritten = true;
-                const newOnes = added(incomingQuickDoses, quickDoses, deleted.quickDoses);
-                merged += newOnes.length;
+                const rep = repair ? importedRepairs(incomingQuickDoses, quickDoses) : { next: quickDoses, repaired: 0 };
+                const newOnes = added(incomingQuickDoses, rep.next, deleted.quickDoses);
+                merged += rep.repaired + newOnes.length;
                 forgetDeletions('quickDoses', incomingQuickDoses.map(q => q.id));
-                if (newOnes.length > 0) setQuickDoses(prev => [...prev, ...newOnes]);
+                if (rep.repaired > 0 || newOnes.length > 0) {
+                    setQuickDoses(prev => {
+                        const r = repair ? importedRepairs(incomingQuickDoses, prev) : { next: prev, repaired: 0 };
+                        const add = added(incomingQuickDoses, r.next, deleted.quickDoses);
+                        return add.length > 0 ? [...r.next, ...add] : r.next;
+                    });
+                }
             }
             // Inactive-mode data lives in storage and is not in the active records
             // fingerprint, so report a genuine change to the sync scheduler.
@@ -1587,6 +1705,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     last_known_timezone: secureGet(sharedKey('last-known-timezone')) ?? undefined,
                     calMethod: calibrationMethod,
                     calHistoryMode: calibrationHistoryMode,
+                    calRouteIsolation: calibrationRouteIsolation,
                     aaChartMode,
                     // The re-check intervals ride the settings bag, so changing one
                     // on this device reaches the next one. Always present rather than
@@ -1655,7 +1774,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         // contexts that own them have to be told, or the theme on screen stays
         // the one this device booted with until the next reload.
         if (state.appSettings) {
-            const { calMethod, calHistoryMode, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, last_known_timezone, pkEngine: syncedPkEngine, ...global } = state.appSettings;
+            const { calMethod, calHistoryMode, calRouteIsolation, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, last_known_timezone, pkEngine: syncedPkEngine, ...global } = state.appSettings;
             // The merge's stamp is handed to `applyAppSettings` so this device
             // records the account's settings as *adopted*, not as an edit of its
             // own — otherwise it would immediately look newer and push the same
@@ -1671,6 +1790,10 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 const normalized: CalibrationHistoryMode = calHistoryMode === 'forward' ? 'forward' : 'retrospective';
                 setCalibrationHistoryModeState(normalized);
                 secureSet(sharedKey('cal-history-mode'), normalized);
+            }
+            if (typeof calRouteIsolation === 'boolean') {
+                setCalibrationRouteIsolationState(calRouteIsolation);
+                secureSet(sharedKey('cal-route-isolation'), calRouteIsolation ? 'true' : 'false');
             }
             if (aaChartMode) {
                 const normalized = normalizeAntiandrogenChartMode(aaChartMode);
@@ -1748,6 +1871,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         calibrationOffsetFn,
         calibrationMethod, setCalibrationMethod,
         calibrationHistoryMode, setCalibrationHistoryMode,
+        calibrationRouteIsolation, setCalibrationRouteIsolation,
         aaChartMode, setAaChartMode,
         hrtStartDate, setHrtStartDate,
         recheckIntervals, setRecheckIntervals,
@@ -1776,6 +1900,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         processImportedData,
         mergeImportedData,
         countInvalidImport,
+        countRepairableImport,
         buildExportPayload,
         applySyncedState,
         // (account, mode) currently selected vs. the one whose data is actually
