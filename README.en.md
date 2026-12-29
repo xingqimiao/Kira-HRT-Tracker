@@ -23,7 +23,7 @@ Built by **[KiraEqual](https://kiramyao.com)** · [About](https://hrt.kiramyao.c
 ## Features
 
 - **Logging** — injections, oral, sublingual, gel, and patches (with wear duration and removal links); lab results and monitoring bloods (liver, potassium, etc.); subjective journal; quick templates; batch add.
-- **Estimation & calibration** — line and OHLC curves; 4 calibration estimators (Off / MIPD / EKF / OU-Kalman) with live preview; switchable built-in and Transmtf PK engines.
+- **Estimation & calibration** — line and OHLC curves; 4 calibration estimators (Off / MIPD / EKF / OU-Kalman) with live preview; per-route calibration isolation (injection / oral & sublingual / transdermal, on by default and toggleable); switchable built-in and Transmtf PK engines.
 - **Medication plans & reminders** — N times daily, every X hours, or every X days, with overdue highlights and re-check cycle prompts; 60 s web check when visible, and exact OS alarms + FCM catch-up (deduplicated) on Android.
 - **On-device lab scanning** — photograph a lab report and run ONNX (PP-OCR) locally; images never leave the device.
 - **Accounts, incremental sync & sharing** — username/password plus linkable X and Google sign-in; per-device session revocation; incremental cloud sync; read-only share links with optional expiry and password; full export and account deletion.
@@ -45,7 +45,7 @@ Both Android builds share the same signing key and can install over each other. 
 
 | | | |
 |---|---|---|
-| <img src="docs/screenshots/en-1-overview.png" width="240" alt="Overview"><br><sub>**Overview** — current level, target range, 7-day / 30-day / all-time curve</sub> | <img src="docs/screenshots/en-2-add-dose.png" width="240" alt="Add a dose"><br><sub>**Add a dose** — route, drug, amount, and expected peak</sub> | <img src="docs/screenshots/en-4-history.png" width="240" alt="History"><br><sub>**History** — full timeline grouped by day</sub> |
+| <img src="docs/screenshots/en-1-overview.png" width="240" alt="Overview"><br><sub>**Overview** — current level, target range, 3-day / 30-day / all-time curve</sub> | <img src="docs/screenshots/en-2-add-dose.png" width="240" alt="Add a dose"><br><sub>**Add a dose** — route, drug, amount, and expected peak</sub> | <img src="docs/screenshots/en-4-history.png" width="240" alt="History"><br><sub>**History** — full timeline grouped by day</sub> |
 | <img src="docs/screenshots/en-5-checkup.png" width="240" alt="Checkup"><br><sub>**Checkup** — measured values, error factor, re-check reminders</sub> | <img src="docs/screenshots/en-6-add-lab.png" width="240" alt="Add a lab result"><br><sub>**Add a lab result** — estradiol, testosterone, or monitoring bloods</sub> | <img src="docs/screenshots/en-9-settings.png" width="240" alt="Settings"><br><sub>**Settings** — model, plans, reminders, data, and licences</sub> |
 
 ---
@@ -105,7 +105,7 @@ Switchable any time in Settings → General:
 | **Built-in** | Model design from [@LaoZhong-Mihari](https://github.com/LaoZhong-Mihari/HRT-Recorder-PKcomponent-Test); independent compartment ODE implementation (`src/pk/kernels.ts`) with published literature parameters | estradiol + testosterone + anti-androgens |
 | **Transmtf** | [Transmtf Team](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker) (MIT) | estradiol and two anti-androgens only (unavailable in transmasc mode) |
 
-Both engines produce visibly different curves on gel and sublingual routes by design. Each estimates a **background E2** from trusted pre-dose E2 draws (median; subtracted during fitting and added back once; 0 if absent). Labs with an `unknown` analyte stay saved but are excluded from calibration.
+Both engines produce visibly different curves on gel and sublingual routes by design. Each estimates a **background E2** from trusted pre-dose E2 draws (median; subtracted during fitting and added back once; 0 if absent). Labs with an `unknown` analyte stay saved but are excluded from calibration. **Per-route calibration isolation** is enabled by default (fitting injection, oral/sublingual, and transdermal separately so switching routes never skews another route's multiplier) and can be toggled in Settings → Algorithm & model → Lab calibration.
 
 ---
 
@@ -150,7 +150,7 @@ Tool schemas are readable anonymously; calling any tool requires a token. Tokens
 Settings → Data management imports backups (including templates, quick doses, journal entries, and custom gel catalogues) from:
 - **[Oyama's HRT Tracker](https://github.com/xunxunProjects/Oyama-s-HRT-Tracker)** JSON (including password-encrypted exports)
 - **[Transmtf HRT Tracker](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)** JSON (including password-encrypted exports)
-- **[Featherline](https://github.com/mkx173/Featherline)** `.hrtbackup` encrypted backups
+- **[Featherline](https://github.com/mkx173/Featherline)** `.hrtbackup` / `.flbackup` (including v4 keyring) encrypted backups and plaintext JSON exports
 
 For older backups missing `analyte`, the import preview offers a one-time unit mapping (`pg/ml` / `pmol/l` → E2; `ng/dl` / `nmol/l` → T). Exports use a stable, documented JSON format — see the **[English spec](docs/hrt-import-export-protocol.md)** and **[Chinese how-to](docs/hrt-import-export-protocol.zh-CN.md)**.
 
@@ -161,7 +161,7 @@ For older backups missing `analyte`, the import preview offers a one-time unit m
 | Layer | Technology |
 |---|---|
 | Front end | React 19 · TypeScript 7 · Vite 8 · Tailwind CSS (M3 tokens) · PWA (Workbox) |
-| Native | Tauri 2.12 (`src-tauri/`) · Kotlin bridges |
+| Native | Tauri 2.13 (`src-tauri/`) · Kotlin bridges |
 | Back end | Node.js · Fastify 5 · TypeBox 1.4 · PostgreSQL 19 (plain `pg`) · REST + MCP |
 | Crypto | Per-account DEK wrapped by password KEK + OCI KMS (HSM) / local master key |
 | OCR & push | On-device PP-OCR (onnxruntime-web) · `AlarmManager` + FCM HTTP v1 |
@@ -183,7 +183,7 @@ Android build (Tauri 2, JDK 17+ / Android SDK 37):
 export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
-# Store channel (no FCM / no self-update): HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.2-fdroid"}'
+# Store channel (no FCM / no self-update): HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.4-fdroid"}'
 ```
 
 ## Self-hosting

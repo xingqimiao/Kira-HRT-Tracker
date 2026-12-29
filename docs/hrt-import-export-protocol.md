@@ -83,7 +83,7 @@ All timestamps are the same unit throughout: **`timeH` is hours since the Unix e
 timeH = (epochMilliseconds) / 3_600_000
 ```
 
-A record dated 2025-06-01T12:00:00Z has `timeH = 487_020`. This is the single most common
+A record dated 2025-06-01T12:00:00Z has `timeH = 485_772`. This is the single most common
 mistake when writing a converter — a millisecond value silently imports as a date in 1970.
 
 ### 4.1 `events[]` — a dose
@@ -361,13 +361,16 @@ For the three projects this document was written alongside:
 | **Kira HRT** (this app) | ✅ | ✅ |
 | **Oyama's HRT Tracker** | ✅ | ✅ (same envelope) |
 | **Transmtf HRT Tracker** | ✅ | ✅ (PBKDF2 100000) |
-| **Featherline** | — | ✅ (binary `HRTBKP1` envelope; see their `docs/backup-format.md`) |
+| **Featherline** | ✅ (plaintext JSON export) | ✅ (binary `HRTBKP1` `.hrtbackup` & v4 `FLNBKUP` `.flbackup` keyring) |
 
-Featherline's is not JSON at all: a 65-byte header (`HRTBKP1` magic, Argon2id parameters,
-salt, nonce) followed by AES-256-GCM ciphertext over `gzip(json)`, the whole header fed in
-as additional authenticated data. We parse and decrypt it directly rather than asking
-Featherline to change. **If you are writing a new exporter, use the JSON in §2–§9**; the
-binary path exists only because that file format already shipped.
+Featherline's encrypted backups are not JSON at all: v1–v3 `.hrtbackup` files use a 65-byte
+header (`HRTBKP1` magic, Argon2id parameters, salt, nonce) followed by AES-256-GCM ciphertext
+over `gzip(json)`, while v4 `.flbackup` files wrap the same payload behind a `FLNBKUP` keyring
+header. We parse and decrypt both directly alongside Featherline's plaintext JSON export rather
+than asking Featherline to change. Re-importing a corrected foreign backup (Oyama or
+Featherline) also supports in-place repair by matching record `id` without creating duplicates.
+**If you are writing a new exporter, use the JSON in §2–§9**; the binary path exists only
+because that file format already shipped.
 
 ### Two notes for anyone implementing a reader
 

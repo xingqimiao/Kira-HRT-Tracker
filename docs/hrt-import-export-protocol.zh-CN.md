@@ -19,7 +19,7 @@
 |---|---|---|
 | 你的应用**派生自 Oyama**（或格式相近） | **什么都不用做。**Kira HRT 是从 Oyama 分叉的，你的导出文件我们直接能读。只需告诉用户「导出 JSON，然后在 Kira 里导入」 | 0 分钟 |
 | 你的应用是 **Transmtf** | **什么都不用做**，明文和密码加密的 JSON 我们都能读 | 0 分钟 |
-| 你的应用是 **Featherline** | **什么都不用做**，`.hrtbackup` 我们直接解密读 | 0 分钟 |
+| 你的应用是 **Featherline** | **什么都不用做**，`.hrtbackup` / `.flbackup`（含 v4 密钥环）与明文 JSON 导出我们都能直接读 | 0 分钟 |
 | 你的格式是**自定义**的 | 加一个「导出为 Kira 格式」按钮，见 §3 | 约 30 分钟 |
 | 你想读**从 Kira 导出的文件** | 按 §2 解析即可 | 约 20 分钟 |
 
@@ -276,6 +276,7 @@ function exportForKira(internal) {
     timeH: new Date(l.takenAt).getTime() / 3_600_000,
     concValue: l.value,
     unit: l.unit,             // pg/ml | pmol/l | ng/dl | nmol/l
+    analyte: l.analyte,       // 'E2' | 'T' | 'unknown'（建议填，缺失则不参与校准）
   });
   // ── 上面以下不用改 ─────────────────────────────────────────
 
@@ -414,6 +415,7 @@ https://github.com/xingqimiao/Kira-HRT-Tracker/blob/HEAD/docs/hrt-import-export-
   产品，那条记录会被解析成我们的预设——请让对方把自定义产品写到 `≥1000`。
 - **Oyama 的云备份**（形如 `{"cloud":1,...}`）：它的密钥需要账号的用户 ID 参与，
   任何拿不到该 ID 的人都打不开。请引导用户改用**密码加密导出**的文件。
+- **同 ID 原地修复**：从外部应用（如 Oyama、Featherline）重新导入备份时，如果记录 `id` 与本机已有记录一致但字段有修正，导入预览会提供原地更新选项，直接修复原记录而不产生重复条。
 
 ---
 

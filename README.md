@@ -19,7 +19,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 ## 功能
 
 - **记录**：注射 / 口服 / 舌下 / 凝胶 / 贴片（含佩戴时长与摘下关联）、化验结果与监控项（肝功能、钾等）、体感日记、快捷模板、批量添加。
-- **估算与校准**：折线 / K 线（OHLC）浓度曲线；4 种校准估计器（关闭 / MIPD / EKF / OU-Kalman）与实时预览；内置与 Transmtf 两套 PK 引擎随时切换。
+- **估算与校准**：折线 / K 线（OHLC）浓度曲线；4 种校准估计器（关闭 / MIPD / EKF / OU-Kalman）与实时预览；默认按注射 / 口服与舌下 / 经皮三类给药途径隔离校准（可开关）；内置与 Transmtf 两套 PK 引擎随时切换。
 - **用药方案与提醒**：支持「每日 N 次 / 每 x 小时 / 每 x 天」三种周期、逾期高亮一键补记与复查周期提示；网页端可见时每 60 秒检查，APK 端走系统精准闹钟 + FCM 补推双重去重。
 - **本机化验单识别**：拍照后完全在本机用 ONNX（PP-OCR）识别，图片不出设备。
 - **账号、增量同步与分享**：用户名密码、X 与 Google 登录可互相绑定；设备会话列表可逐个注销；跨设备增量云同步；可生成带过期时间与密码的只读分享链接；支持全量导出与彻底删号。
@@ -41,7 +41,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 
 | | | |
 |---|---|---|
-| <img src="docs/screenshots/zh-1-overview.png" width="240" alt="概览"><br><sub>**概览** — 当前水平、目标范围、7 天 / 30 天 / 全部曲线</sub> | <img src="docs/screenshots/zh-2-add-dose.png" width="240" alt="新增用药"><br><sub>**新增用药** — 途径、药物、剂量与峰值预估</sub> | <img src="docs/screenshots/zh-4-history.png" width="240" alt="用药记录"><br><sub>**用药记录** — 按天分组的完整时间线</sub> |
+| <img src="docs/screenshots/zh-1-overview.png" width="240" alt="概览"><br><sub>**概览** — 当前水平、目标范围、3 天 / 30 天 / 全部曲线</sub> | <img src="docs/screenshots/zh-2-add-dose.png" width="240" alt="新增用药"><br><sub>**新增用药** — 途径、药物、剂量与峰值预估</sub> | <img src="docs/screenshots/zh-4-history.png" width="240" alt="用药记录"><br><sub>**用药记录** — 按天分组的完整时间线</sub> |
 | <img src="docs/screenshots/zh-5-checkup.png" width="240" alt="体检与化验"><br><sub>**体检与化验** — 实测值与模型误差倍率、复查提醒</sub> | <img src="docs/screenshots/zh-7-calibration.png" width="240" alt="校准"><br><sub>**校准** — 四种估计器与前向 / 回顾应用方式</sub> | <img src="docs/screenshots/zh-8-account.png" width="240" alt="账户与同步"><br><sub>**账户与同步** — 同步状态、AI 助手令牌、账号安全</sub> |
 
 ---
@@ -101,7 +101,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 | **内置（原有）** | 设计源自 [@LaoZhong-Mihari](https://github.com/LaoZhong-Mihari/HRT-Recorder-PKcomponent-Test)，由本项目按隔室微分方程独立实现（`src/pk/kernels.ts`），参数取自公开文献 | 雌二醇 + 睾酮 + 抗雄激素 |
 | **Transmtf** | [Transmtf Team](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)（MIT） | 仅建模雌二醇与两种抗雄激素，男性化模式不可选 |
 
-两套模型在凝胶与舌下途径上曲线差异较明显，提供切换正是为了便于对照。两套引擎都会从可信的给药前 E2 化验估计背景 E2（中位数，拟合时扣除、输出时加回；无此类化验时为 0）；激素类型未确认（`unknown`）的化验记录保留但不参与拟合。
+两套模型在凝胶与舌下途径上曲线差异较明显，提供切换正是为了便于对照。两套引擎都会从可信的给药前 E2 化验估计背景 E2（中位数，拟合时扣除、输出时加回；无此类化验时为 0）；激素类型未确认（`unknown`）的化验记录保留但不参与拟合。默认开启**按给药途径隔离校准**（注射 / 口服与舌下 / 经皮三类独立拟合），防止切换剂型时历史倍率互相串台，可在「设置 → 算法与模型 → 血检校准」中随时切换。
 
 ---
 
@@ -146,7 +146,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 在「设置 → 数据管理」中支持导入以下应用备份（含模板、快捷剂量、日记与自定义凝胶目录）：
 - **[Oyama's HRT Tracker](https://github.com/xunxunProjects/Oyama-s-HRT-Tracker)** JSON（含密码加密导出）
 - **[Transmtf HRT Tracker](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)** JSON（含密码加密导出）
-- **[Featherline](https://github.com/mkx173/Featherline)** `.hrtbackup` 加密备份
+- **[Featherline](https://github.com/mkx173/Featherline)** `.hrtbackup` / `.flbackup`（含 v4 密钥环）加密备份与明文 JSON 导出
 
 旧备份缺少化验激素类型（`analyte`）时，导入预览会提供一次性按单位映射（`pg/ml`、`pmol/l` → E2；`ng/dl`、`nmol/l` → T）。导出为公开稳定的 JSON 格式；给其他应用开发者的协议文档见 **[中文指南](docs/hrt-import-export-protocol.zh-CN.md)** 与 **[英文规范](docs/hrt-import-export-protocol.md)**。
 
@@ -157,7 +157,7 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 | 层 | 技术 |
 |---|---|
 | 前端 | React 19 · TypeScript 7 · Vite 8 · Tailwind CSS（M3 令牌）· PWA（Workbox） |
-| 原生 | Tauri 2.12（`src-tauri/`）· Kotlin 原生桥 |
+| 原生 | Tauri 2.13（`src-tauri/`）· Kotlin 原生桥 |
 | 后端 | Node.js · Fastify 5 · TypeBox 1.4 · PostgreSQL 19（原生 `pg`）· REST + MCP |
 | 加密 | 逐帐户 DEK；口令 KEK + OCI KMS（HSM）/ 本地主密钥双重包裹 |
 | 识别与推送 | 本机 PP-OCR（onnxruntime-web）· `AlarmManager` + FCM HTTP v1 |
@@ -179,7 +179,7 @@ Android 构建（Tauri 2，JDK 17+ / Android SDK 37）：
 export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
-# 商店渠道（无 FCM / 无自更新）追加：HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.2-fdroid"}'
+# 商店渠道（无 FCM / 无自更新）追加：HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.4-fdroid"}'
 ```
 
 ## 自行托管
