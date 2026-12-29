@@ -2,6 +2,8 @@
 
 [English spec](hrt-import-export-protocol.md) · **中文指南**
 
+> **文档修订**：`2026-12-29` · **适用应用**：Kira HRT `v2.6.4` · **载荷版本**：传输 `version: 1` / 完整备份 `meta.version: 3`
+
 > 面向**其他 HRT 记录应用的作者**。目标只有两个：
 >
 > 1. 让你的用户能把记录**搬进 Kira HRT**；
@@ -453,3 +455,10 @@ https://github.com/xingqimiao/Kira-HRT-Tracker/blob/HEAD/docs/hrt-import-export-
 3. 你导入时看到的现象（成功了？少了几条？哪条不对？）。
 
 仓库：<https://github.com/xingqimiao/Kira-HRT-Tracker/issues>
+
+---
+
+## 10. 文档变更记录
+
+- **2026-12-29（对应 Kira HRT v2.6.4）**：补充 Featherline v4 `.flbackup` 密钥环与明文 JSON 导出支持、说明外部备份同 ID 原地修复行为，并在 §3 示例代码补齐 `analyte` 字段。
+- **2026-10-26（对应 Kira HRT v2.3.0）**：新增化验 `analyte` 字段、旧备份一次性按单位映射选项及导出「旧版本兼容」开关；补充 `gelProducts` 自定义凝胶目录持久化。

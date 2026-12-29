@@ -2,6 +2,8 @@
 
 **English spec** · [中文指南](hrt-import-export-protocol.zh-CN.md)
 
+> **Document revision**: `2026-12-29` · **Applies to**: Kira HRT `v2.6.4` · **Wire version**: transfer `version: 1` / full backup `meta.version: 3`
+
 This document is for the authors of **other HRT trackers** who want their users to be
 able to move their history into *Kira HRT Tracker* (and, where they choose, back out).
 
@@ -413,3 +415,10 @@ the format is read correctly rather than as coverage of every variation.
 
 We welcome issues and pull requests against this document:
 <https://github.com/xingqimiao/Kira-HRT-Tracker>.
+
+---
+
+## 13. Document changelog
+
+- **2026-12-29 (Kira HRT v2.6.4)**: Added Featherline plaintext JSON and v4 `FLNBKUP` (`.flbackup`) keyring support, documented same-ID in-place repair for re-imported foreign backups, and corrected the `2025-06-01T12:00:00Z` `timeH` example (`485_772`).
+- **2026-10-26 (Kira HRT v2.3.0)**: Added explicit lab `analyte`, the legacy unit-mapping preview option, the legacy-compatible export toggle, and `gelProducts` catalogue persistence.
