@@ -8,6 +8,7 @@ import {
     CalendarDays,
     Check,
     ChevronRight,
+    Clock3,
     Download,
     Droplet,
     Info,
@@ -19,7 +20,8 @@ import {
 } from '../icons';
 import { TimePage } from '../components/TimePage';
 import { fetchLatestApkUrl } from '../utils/native/nativeUpdate';
-import { LOCALE_MAP } from '../utils/helpers';
+import { LOCALE_MAP, formatDoseDayCutoff } from '../utils/helpers';
+import { DOSE_DAY_DEFAULT_CUTOFF_MINUTES } from '../../shared/timezone';
 import { toYmd, fromYmd, hrtDaysSince } from '../utils/hrtStart';
 import { isPlausibleBodyWeightKG } from '../../logic';
 import { isNativeApp } from '../utils/native/platform';
@@ -146,7 +148,7 @@ const lines = (text: string): React.ReactNode =>
         </React.Fragment>
     ));
 
-type StepId = 'lang' | 'type' | 'date' | 'weight' | 'import' | 'app' | 'privacy' | 'bloom';
+type StepId = 'lang' | 'type' | 'date' | 'doseDay' | 'weight' | 'import' | 'app' | 'privacy' | 'bloom';
 
 interface StepMeta {
     id: StepId;
@@ -161,6 +163,7 @@ const ALL_STEPS: StepMeta[] = [
     { id: 'lang', lobes: 9, amp: 0.09, tone: '' },
     { id: 'type', lobes: 8, amp: 0.11, tone: '' },
     { id: 'date', lobes: 7, amp: 0.09, tone: '' },
+    { id: 'doseDay', lobes: 8, amp: 0.11, tone: '' },
     { id: 'weight', lobes: 6, amp: 0.08, tone: 'terc' },
     { id: 'import', lobes: 10, amp: 0.09, tone: 'secc' },
     { id: 'app', lobes: 8, amp: 0.10, tone: 'secc' },
@@ -203,14 +206,18 @@ interface OnboardingProps {
     onHrtStartChange: (date: string) => void;
     weight: number;
     onWeightChange: (kg: number) => void;
+    /** Minutes past midnight the boundary sits at; 0 turns the shift off. Named
+     *  for this file's own `on*Change` rows rather than Settings' setter. */
+    doseDayCutoff: number;
+    onDoseDayCutoffChange: (minutes: number) => void;
     /** The app's own import pipeline, so the row here reads the same backups the
      *  data screen does — including the password prompt for an encrypted one. */
     onImportJson?: (data: string | ArrayBuffer) => boolean | Promise<boolean>;
     /**
      * True when reached from Settings' "replay the intro" row rather than on a
-     * first visit. The two steps that write something — the start date and the
-     * weight — are read-only in that case: re-reading the intro must never
-     * overwrite a value set months ago.
+     * first visit. The steps that write something — the start date, the dose-day
+     * boundary and the weight — are read-only in that case: re-reading the intro
+     * must never overwrite a value set months ago.
      */
     replay?: boolean;
     onDone: () => void;
@@ -222,6 +229,8 @@ const Onboarding: React.FC<OnboardingProps> = ({
     onHrtStartChange,
     weight,
     onWeightChange,
+    doseDayCutoff,
+    onDoseDayCutoffChange,
     onImportJson,
     replay = false,
     onDone,
@@ -246,6 +255,12 @@ const Onboarding: React.FC<OnboardingProps> = ({
     const isLast = index === steps.length - 1;
 
     const [isStartPickerOpen, setIsStartPickerOpen] = useState(false);
+    const [isDoseDayPickerOpen, setIsDoseDayPickerOpen] = useState(false);
+    const doseDayPickerDate = useMemo(() => {
+        const date = new Date();
+        date.setHours(Math.floor(doseDayCutoff / 60), doseDayCutoff % 60, 0, 0);
+        return date;
+    }, [doseDayCutoff]);
 
     /* Weight is edited as text so a half-typed "6" is not committed as 6 kg; the
        stored value only moves when the field is left, a step button is pressed,
@@ -404,6 +419,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
         switch (meta.id) {
             case 'type': return lines(t('ob2.title_type'));
             case 'date': return lines(t('ob2.title_date'));
+            case 'doseDay': return lines(t('ob2.title_dose_day'));
             case 'weight': return lines(t('ob2.title_weight'));
             case 'import': return lines(t('ob2.title_import'));
             case 'app': return lines(t('ob2.title_app'));
@@ -711,10 +727,57 @@ const Onboarding: React.FC<OnboardingProps> = ({
         </div>
     );
 
+    /**
+     * The boundary step, shaped like the start-date step: one row that opens the
+     * clock, one that turns the whole thing off. A step the user cannot decline is
+     * a step they have to accept.
+     */
+    const doseDayPanel = (
+        <div className="list">
+            <button
+                type="button"
+                className="li"
+                data-m
+                style={{ '--mo': '18px' } as React.CSSProperties}
+                aria-disabled={replay || !doseDayCutoff}
+                onClick={() => { if (!replay && doseDayCutoff) setIsDoseDayPickerOpen(true); }}
+            >
+                <span className="ic p"><Icon icon={Clock3} size={22} /></span>
+                <span className="tx">
+                    <span className="t">
+                        {doseDayCutoff ? formatDoseDayCutoff(doseDayCutoff) : t('ob2.dose_day_off')}
+                    </span>
+                    <span className="s">
+                        {replay
+                            ? t('ob2.dose_day_locked')
+                            : doseDayCutoff ? t('ob2.dose_day_sub') : t('ob2.dose_day_natural')}
+                    </span>
+                </span>
+                <Icon icon={ChevronRight} size={20} className="chev" />
+            </button>
+            <button
+                type="button"
+                className="li"
+                data-m
+                style={{ '--mo': '18px' } as React.CSSProperties}
+                aria-pressed={!doseDayCutoff}
+                aria-disabled={replay}
+                onClick={() => { if (!replay) onDoseDayCutoffChange(doseDayCutoff ? 0 : DOSE_DAY_DEFAULT_CUTOFF_MINUTES); }}
+            >
+                <span className="tx">
+                    <span className="t">{doseDayCutoff ? t('ob2.dose_day_turn_off') : t('ob2.dose_day_turn_on')}</span>
+                    <span className="s">{t('ob2.dose_day_natural')}</span>
+                </span>
+                <span className={`sw${doseDayCutoff ? '' : ' on'}`} aria-hidden="true" />
+            </button>
+        </div>
+    );
+
     const panels: Record<StepId, React.ReactNode> = {
         lang: langPanel,
         type: typePanel,
         date: datePanel,
+        doseDay: doseDayPanel,
         weight: weightPanel,
         import: importPanel,
         app: appPanel,
@@ -870,6 +933,17 @@ const Onboarding: React.FC<OnboardingProps> = ({
                 }}
                 initialDate={hrtStartDate ? fromYmd(hrtStartDate) : new Date()}
                 title={t('ob2.title_date')}
+            />
+            <TimePage
+                open={isDoseDayPickerOpen}
+                mode="time"
+                initialDate={doseDayPickerDate}
+                title={t('ob2.title_dose_day')}
+                onClose={() => setIsDoseDayPickerOpen(false)}
+                onConfirm={(date) => {
+                    onDoseDayCutoffChange(date.getHours() * 60 + date.getMinutes());
+                    setIsDoseDayPickerOpen(false);
+                }}
             />
         </div>
     );

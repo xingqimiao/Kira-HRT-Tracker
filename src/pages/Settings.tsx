@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Icon from '../components/Icon';
 import Switch from '../components/Switch';
+import { TimePage } from '../components/TimePage';
+import { DOSE_DAY_DEFAULT_CUTOFF_MINUTES } from '../../shared/timezone';
 import {
     Activity,
     CalendarDays,
@@ -58,6 +60,7 @@ import {
     recheckDueKey,
 } from '../../logic';
 import { useHRTMode } from '../contexts/HRTModeContext';
+import { formatDoseDayCutoff } from '../utils/helpers';
 import { isNativeApp } from '../utils/native/platform';
 import { openExternalUrl } from '../utils/native/externalLinks';
 import MedPlanSettings from '../components/MedPlanSettings';
@@ -155,6 +158,13 @@ interface SettingsProps {
     /** Whether the overview hides the anti-androgen column entirely. */
     hideAA: boolean;
     setHideAA: (v: boolean) => void;
+    /**
+     * Minutes past midnight at which a dose-day starts; `0` files every record on
+     * its own calendar day. A dose taken at 00:40 against a 23:30 regimen belongs
+     * to the previous day, and this is what says so.
+     */
+    doseDayCutoff: number;
+    setDoseDayCutoff: (minutes: number) => void;
     /** The user's re-check intervals — each individually adjustable. */
     recheckIntervals: RecheckIntervals;
     setRecheckIntervals: (v: RecheckIntervals) => void;
@@ -262,6 +272,7 @@ const Settings: React.FC<SettingsProps> = ({
     onNavigateToExport, onNavigateToImport, autoSync, setAutoSync, isLoggedIn,
     aaChartMode, setAaChartMode,
     hideAA, setHideAA,
+    doseDayCutoff, setDoseDayCutoff,
     recheckIntervals, setRecheckIntervals,
     dismissedRechecks, onDismissRecheck,
     pkEngine, setPkEngine, engineInUse,
@@ -563,6 +574,23 @@ const Settings: React.FC<SettingsProps> = ({
     // ── General ───────────────────────────────────────────────────────────────
     const aaLabel = hideAA ? t('settings.aa_display.none') : t(`settings.aa_display.${aaChartMode}`);
 
+    // The cutoff's own clock. Its row opens this picker, and the on/off switch
+    // is a control of its own that cannot share that row's tap target — so it
+    // lives inside the picker and the setting stays a single row.
+    const [isDoseDayPickerOpen, setIsDoseDayPickerOpen] = useState(false);
+    // Draft until the picker is confirmed: closing it without confirming leaves
+    // the setting exactly as it was.
+    const [doseDayDraftEnabled, setDoseDayDraftEnabled] = useState(doseDayCutoff > 0);
+    const doseDayCutoffLabel = formatDoseDayCutoff(doseDayCutoff);
+    const doseDayPickerDate = React.useMemo(() => {
+        const date = new Date();
+        // Off carries no time of its own, so the picker opens on the default
+        // rather than on a midnight that would mean nothing.
+        const minutes = doseDayCutoff > 0 ? doseDayCutoff : DOSE_DAY_DEFAULT_CUTOFF_MINUTES;
+        date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+        return date;
+    }, [doseDayCutoff]);
+
     const renderGeneral = (): React.ReactNode => (
         <>
         <SegmentedList label={t('settings.group.general')}>
@@ -586,6 +614,48 @@ const Settings: React.FC<SettingsProps> = ({
                 subtitle={`${weight} kg`}
                 trailing={chevron}
                 onClick={() => navTo(onNavigateToWeight, 'general')}
+            />
+
+            {/* Turning the cutoff off keeps this row, so its time can be re-set
+                later without switching back on first — the picker used to appear
+                only while it was on. */}
+            <SegmentedListItem
+                icon={Clock3}
+                title={t('settings.dose_day.title')}
+                subtitle={doseDayCutoff > 0 ? doseDayCutoffLabel : t('settings.dose_day.off')}
+                trailing={chevron}
+                onClick={() => {
+                    setDoseDayDraftEnabled(doseDayCutoff > 0);
+                    setIsDoseDayPickerOpen(true);
+                }}
+            />
+            {/* Sibling, not a child, of the row above: nested inside it, every tap
+                in the picker would reach the row's onClick and close it at once. */}
+            <TimePage
+                open={isDoseDayPickerOpen}
+                mode="time"
+                initialDate={doseDayPickerDate}
+                title={t('settings.dose_day.title')}
+                onClose={() => setIsDoseDayPickerOpen(false)}
+                onConfirm={date => {
+                    setDoseDayCutoff(doseDayDraftEnabled ? date.getHours() * 60 + date.getMinutes() : 0);
+                    setIsDoseDayPickerOpen(false);
+                }}
+                renderClockActions={() => (
+                    <>
+                        <div className="tp-reminder-cycle">
+                            <span>{t('settings.dose_day.title')}</span>
+                            <Switch
+                                checked={doseDayDraftEnabled}
+                                onChange={setDoseDayDraftEnabled}
+                                label={t('settings.dose_day.title')}
+                            />
+                        </div>
+                        <p style={{ margin: 0, fontSize: 12, color: 'var(--var)', whiteSpace: 'normal' }}>
+                            {t('settings.dose_day.desc')}
+                        </p>
+                    </>
+                )}
             />
 
             {isLoggedIn && (

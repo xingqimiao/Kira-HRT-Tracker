@@ -138,6 +138,7 @@ const AppContent = () => {
         calibrationHistoryMode, setCalibrationHistoryMode,
         calibrationRouteIsolation, setCalibrationRouteIsolation,
         aaChartMode, setAaChartMode,
+        doseDayCutoff, setDoseDayCutoff,
         hrtStartDate, setHrtStartDate,
         recheckIntervals, setRecheckIntervals,
         ocrModelTier, setOcrModelTier,
@@ -728,6 +729,10 @@ const AppContent = () => {
                 onHrtStartChange={setHrtStartDate}
                 weight={weight}
                 onWeightChange={setWeight}
+                /* The boundary the record list groups by, so the intro's step and
+                   the settings row edit one value rather than two. */
+                doseDayCutoff={doseDayCutoff}
+                onDoseDayCutoffChange={setDoseDayCutoff}
                 /* The same pipeline the data screen uses, so the intro's import row
                    reads the same backups — including the password prompt an
                    encrypted one opens. */
@@ -936,6 +941,7 @@ const AppContent = () => {
                             onSaveTemplate={addTemplate}
                             onDeleteTemplate={deleteTemplate}
                             groupedEvents={groupedEvents}
+                            doseDayCutoff={doseDayCutoff}
                             activeEngine={engineInUse}
                             isSignedIn={Boolean(coreSession.user)}
                             onToolbarChange={setHistoryToolbar}
@@ -1022,6 +1028,8 @@ const AppContent = () => {
                             isLoggedIn={coreSession.isSignedIn}
                             aaChartMode={aaChartMode}
                             setAaChartMode={setAaChartMode}
+                            doseDayCutoff={doseDayCutoff}
+                            setDoseDayCutoff={setDoseDayCutoff}
                             hideAA={hideAA}
                             setHideAA={setHideAA}
                             recheckIntervals={recheckIntervals}
