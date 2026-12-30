@@ -1041,6 +1041,7 @@ const PACK: LangPack = {
     "core.signin.go_login": "去登入",
     "core.signup.hint": "至少 8 個字元。這裡沒有電子郵件找回，請妥善保管。",
     "core.err.bad_credentials": "使用者名稱、密碼或驗證碼不正確。",
+    "core.err.signin_failed": "登入失敗。請檢查登入資訊，或稍後再試。",
     "core.err.locked": "失敗次數過多，請等待幾分鐘後再試。",
     "core.err.rate_limited": "此網路的嘗試次數過多，請稍後再試。",
     "core.err.unavailable": "伺服器目前較忙，請稍後再試。",

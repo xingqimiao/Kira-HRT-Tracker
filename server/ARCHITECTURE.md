@@ -435,11 +435,13 @@ anything the provider controls.
 
 ### Throttles and lockout
 
-**Two independent throttles.** Per-account lockout (5 failures → 15 min) and a per-IP
-window. Per-IP alone loses to a botnet; per-account alone lets an attacker spray.
-Limits are configurable because households and offices share an IP. They exist on
-`/auth/login`, `/auth/register` and account deletion; a failed sign-in does not spend
-the session the caller already holds.
+**Two independent throttles.** Five failures in a 15-minute per-account window
+trigger a separate 15-minute lockout. Expired windows and lockouts do not carry
+failures into the next window. Per-IP limits also apply on `/auth/login`,
+`/auth/register` and account deletion; they are configurable because households and
+offices share an IP. A failed sign-in does not spend the session the caller already
+holds. Public sign-in returns the same credential failure for a wrong password,
+an unknown username and a lockout without a valid device pass.
 
 ### Verified against the standard, not against itself
 

@@ -57,6 +57,7 @@ const PACK: LangPack = {
     "core.signin.go_login": "Sign in",
     "core.signup.hint": "En az 8 karakter. E-postayla kurtarma yok, bu yüzden güvenli bir yerde saklayın.",
     "core.err.bad_credentials": "Incorrect username, password, or code.",
+    "core.err.signin_failed": "Oturum açılamadı. Oturum açma bilgilerinizi kontrol edin veya daha sonra tekrar deneyin.",
     "core.err.locked": "Too many failed attempts. Wait a few minutes and try again.",
     "core.err.rate_limited": "Too many attempts from this network. Wait a moment.",
     "core.err.unavailable": "Sunucu şu anda meşgul. Lütfen biraz sonra tekrar deneyin.",

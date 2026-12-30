@@ -31,7 +31,6 @@ export const AccountService = {
   // Core identity & credentials
   register: identity.register,
   unlock: identity.unlock,
-  noteFailedUnlock: identity.noteFailedUnlock,
   resolveApiContext: identity.resolveApiContext,
   resolveContextForUser: identity.resolveContextForUser,
   lock: identity.lock,

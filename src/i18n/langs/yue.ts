@@ -1041,6 +1041,7 @@ const PACK: LangPack = {
     "core.signin.go_login": "去登入",
     "core.signup.hint": "至少 8 個字。呢度冇電郵搵返，記得好好保存。",
     "core.err.bad_credentials": "用戶名、密碼或者驗證碼唔啱。",
+    "core.err.signin_failed": "登入唔到。請檢查登入資料，或者遲啲再試。",
     "core.err.locked": "錯太多次喇，等幾分鐘再試過。",
     "core.err.rate_limited": "呢個網絡試得太多喇，遲啲再試。",
     "core.err.unavailable": "伺服器而家有啲忙，請陣間再試。",

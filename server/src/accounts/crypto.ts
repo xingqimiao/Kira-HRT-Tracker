@@ -19,9 +19,19 @@ import {
 import type { Result } from '../domain.ts';
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, size: number) => Promise<Buffer>;
+const PASSWORD_SALT_BYTES = 16;
+const PASSWORD_HASH_BYTES = 64;
+const PASSWORD_HASH_PREFIX = 'scrypt$16384$8$1';
 
-/** Failed unlocks before the account locks. */
+export const DUMMY_PASSWORD_HASH = [
+  PASSWORD_HASH_PREFIX,
+  Buffer.alloc(PASSWORD_SALT_BYTES).toString('base64'),
+  Buffer.alloc(PASSWORD_HASH_BYTES).toString('base64'),
+].join('$');
+
+/** Failed unlocks within one window before the account locks. */
 export const MAX_FAILED_UNLOCKS = 5;
+export const FAILED_UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 /** In-flight OAuth authorizations. Long enough to scan a QR / read a consent screen. */
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
@@ -73,9 +83,9 @@ export function devicePassValid(user: AccountRow, candidate: unknown): boolean {
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  const derived = await runPasswordWork(() => scryptAsync(password, salt, 64));
-  return `scrypt$16384$8$1$${salt.toString('base64')}$${derived.toString('base64')}`;
+  const salt = randomBytes(PASSWORD_SALT_BYTES);
+  const derived = await runPasswordWork(() => scryptAsync(password, salt, PASSWORD_HASH_BYTES));
+  return `${PASSWORD_HASH_PREFIX}$${salt.toString('base64')}$${derived.toString('base64')}`;
 }
 
 export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {

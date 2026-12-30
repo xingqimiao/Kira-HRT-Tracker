@@ -161,6 +161,7 @@ const PACK: LangPack = {
     "core.signin.go_login": "ログインする",
     "core.signup.hint": "8 文字以上。メールでの復旧はできないため、大切に保管してください。",
     "core.err.bad_credentials": "ユーザー名、パスワード、またはコードが正しくありません。",
+    "core.err.signin_failed": "ログインできませんでした。入力内容を確認するか、しばらくしてからもう一度お試しください。",
     "core.err.locked": "失敗が続いています。数分待ってからもう一度お試しください。",
     "core.err.rate_limited": "このネットワークからの試行が多すぎます。しばらくしてからもう一度お試しください。",
     "core.err.unavailable": "サーバーが混み合っています。しばらくしてからもう一度お試しください。",

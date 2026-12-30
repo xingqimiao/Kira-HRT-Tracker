@@ -205,7 +205,10 @@ const CoreAuthForm: React.FC<CoreAuthFormProps> = ({
                 setTurnstileToken('');
                 setTurnstileReset(v => v + 1);
             }
-            setError(describe(err));
+            const message = isLogin && err instanceof CoreAuthError && err.kind === 'invalid_credentials'
+                ? t('core.err.signin_failed')
+                : describe(err);
+            setError(message);
         } finally {
             setBusy(false);
         }
