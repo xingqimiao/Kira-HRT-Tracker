@@ -45,6 +45,18 @@ interface AnnouncementRow {
   created_at: Date;
 }
 
+function safeHttpsUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function toItem(row: AnnouncementRow): AnnouncementItem {
   const kind: AnnouncementKind =
     row.kind === 'privacy' || row.kind === 'maintenance' ? row.kind : 'general';
@@ -54,7 +66,7 @@ function toItem(row: AnnouncementRow): AnnouncementItem {
     title: row.title,
     body: row.body,
     action_label: row.action_label,
-    action_url: row.action_url,
+    action_url: safeHttpsUrl(row.action_url),
     min_version: row.min_version,
     max_version: row.max_version,
     platforms: row.platforms,
@@ -117,6 +129,11 @@ export async function upsertAnnouncement(input: UpsertAnnouncementInput): Promis
   if (!id || id.length > 64) throw new Error('announcement id must be 1..64 characters');
   if (!input.title.trim()) throw new Error('announcement title is required');
   if (!input.body.trim()) throw new Error('announcement body is required');
+  const rawActionUrl = input.actionUrl?.trim() || null;
+  const actionUrl = rawActionUrl ? safeHttpsUrl(rawActionUrl) : null;
+  if (rawActionUrl && !actionUrl) {
+    throw new Error('announcement action_url must be a valid https:// URL');
+  }
 
   const { rows } = await getPool().query<AnnouncementRow>(
     `INSERT INTO announcements (
@@ -148,7 +165,7 @@ export async function upsertAnnouncement(input: UpsertAnnouncementInput): Promis
       input.title.trim(),
       input.body.trim(),
       input.actionLabel?.trim() || null,
-      input.actionUrl?.trim() || null,
+      actionUrl,
       input.minVersion?.trim() || null,
       input.maxVersion?.trim() || null,
       input.platforms && input.platforms.length > 0 ? input.platforms : null,

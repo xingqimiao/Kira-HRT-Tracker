@@ -81,6 +81,16 @@ export function matchesAnnouncement(item: AnnouncementItem, lang: string): boole
     return true;
 }
 
+export function safeAnnouncementUrl(raw: string | null | undefined): string | null {
+    if (!raw) return null;
+    try {
+        const parsed = new URL(raw.trim());
+        return parsed.protocol === 'https:' ? parsed.toString() : null;
+    } catch {
+        return null;
+    }
+}
+
 export async function fetchPendingAnnouncement(lang: string): Promise<AnnouncementItem | null> {
     try {
         const res = await apiFetch(apiEndpoint('/announcements'), { method: 'GET' });

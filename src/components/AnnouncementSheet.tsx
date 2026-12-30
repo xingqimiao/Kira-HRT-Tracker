@@ -8,6 +8,7 @@ import { openExternalUrl } from '../utils/native/externalLinks';
 import {
     dismissAnnouncement,
     fetchPendingAnnouncement,
+    safeAnnouncementUrl,
     type AnnouncementItem,
 } from '../utils/announcements';
 
@@ -40,9 +41,10 @@ const AnnouncementSheet: React.FC = () => {
         setAnnouncement(null);
     };
 
+    const actionUrl = safeAnnouncementUrl(announcement?.action_url);
     const handleAction = () => {
-        if (announcement?.action_url) {
-            void openExternalUrl(announcement.action_url);
+        if (actionUrl) {
+            void openExternalUrl(actionUrl);
         }
     };
 
@@ -100,7 +102,7 @@ const AnnouncementSheet: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'flex', gap: 10 }}>
-                        {announcement.action_url && announcement.action_label && (
+                        {actionUrl && announcement.action_label && (
                             <button
                                 type="button"
                                 className="btn t"
