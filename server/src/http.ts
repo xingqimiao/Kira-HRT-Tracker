@@ -17,7 +17,8 @@
  *     a single-use code, because a token in a URL lands in browser history, in
  *     `Referer` headers, and in the logs of every hop.
  */
-import Fastify from 'fastify';
+import type { ServerResponse } from 'node:http';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { Check } from 'typebox/value';
 import { requestHeaders } from './http/schemas/request.ts';
 
@@ -32,15 +33,34 @@ export { apiCodeFor } from './http/response.ts';
 export { resetRateLimits } from './http/rateLimit.ts';
 export { closeSession, openSession } from './session.ts';
 
+const DEFAULT_BODY_LIMIT = 1_000_000;
+
+function responseEnded(raw: ServerResponse): boolean {
+  return raw.destroyed || raw.closed || raw.writableEnded;
+}
+
+function onResponseEnd(raw: ServerResponse, callback: () => void): void {
+  const end = () => {
+    raw.off('finish', end);
+    raw.off('close', end);
+    callback();
+  };
+  raw.once('finish', end);
+  raw.once('close', end);
+  if (responseEnded(raw)) end();
+}
+
 export function createApp() {
   const prefix = getConfig().basePath || '';
   const limits = resourceLimits();
   const requests = new Capacity();
+  const largeBodies = new Capacity();
+  const largeBodyWork = new WeakMap<FastifyRequest, Promise<unknown>>();
   const app = Fastify({
     requestTimeout: limits.requestTimeoutMs,
     exposeHeadRoutes: false,
     routerOptions: { maxParamLength: 200 },
-    bodyLimit: 1_000_000,
+    bodyLimit: DEFAULT_BODY_LIMIT,
     // Convert numeric query parameters, but reject arrays for scalar fields.
     // Body routes supply a non-coercing TypeBox validator.
     ajv: { customOptions: { coerceTypes: true, removeAdditional: false, useDefaults: false } },
@@ -70,6 +90,29 @@ export function createApp() {
     }
   });
 
+  // Admit large uploads after onRequest auth, but before Fastify buffers them.
+  app.addHook('preParsing', async (request, reply) => {
+    if (request.routeOptions.bodyLimit <= DEFAULT_BODY_LIMIT || responseEnded(reply.raw)) return;
+    const release = largeBodies.acquire(limits.largeBodyConcurrency);
+    onResponseEnd(reply.raw, () => {
+      // A disconnect does not stop an active handler from holding its parsed body.
+      const work = largeBodyWork.get(request);
+      if (work) void work.then(release, release);
+      else release();
+    });
+  });
+  app.addHook('onRoute', route => {
+    if ((route.bodyLimit ?? DEFAULT_BODY_LIMIT) <= DEFAULT_BODY_LIMIT) return;
+    const handler = route.handler;
+    route.handler = function (request, reply) {
+      const work = Promise.resolve().then(() => {
+        if (!responseEnded(reply.raw)) return handler.call(this, request, reply);
+      });
+      largeBodyWork.set(request, work);
+      return work;
+    };
+  });
+
   // Reserve capacity in preHandler (after rate limits, auth, body parsing and
   // schema validation) so slow request bodies cannot starve active handlers.
   // Only GET/HEAD on the two lightweight probes bypass this budget.
@@ -77,11 +120,8 @@ export function createApp() {
     const route = request.routeOptions.url;
     const isProbeMethod = request.method === 'GET' || request.method === 'HEAD';
     if (isProbeMethod && (route === prefix + '/health' || route === prefix + '/mcp/health')) return;
-    if (reply.raw.destroyed || reply.raw.closed || reply.raw.writableEnded) return;
-    const release = requests.acquire(limits.httpConcurrency);
-    reply.raw.once('finish', release);
-    reply.raw.once('close', release);
-    if (reply.raw.destroyed || reply.raw.closed || reply.raw.writableEnded) release();
+    if (responseEnded(reply.raw)) return;
+    onResponseEnd(reply.raw, requests.acquire(limits.httpConcurrency));
   });
 
   registerErrors(app);
