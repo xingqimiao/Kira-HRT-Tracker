@@ -20,8 +20,7 @@ import { TimePage } from '../components/TimePage';
 import { useBackHandler } from '../utils/native/nativeBack';
 import { v4 as uuidv4 } from 'uuid';
 import { useDeviceTimeZone } from '../hooks/useDeviceTimeZone';
-import { get as secureGet, set as secureSet } from '../utils/security/secureStore';
-import { AdaptiveSheet, SegmentedList, SegmentedListItem } from '../ui/proto';
+import { AdaptiveSheet } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 import { useScrollParent } from '../hooks/useScrollParent';
 
@@ -177,34 +176,26 @@ const ResultList: React.FC<{
     scrollParent: HTMLElement | null;
 }> = ({ rows, lang, t, onOpen, scrollParent }) => {
     const zone = useDeviceTimeZone();
-    const organizeButton = useRef<HTMLButtonElement>(null);
-    const [optionsOpen, setOptionsOpen] = useState(false);
-    const [grouped, setGrouped] = useState(() => {
-        try { return secureGet('app-lab-view') !== 'list'; } catch { return true; }
-    });
-    const [viewMotion, setViewMotion] = useState('');
     const [collapsed, setCollapsed] = useState(() => new Map<string, Set<string>>());
     const dayLabel = useMemo(() => createDayLabelFormatter(lang, zone), [lang, zone]);
-    const trackDays = grouped || collapsed.size > 0;
     const byDay = useMemo(() => {
         // A calendar day is a display group, not a claim that samples share a draw.
-        const byDay = new Map<string, ResultRow[]>();
-        if (!trackDays) return byDay;
+        const map = new Map<string, ResultRow[]>();
         for (const row of rows) {
             const ms = recordInstant(row.res);
             const key = Number.isNaN(new Date(ms).getTime()) ? row.key : dayKeyIn(zone, ms);
-            const items = byDay.get(key);
+            const items = map.get(key);
             if (items) items.push(row);
-            else byDay.set(key, [row]);
+            else map.set(key, [row]);
         }
-        return byDay;
-    }, [rows, trackDays, zone]);
-    const sections = useMemo(() => grouped
-        ? Array.from(byDay, ([key, items]) => ({ key, items }))
-        : rows.map(row => ({ key: row.key, items: [row] })), [rows, byDay, grouped]);
+        return map;
+    }, [rows, zone]);
+    const sections = useMemo(
+        () => Array.from(byDay, ([key, items]) => ({ key, items })),
+        [byDay],
+    );
 
-    // Forget a fold as soon as its items change, even in the individual view.
-    // A later addition can restore the old count without restoring the same items.
+    // Forget a fold as soon as its items change so edits/additions stay visible.
     React.useEffect(() => {
         setCollapsed(prev => {
             if (!prev.size) return prev;
@@ -219,34 +210,28 @@ const ResultList: React.FC<{
         });
     }, [byDay]);
 
-    const closeOptions = () => {
-        setOptionsOpen(false);
-        organizeButton.current?.focus({ preventScroll: true });
-    };
-
-    const chooseView = (byDay: boolean) => {
-        if (grouped !== byDay) {
-            setViewMotion(byDay ? 'view-enter-forward' : 'view-enter-backward');
-            setGrouped(byDay);
-        }
-        closeOptions();
-        try { secureSet('app-lab-view', byDay ? 'day' : 'list'); } catch { /* session only */ }
-    };
-
-    const renderSection = (index: number, { key, items }: typeof sections[number]) => {
-        const expanded = !grouped || !collapsed.has(key);
+    const renderSection = ({ key, items }: typeof sections[number]) => {
+        const expanded = !collapsed.has(key);
         const content = items.map((row, i) => (
-            <LabItemRow key={row.key} res={row.res} item={row.item} point={row.point}
-                lang={lang} t={t} onOpen={onOpen} grouped={grouped}
-                radius={grouped ? (i === items.length - 1 ? '8px 8px 26px 26px' : '8px')
-                    : rows.length === 1 ? '26px'
-                    : index === 0 ? '26px 26px 8px 8px'
-                    : index === rows.length - 1 ? '8px 8px 26px 26px' : '8px'} />
+            <LabItemRow
+                key={row.key}
+                res={row.res}
+                item={row.item}
+                point={row.point}
+                lang={lang}
+                t={t}
+                onOpen={onOpen}
+                grouped
+                radius={i === items.length - 1 ? '8px 8px 26px 26px' : '8px'}
+            />
         ));
-        if (!grouped) return content;
         return (
             <div style={{ paddingBottom: 12 }}>
-                <button type="button" className="li" data-m aria-expanded={expanded}
+                <button
+                    type="button"
+                    className="li"
+                    data-m
+                    aria-expanded={expanded}
                     style={{
                         background: 'var(--pric)',
                         color: 'var(--onpric)',
@@ -260,7 +245,8 @@ const ResultList: React.FC<{
                         if (expanded) next.set(key, new Set(items.map(row => row.key)));
                         else next.delete(key);
                         return next;
-                    })}>
+                    })}
+                >
                     <b style={{ flex: 1, textAlign: 'left' }}>{dayLabel(new Date(recordInstant(items[0].res)))}</b>
                     <span className="tabular-nums" style={{ fontSize: 12.5, opacity: 0.85 }}>
                         {t('lab.item_count').replace('{n}', String(items.length))}
@@ -285,35 +271,19 @@ const ResultList: React.FC<{
 
     return (
         <>
-            <div className="hrow">
-                <div className="lab" style={{ marginTop: 0 }}>{t('lab.title')}</div>
-                <button ref={organizeButton} type="button" className="btn x" aria-haspopup="dialog" aria-expanded={optionsOpen}
-                    onClick={() => setOptionsOpen(true)}>
-                    <SpriteIcon id="tune" />
-                    {t('lab.organize')}
-                </button>
-            </div>
-            <AdaptiveSheet open={optionsOpen} onClose={closeOptions}
-                title={t('lab.view_title')} closeLabel={t('btn.close')}>
-                <SegmentedList label={t('lab.view_title')}>
-                    {[true, false].map(byDay => (
-                        <SegmentedListItem key={String(byDay)} type="button" sprite={byDay ? 'cal' : 'list'}
-                            title={t(byDay ? 'lab.by_day' : 'lab.by_item')}
-                            aria-pressed={grouped === byDay}
-                            trailing={grouped === byDay ? <SpriteIcon id="check" /> : undefined}
-                            onClick={() => chooseView(byDay)} />
-                    ))}
-                </SegmentedList>
-            </AdaptiveSheet>
-            <div key={String(grouped)} className={`list bigic ${viewMotion}`}>
+            <div className="lab" style={{ marginTop: 0 }}>{t('lab.title')}</div>
+            <div className="list bigic">
                 {scrollParent ? (
-                    <Virtuoso customScrollParent={scrollParent} data={sections}
+                    <Virtuoso
+                        customScrollParent={scrollParent}
+                        data={sections}
                         computeItemKey={(_, section) => section.key}
-                        itemContent={(index, section) => (
-                            <div style={{ paddingBottom: 3 }}>{renderSection(index, section)}</div>
-                        )} />
-                ) : sections.map((section, index) => (
-                    <React.Fragment key={section.key}>{renderSection(index, section)}</React.Fragment>
+                        itemContent={(_, section) => (
+                            <div style={{ paddingBottom: 3 }}>{renderSection(section)}</div>
+                        )}
+                    />
+                ) : sections.map((section) => (
+                    <React.Fragment key={section.key}>{renderSection(section)}</React.Fragment>
                 ))}
             </div>
         </>
