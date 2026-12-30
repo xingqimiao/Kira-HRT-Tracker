@@ -1,4 +1,4 @@
-import { deviceTimeZone, originalTimeLabel, recordInstant } from '../../shared/timezone';
+import { dayKeyIn, deviceTimeZone, originalTimeLabel, recordInstant } from '../../shared/timezone';
 import React, { useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Virtuoso } from 'react-virtuoso';
@@ -6,7 +6,7 @@ import Icon from '../components/Icon';
 import { ChevronDown, Check, PenLine, Trash2 } from '../icons';
 import { LabResult, LabItem, labItems, DoseEvent, getMonitoringNotices, getRecheckReminders, visibleRecheckReminders, recheckDueKey, CalibrationMethod, CalibrationResult, CalibrationPoint, getHormoneLevelAdvisory, Ester, RecheckIntervals, OcrModelTier } from '../../logic';
 import type { Lang } from '../i18n/types';
-import { formatDate, formatTime, LOCALE_MAP } from '../utils/helpers';
+import { createDayLabelFormatter, formatDate, formatTime, LOCALE_MAP } from '../utils/helpers';
 import LabResultForm from '../components/LabResultForm';
 import LabScan from '../components/LabScan';
 import { suggestSelection } from '../utils/ocr/ocrParse';
@@ -19,7 +19,9 @@ import { JournalEntry } from '../utils/bodyJournal';
 import { TimePage } from '../components/TimePage';
 import { useBackHandler } from '../utils/native/nativeBack';
 import { v4 as uuidv4 } from 'uuid';
-import { AdaptiveSheet } from '../ui/proto';
+import { useDeviceTimeZone } from '../hooks/useDeviceTimeZone';
+import { get as secureGet, set as secureSet } from '../utils/security/secureStore';
+import { AdaptiveSheet, SegmentedList, SegmentedListItem } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 import { useScrollParent } from '../hooks/useScrollParent';
 
@@ -134,8 +136,9 @@ const LabItemRow: React.FC<{
     t: (key: string) => string;
     lang: Lang;
     onOpen: (res: LabResult) => void;
+    grouped?: boolean;
     radius?: string;
-}> = ({ res, item, point, t, lang, onOpen, radius }) => {
+}> = ({ res, item, point, t, lang, onOpen, grouped, radius }) => {
     const d = new Date(recordInstant(res));
     const analyte = item.kind === 'E2'
         ? t('scan.analyte_e2')
@@ -143,7 +146,7 @@ const LabItemRow: React.FC<{
             ? t('scan.analyte_t')
             : t(`monitor.${item.kind.toLowerCase()}`);
     const subtitle = [
-        `${formatDate(d, lang, deviceTimeZone())} · ${formatTime(d, deviceTimeZone())}`,
+        grouped ? formatTime(d, deviceTimeZone()) : `${formatDate(d, lang, deviceTimeZone())} · ${formatTime(d, deviceTimeZone())}`,
         originalTimeLabel(res, deviceTimeZone(), LOCALE_MAP[lang]),
         analyte,
         ...(item.uln !== undefined ? [`${t('monitor.uln')} ${item.uln} ${item.unit}`] : []),
@@ -161,6 +164,144 @@ const LabItemRow: React.FC<{
             </div>
             {point ? <CalibrationCompare point={point} t={t} /> : null}
         </div>
+    );
+};
+
+type ResultRow = { key: string; res: LabResult; item: LabItem; point?: CalibrationPoint };
+
+const ResultList: React.FC<{
+    rows: ResultRow[];
+    lang: Lang;
+    t: (key: string) => string;
+    onOpen: (res: LabResult) => void;
+    scrollParent: HTMLElement | null;
+}> = ({ rows, lang, t, onOpen, scrollParent }) => {
+    const zone = useDeviceTimeZone();
+    const organizeButton = useRef<HTMLButtonElement>(null);
+    const [optionsOpen, setOptionsOpen] = useState(false);
+    const [grouped, setGrouped] = useState(() => {
+        try { return secureGet('app-lab-view') === 'day'; } catch { return false; }
+    });
+    const [viewMotion, setViewMotion] = useState('');
+    const [collapsed, setCollapsed] = useState(() => new Map<string, Set<string>>());
+    const dayLabel = useMemo(() => createDayLabelFormatter(lang, zone), [lang, zone]);
+    const trackDays = grouped || collapsed.size > 0;
+    const byDay = useMemo(() => {
+        // A calendar day is a display group, not a claim that samples share a draw.
+        const byDay = new Map<string, ResultRow[]>();
+        if (!trackDays) return byDay;
+        for (const row of rows) {
+            const ms = recordInstant(row.res);
+            const key = Number.isNaN(new Date(ms).getTime()) ? row.key : dayKeyIn(zone, ms);
+            const items = byDay.get(key);
+            if (items) items.push(row);
+            else byDay.set(key, [row]);
+        }
+        return byDay;
+    }, [rows, trackDays, zone]);
+    const sections = useMemo(() => grouped
+        ? Array.from(byDay, ([key, items]) => ({ key, items }))
+        : rows.map(row => ({ key: row.key, items: [row] })), [rows, byDay, grouped]);
+
+    // Forget a fold as soon as its items change, even in the individual view.
+    // A later addition can restore the old count without restoring the same items.
+    React.useEffect(() => {
+        setCollapsed(prev => {
+            if (!prev.size) return prev;
+            const next = new Map(prev);
+            for (const [day, keys] of prev) {
+                const items = byDay.get(day);
+                if (!items || items.length !== keys.size || items.some(row => !keys.has(row.key))) {
+                    next.delete(day);
+                }
+            }
+            return next.size === prev.size ? prev : next;
+        });
+    }, [byDay]);
+
+    const closeOptions = () => {
+        setOptionsOpen(false);
+        organizeButton.current?.focus({ preventScroll: true });
+    };
+
+    const chooseView = (byDay: boolean) => {
+        if (grouped !== byDay) {
+            setViewMotion(byDay ? 'view-enter-forward' : 'view-enter-backward');
+            setGrouped(byDay);
+        }
+        closeOptions();
+        try { secureSet('app-lab-view', byDay ? 'day' : 'list'); } catch { /* session only */ }
+    };
+
+    const renderSection = (index: number, { key, items }: typeof sections[number]) => {
+        const expanded = !grouped || !collapsed.has(key);
+        const content = items.map((row, i) => (
+            <LabItemRow key={row.key} res={row.res} item={row.item} point={row.point}
+                lang={lang} t={t} onOpen={onOpen} grouped={grouped}
+                radius={grouped ? (i === items.length - 1 ? '8px 8px 26px 26px' : '8px')
+                    : rows.length === 1 ? '26px'
+                    : index === 0 ? '26px 26px 8px 8px'
+                    : index === rows.length - 1 ? '8px 8px 26px 26px' : '8px'} />
+        ));
+        if (!grouped) return content;
+        return (
+            <div style={{ paddingBottom: 12 }}>
+                <button type="button" className="li" aria-expanded={expanded}
+                    style={{ background: 'var(--pric)', color: 'var(--onpric)', minHeight: 44, width: '100%', borderRadius: expanded ? '26px 26px 8px 8px' : 26 }}
+                    onClick={() => setCollapsed(prev => {
+                        const next = new Map(prev);
+                        if (expanded) next.set(key, new Set(items.map(row => row.key)));
+                        else next.delete(key);
+                        return next;
+                    })}>
+                    <b style={{ flex: 1 }}>{dayLabel(new Date(recordInstant(items[0].res)))}</b>
+                    <span>{t('lab.item_count').replace('{n}', String(items.length))}</span>
+                    <SpriteIcon id={expanded ? 'down' : 'chev'} style={{ color: 'inherit' }} />
+                </button>
+                <div className="disclosure" data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
+                    <div className="disclosure-inner">
+                        <div className="list" style={{ paddingTop: 3 }}>{content}</div>
+                    </div>
+                </div>
+            </div>
+        );
+    };
+
+    return (
+        <>
+            <div className="hrow">
+                <div className="lab" style={{ marginTop: 0 }}>{t('lab.title')}</div>
+                <button ref={organizeButton} type="button" className="btn x" aria-haspopup="dialog" aria-expanded={optionsOpen}
+                    onClick={() => setOptionsOpen(true)}>
+                    <SpriteIcon id="tune" />
+                    {t('lab.organize')}
+                </button>
+            </div>
+            <AdaptiveSheet open={optionsOpen} onClose={closeOptions}
+                title={t('lab.view_title')} closeLabel={t('btn.close')}>
+                <SegmentedList label={t('lab.view_title')}>
+                    {[false, true].map(byDay => (
+                        <SegmentedListItem key={String(byDay)} type="button" sprite={byDay ? 'cal' : 'list'}
+                            title={t(byDay ? 'lab.by_day' : 'lab.by_item')}
+                            subtitle={byDay ? t('lab.by_day_hint') : undefined}
+                            aria-pressed={grouped === byDay}
+                            trailing={grouped === byDay ? <SpriteIcon id="check" /> : undefined}
+                            onClick={() => chooseView(byDay)} />
+                    ))}
+                </SegmentedList>
+            </AdaptiveSheet>
+            <div key={String(grouped)} className={`list bigic ${viewMotion}`}>
+                {scrollParent ? (
+                    <Virtuoso customScrollParent={scrollParent} data={sections}
+                        computeItemKey={(_, section) => section.key}
+                        itemContent={(index, section) => (
+                            <div style={{ paddingBottom: 3 }}>{renderSection(index, section)}</div>
+                        )} />
+                ) : sections.map((section, index) => (
+                    <React.Fragment key={section.key}>{renderSection(index, section)}</React.Fragment>
+                ))}
+            </div>
+        </>
     );
 };
 
@@ -340,17 +481,13 @@ const Lab: React.FC<LabProps> = ({
      * `labItems` for why a record may hold more than one.
      */
     const labRows = useMemo(
-        () => sortedResults.flatMap(res => labItems(res).map(item => ({ key: `${res.id}:${item.kind}`, res, item }))),
-        [sortedResults],
+        () => sortedResults.flatMap(res => labItems(res).map(item => ({
+            key: `${res.id}:${item.kind}`, res, item,
+            // Monitoring items must not inherit a hormone calibration from the same draw.
+            point: item.kind === 'E2' || item.kind === 'T' ? pointById.get(res.id) : undefined,
+        }))),
+        [sortedResults, pointById],
     );
-
-    /**
-     * A calibration point describes the model's estradiol/testosterone estimate
-     * against a measured hormone. A prolactin or ALT row has nothing to compare,
-     * so it must not borrow the ×ratio chip the hormone row on the same draw shows.
-     */
-    const pointFor = (row: { res: LabResult; item: LabItem }) =>
-        (row.item.kind === 'E2' || row.item.kind === 'T' ? pointById.get(row.res.id) : undefined);
 
     const hasCal = calibration.points.length > 0;
     const hormoneAdvisory = useMemo(() => getHormoneLevelAdvisory(labResults), [labResults]);
@@ -531,60 +668,19 @@ const Lab: React.FC<LabProps> = ({
                                 </>
                             )}
 
-                            <div className="lab" style={{ marginTop: 0 }}>{t('lab.title')}</div>
                             {labResults.length === 0 ? (
-                                <div className="card">
-                                    <div className="empty">
-                                        <BloodVial level={0} mode={isTransmasc ? 'transmasc' : 'transfem'} size={64} />
-                                        <p style={{ marginTop: 10 }}>{t('lab.empty')}</p>
+                                <>
+                                    <div className="lab" style={{ marginTop: 0 }}>{t('lab.title')}</div>
+                                    <div className="card">
+                                        <div className="empty">
+                                            <BloodVial level={0} mode={isTransmasc ? 'transmasc' : 'transfem'} size={64} />
+                                            <p style={{ marginTop: 10 }}>{t('lab.empty')}</p>
+                                        </div>
                                     </div>
-                                </div>
+                                </>
                             ) : (
                                 <>
-                                    <div className="list bigic">
-                                        {scrollParent ? (
-                                            <Virtuoso
-                                                customScrollParent={scrollParent}
-                                                data={labRows}
-                                                itemContent={(index, row) => (
-                                                    <div style={{ paddingBottom: 3 }}>
-                                                        <LabItemRow
-                                                            res={row.res}
-                                                            item={row.item}
-                                                            point={pointFor(row)}
-                                                            t={t}
-                                                            lang={lang}
-                                                            onOpen={openLabResult}
-                                                            radius={labRows.length === 1
-                                                                ? '26px'
-                                                                : index === 0
-                                                                    ? '26px 26px 8px 8px'
-                                                                    : index === labRows.length - 1
-                                                                        ? '8px 8px 26px 26px'
-                                                                        : '8px'}
-                                                        />
-                                                    </div>
-                                                )}
-                                            />
-                                        ) : labRows.map((row, index) => (
-                                            <LabItemRow
-                                                key={row.key}
-                                                res={row.res}
-                                                item={row.item}
-                                                point={pointFor(row)}
-                                                t={t}
-                                                lang={lang}
-                                                onOpen={openLabResult}
-                                                radius={labRows.length === 1
-                                                    ? '26px'
-                                                    : index === 0
-                                                        ? '26px 26px 8px 8px'
-                                                        : index === labRows.length - 1
-                                                            ? '8px 8px 26px 26px'
-                                                            : '8px'}
-                                            />
-                                        ))}
-                                    </div>
+                                    <ResultList rows={labRows} lang={lang} t={t} onOpen={openLabResult} scrollParent={scrollParent} />
                                     <div className="hrow" style={{ justifyContent: 'flex-end' }}>
                                         <button type="button" onClick={onClearLabResults} className="btn x" style={{ color: 'var(--err)' }}>
                                             {t('lab.clear_all')}
