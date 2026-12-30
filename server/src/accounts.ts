@@ -57,6 +57,8 @@ export const AccountService = {
   createAccountFromX: oauth.createAccountFromX,
   createAccountFromOAuth: oauth.createAccountFromOAuth,
   completeProviderSignIn: oauth.completeProviderSignIn,
+  hasPendingOAuthRegistration: oauth.hasPendingOAuthRegistration,
+  completePendingOAuthRegistration: oauth.completePendingOAuthRegistration,
   loginMethodsFor: oauth.loginMethodsFor,
   unlinkProvider: oauth.unlinkProvider,
   unlinkX: oauth.unlinkX,

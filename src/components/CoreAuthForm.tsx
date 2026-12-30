@@ -407,7 +407,7 @@ const CoreAuthForm: React.FC<CoreAuthFormProps> = ({
                                         key={provider}
                                         type="button"
                                         onClick={() => handleProvider(provider)}
-                                        disabled={busy || (!isLogin && !verified)}
+                                        disabled={busy}
                                         aria-label={t('core.oauth.continue').replace('{provider}', PROVIDER_NAMES[provider])}
                                         className="btn-secondary w-full"
                                     >

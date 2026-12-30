@@ -550,6 +550,7 @@ export const coreAuth = {
   async exchangeOAuthCode(
     provider: LoginProvider,
     code: string,
+    turnstileToken?: string,
   ): Promise<{ userId: string; username: string; token: string | null }> {
     // Reading the parked preference here is deliberate: this is the one call both
     // provider flows make, and it is the only moment the choice is still available.
@@ -560,6 +561,7 @@ export const coreAuth = {
         code,
         ...(takeKeepSignedIn() ? { persistent: true } : {}),
         ...(clientVerifier ? { client_verifier: clientVerifier } : {}),
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
       }),
     });
     return {
@@ -760,6 +762,7 @@ export function readAuthCallbackParams(): {
   username: string | null;
   handle: string | null;
   linked: boolean;
+  needsVerification: boolean;
   error: string | null;
 } {
   const p = new URLSearchParams(window.location.search);
@@ -768,6 +771,7 @@ export function readAuthCallbackParams(): {
     username: p.get('username'),
     handle: p.get('handle'),
     linked: p.get('linked') === '1',
+    needsVerification: p.get('needs_verification') === '1',
     error: p.get('error'),
   };
 }

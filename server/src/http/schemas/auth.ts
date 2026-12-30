@@ -23,7 +23,7 @@ export const rotationInput = jsonInput(Type.Object({
 }), { message: 'password: must be 8–128 characters' });
 
 export const exchangeInput = jsonInput(Type.Object({
-  code: Type.String({ minLength: 1 }), persistent, client_verifier: optionalString,
+  code: Type.String({ minLength: 1 }), persistent, client_verifier: optionalString, turnstile_token: optionalString,
 }), {
   message: 'code: required',
   fieldMessages: { '/persistent': 'persistent: must be a boolean' },

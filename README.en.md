@@ -183,7 +183,7 @@ Android build (Tauri 2, JDK 17+ / Android SDK 37):
 export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
-# Store channel (no FCM / no self-update): HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.5-fdroid"}'
+# Store channel (no FCM / no self-update): HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.6-fdroid"}'
 ```
 
 ## Self-hosting
@@ -194,7 +194,7 @@ An independent **Docker Compose v2 distribution** (Linux `amd64` / `arm64`) incl
 - **[LAN / NAS deployment](deploy/self-host/LAN.en.md)** (fixed IP + local CA)
 - **[Maintenance, backup & upgrade](deploy/self-host/MAINTENANCE.en.md)** · **[Deployment index](deploy/self-host/README.en.md)**
 
-[Download the 2.6.5 archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.5/kira-hrt-self-host-2.6.5.tar.gz). `kira-hrt-web` and `kira-hrt-api` images pull automatically from GitHub Packages. Existing instances upgrade to 2.6.5 with `check-update` / `update` or the maintenance guide. Custom OCI/systemd notes: [`server/DEPLOY.md`](server/DEPLOY.md).
+[Download the 2.6.6 archive](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.6.6/kira-hrt-self-host-2.6.6.tar.gz). `kira-hrt-web` and `kira-hrt-api` images pull automatically from GitHub Packages. Existing instances upgrade to 2.6.6 with `check-update` / `update` or the maintenance guide. Custom OCI/systemd notes: [`server/DEPLOY.md`](server/DEPLOY.md).
 
 ---
 

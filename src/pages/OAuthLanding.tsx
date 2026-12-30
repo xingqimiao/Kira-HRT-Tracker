@@ -13,6 +13,7 @@ import {
 import { useCoreSession } from '../hooks/useCoreSession';
 import { useTranslation } from '../contexts/LanguageContext';
 import type { ViewKey } from '../hooks/useAppNavigation';
+import TurnstileWidget, { TURNSTILE_CONFIGURED } from '../components/TurnstileWidget';
 
 /**
  * Where the browser lands after an X or Google authorization.
@@ -44,7 +45,7 @@ interface OAuthLandingProps {
   onSignedIn?: () => void;
 }
 
-type Phase = 'working' | 'linked' | 'done' | 'failed';
+type Phase = 'working' | 'verify' | 'linked' | 'done' | 'failed';
 
 const OAuthLanding: React.FC<OAuthLandingProps> = ({
   provider,
@@ -64,6 +65,9 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
 
   const [phase, setPhase] = useState<Phase>('working');
   const [message, setMessage] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
 
   // Exchange the one-time code exactly once. It is single-use server-side, so a
   // second invocation (StrictMode, a re-render) would fail and report an error for a
@@ -98,6 +102,11 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
       }
       setPhase('failed');
       setMessage(t('core.oauth.missing'));
+      return;
+    }
+
+    if (params.needsVerification && params.code) {
+      setPhase('verify');
       return;
     }
 
@@ -139,6 +148,65 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
           <Progress size={17} />
           {t('core.oauth.working')}
         </p>
+      </Page>
+    );
+  }
+
+  if (phase === 'verify') {
+    const canSubmit = !submitting && (!TURNSTILE_CONFIGURED || Boolean(turnstileToken));
+    const handleCompleteRegistration = async () => {
+      if (!params.code || !canSubmit) return;
+      setSubmitting(true);
+      setMessage('');
+      try {
+        const result = await coreAuth.exchangeOAuthCode(provider, params.code, turnstileToken || undefined);
+        if (!result.token) {
+          setPhase('failed');
+          setMessage(t('core.err.generic'));
+          return;
+        }
+        await session.adoptSession(result.token, result.userId, result.username);
+        onSignedIn?.();
+        navigate('home');
+      } catch (error) {
+        setTurnstileToken('');
+        setTurnstileReset((v) => v + 1);
+        setSubmitting(false);
+        if (error instanceof CoreAuthError && error.kind === 'unavailable') {
+          setMessage(t('core.err.unavailable'));
+        } else if (error instanceof CoreAuthError && error.kind === 'rate_limited') {
+          setMessage(t('core.err.rate_limited'));
+        } else {
+          setMessage(error instanceof CoreAuthError ? error.message : t('core.err.generic'));
+        }
+      }
+    };
+
+    return (
+      <Page>
+        <PageHeader title={t('core.create_account')} />
+        <div className="mt-4 flex flex-col gap-4">
+          <TurnstileWidget action="oauth" onToken={setTurnstileToken} resetSignal={turnstileReset} />
+          {message && (
+            <StatusLine
+              icon={<Icon icon={AlertTriangle} size={18} className="text-[var(--color-m3-error)]" />}
+              body={message}
+            />
+          )}
+          <div className="mt-2 grid grid-cols-2 gap-2.5">
+            <button type="button" onClick={() => navigate('home')} disabled={submitting} className="btn t w-full">
+              {t('core.oauth.back')}
+            </button>
+            <button
+              type="button"
+              onClick={() => { void handleCompleteRegistration(); }}
+              disabled={!canSubmit}
+              className="btn w-full"
+            >
+              {submitting ? <Progress size={16} /> : t('core.create_account')}
+            </button>
+          </div>
+        </div>
       </Page>
     );
   }

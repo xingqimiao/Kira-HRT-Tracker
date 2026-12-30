@@ -236,6 +236,12 @@ export const authRoutes: HttpPlugin = async (app) => {
       if (result.value.outcome === 'link') {
         return redirect(res, oauthAppRedirect('google', returnUri, { linked: '1' }));
       }
+      if (result.value.outcome === 'needs_verification') {
+        return redirect(res, oauthAppRedirect('google', returnUri, {
+          code: result.value.pendingCode,
+          needs_verification: '1',
+        }));
+      }
       // No setup leg, unlike X: a Google account is usable immediately. The anti-ban
       // prompt is driven by `/auth/login-methods` reporting `recovery_risk`.
       return redirect(res, oauthAppRedirect('google', returnUri, { code: result.value.oneTimeCode ?? '' }));
@@ -249,6 +255,20 @@ export const authRoutes: HttpPlugin = async (app) => {
 
   app.post('/auth/google/exchange', { config: { ipLimit: 'oauthExchange' }, ...exchangeInput }, async (req, res) => {
     const body = req.body;
+    if (AccountService.hasPendingOAuthRegistration('google', body.code)) {
+      const human = await verifyTurnstile(body.turnstile_token, ['oauth', 'register'], clientIp(req));
+      if (!human.ok) return fail(res, 403, human.error);
+      const created = await AccountService.completePendingOAuthRegistration('google', body.code, {
+        persistent: body.persistent === true,
+        clientVerifier: body.client_verifier ?? null,
+      });
+      if (!created.ok) return fail(res, 400, created.error);
+      return send(res, 200, {
+        user_id: created.value.userId,
+        username: created.value.username,
+        token: created.value.token,
+      });
+    }
     const result = await AccountService.completeProviderSignIn('google', body.code, {
       persistent: body.persistent === true,
       clientVerifier: body.client_verifier ?? null,
@@ -284,6 +304,12 @@ export const authRoutes: HttpPlugin = async (app) => {
       if (outcome.outcome === 'link') {
         return redirect(res, oauthAppRedirect('x', returnUri, { linked: '1', handle: outcome.handle ?? '' }));
       }
+      if (outcome.outcome === 'needs_verification') {
+        return redirect(res, oauthAppRedirect('x', returnUri, {
+          code: outcome.pendingCode,
+          needs_verification: '1',
+        }));
+      }
       // An X account is usable the moment it exists; the prompt to bind a fallback
       // gates records, not the account.
       return redirect(res, oauthAppRedirect('x', returnUri, { code: outcome.oneTimeCode }));
@@ -297,6 +323,20 @@ export const authRoutes: HttpPlugin = async (app) => {
 
   app.post('/auth/x/exchange', { config: { ipLimit: 'oauthExchange' }, ...exchangeInput }, async (req, res) => {
     const body = req.body;
+    if (AccountService.hasPendingOAuthRegistration('x', body.code)) {
+      const human = await verifyTurnstile(body.turnstile_token, ['oauth', 'register'], clientIp(req));
+      if (!human.ok) return fail(res, 403, human.error);
+      const created = await AccountService.completePendingOAuthRegistration('x', body.code, {
+        persistent: body.persistent === true,
+        clientVerifier: body.client_verifier ?? null,
+      });
+      if (!created.ok) return fail(res, 400, created.error);
+      return send(res, 200, {
+        user_id: created.value.userId,
+        username: created.value.username,
+        token: created.value.token,
+      });
+    }
     const result = await AccountService.completeProviderSignIn('x', body.code, {
       persistent: body.persistent === true,
       clientVerifier: body.client_verifier ?? null,

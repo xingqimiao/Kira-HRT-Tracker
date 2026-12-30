@@ -2,7 +2,7 @@
  * OAuth account flows (X and Google): authorization start/callback, account creation,
  * one-time code exchange, link/unlink management, and login overview.
  */
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { getPool, withTransaction } from '../db.ts';
 import { getConfig } from '../config.ts';
@@ -39,6 +39,87 @@ import {
   recordAuthEvent,
   type AccountRow,
 } from './crypto.ts';
+
+interface PendingOAuthRegistration {
+  provider: 'x' | 'google';
+  profile: {
+    id: string;
+    handle: string | null;
+    displayName: string | null;
+    avatarUrl: string | null;
+    avatarImage?: Buffer | null;
+    avatarContentType?: string | null;
+  };
+  clientChallenge: string | null;
+  expiresAt: number;
+}
+
+const PENDING_REG_TTL_MS = 5 * 60 * 1000;
+const pendingOAuthRegistrations = new Map<string, PendingOAuthRegistration>();
+
+function prunePendingOAuthRegistrations(): void {
+  const now = Date.now();
+  for (const [k, v] of pendingOAuthRegistrations.entries()) {
+    if (v.expiresAt <= now) pendingOAuthRegistrations.delete(k);
+  }
+}
+
+function issuePendingOAuthRegistration(
+  provider: 'x' | 'google',
+  profile: PendingOAuthRegistration['profile'],
+  clientChallenge: string | null,
+): string {
+  prunePendingOAuthRegistrations();
+  const code = randomBytes(24).toString('base64url');
+  pendingOAuthRegistrations.set(code, {
+    provider,
+    profile,
+    clientChallenge,
+    expiresAt: Date.now() + PENDING_REG_TTL_MS,
+  });
+  return code;
+}
+
+export function hasPendingOAuthRegistration(provider: 'x' | 'google', code: unknown): boolean {
+  if (typeof code !== 'string' || !code) return false;
+  prunePendingOAuthRegistrations();
+  const entry = pendingOAuthRegistrations.get(code);
+  return Boolean(entry && entry.provider === provider && entry.expiresAt > Date.now());
+}
+
+export async function completePendingOAuthRegistration(
+  provider: 'x' | 'google',
+  code: unknown,
+  opts: { persistent?: boolean; clientVerifier?: string | null } = {},
+): Promise<Result<{ userId: string; username: string; token: string }>> {
+  if (typeof code !== 'string' || !code) {
+    return { ok: false, error: 'code: required' };
+  }
+  prunePendingOAuthRegistrations();
+  const entry = pendingOAuthRegistrations.get(code);
+  if (!entry || entry.provider !== provider || entry.expiresAt <= Date.now()) {
+    return { ok: false, error: 'this sign-in link expired or was already used' };
+  }
+  if (entry.clientChallenge) {
+    if (typeof opts.clientVerifier !== 'string' || !opts.clientVerifier) {
+      return { ok: false, error: 'this sign-in link expired or was already used' };
+    }
+    const derived = createHash('sha256').update(opts.clientVerifier).digest('base64url');
+    const a = Buffer.from(derived, 'utf8');
+    const b = Buffer.from(entry.clientChallenge, 'utf8');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      return { ok: false, error: 'this sign-in link expired or was already used' };
+    }
+  }
+  pendingOAuthRegistrations.delete(code);
+
+  const created = await createAccountFromOAuth(provider, entry.profile);
+  if (!created.ok) return created;
+  const user = created.value;
+  const token = await openSession(user.id, { persistent: opts.persistent });
+  await recordAuthEvent(user.id, `${provider}_login_server_unlock`);
+  return { ok: true, value: { userId: user.id, username: user.username, token } };
+}
 
 export function xLoginAvailable(): boolean {
   return isXConfigured(getConfig().x);
@@ -152,6 +233,7 @@ export async function completeXCallback(query: {
   errorDescription?: unknown;
 }): Promise<Result<
   | { outcome: 'login'; oneTimeCode: string; returnUri?: string }
+  | { outcome: 'needs_verification'; pendingCode: string; returnUri?: string }
   | { outcome: 'link'; handle: string | null }
 >> {
   const config = getConfig().x;
@@ -260,6 +342,18 @@ export async function completeXCallback(query: {
     };
   }
 
+  if (getConfig().turnstile) {
+    const pendingCode = issuePendingOAuthRegistration('x', profile, pending.client_challenge);
+    return {
+      ok: true,
+      value: {
+        outcome: 'needs_verification',
+        pendingCode,
+        returnUri: pending.return_uri ?? undefined,
+      },
+    };
+  }
+
   const created = await createAccountFromX(profile);
   if (!created.ok) return created;
   return {
@@ -309,7 +403,11 @@ export async function completeGoogleCallback(query: {
   code?: string;
   state?: string;
   error?: string;
-}): Promise<Result<{ outcome: 'login' | 'link'; oneTimeCode?: string; handle?: string | null; returnUri?: string }>> {
+}): Promise<Result<
+  | { outcome: 'login'; oneTimeCode: string; returnUri?: string }
+  | { outcome: 'needs_verification'; pendingCode: string; returnUri?: string }
+  | { outcome: 'link'; handle?: string | null; returnUri?: string }
+>> {
   if (query.error) return { ok: false, error: `Google returned: ${query.error}` };
   if (!query.code) return { ok: false, error: 'Google callback had no code' };
   if (!query.state) return { ok: false, error: 'Google callback had no state' };
@@ -404,6 +502,18 @@ export async function completeGoogleCallback(query: {
       value: {
         outcome: 'login',
         oneTimeCode: issueOneTimeCode(userId, { provider: 'google', clientChallenge: pending.client_challenge }),
+        returnUri: pending.return_uri ?? undefined,
+      },
+    };
+  }
+
+  if (getConfig().turnstile) {
+    const pendingCode = issuePendingOAuthRegistration('google', profile, pending.client_challenge);
+    return {
+      ok: true,
+      value: {
+        outcome: 'needs_verification',
+        pendingCode,
         returnUri: pending.return_uri ?? undefined,
       },
     };
