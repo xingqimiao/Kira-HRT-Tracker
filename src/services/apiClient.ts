@@ -71,10 +71,27 @@ function deviceDescriptor(): string {
     return '';
 }
 
+function isPwaStandalone(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+        if (window.matchMedia?.('(display-mode: standalone)')?.matches) return true;
+    } catch { /* ignore */ }
+    return (navigator as unknown as { standalone?: boolean }).standalone === true;
+}
+
 export const appClientId = (): string => {
     const version = APP_VERSION.replace(/^v/, '');
     const device = deviceDescriptor();
     return device ? `KiraHRT/${version} (${device})` : `KiraHRT/${version}`;
+};
+
+export const webClientId = (): string => {
+    const version = APP_VERSION.replace(/^v/, '');
+    const device = deviceDescriptor();
+    const parts: string[] = [];
+    if (isPwaStandalone()) parts.push('PWA');
+    if (device) parts.push(device);
+    return parts.length > 0 ? `KiraWeb/${version} (${parts.join('; ')})` : `KiraWeb/${version}`;
 };
 
 /**
@@ -82,13 +99,15 @@ export const appClientId = (): string => {
  *
  * Kept as a single choke point so every service resolves its path the same way —
  * `apiEndpoint` is the only place that knows about `VITE_API_ORIGIN`, and a call
- * that built its own URL would silently go same-origin in a desktop build. It is
- * also the one place the native client stamps `X-Kira-Client`, so every request
- * the server records a device from carries it.
+ * that built its own URL would silently go same-origin in a desktop build. It also
+ * stamps `X-Kira-Client` for both the native app (`KiraHRT/<ver>`) and web/PWA
+ * (`KiraWeb/<ver>`) so version and device analytics stay accurate across platforms.
  */
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const headers = new Headers(init?.headers);
-    if (isNativeApp() && !headers.has(APP_CLIENT_HEADER)) headers.set(APP_CLIENT_HEADER, appClientId());
+    if (!headers.has(APP_CLIENT_HEADER)) {
+        headers.set(APP_CLIENT_HEADER, isNativeApp() ? appClientId() : webClientId());
+    }
     const response = await fetch(input, { ...init, headers });
     observeServerClock(response.headers.get('X-Server-Time-Utc'));
     return response;

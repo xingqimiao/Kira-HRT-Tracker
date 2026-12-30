@@ -512,18 +512,45 @@ export async function resolveSession(token: string, userId: string): Promise<Liv
  */
 export async function touchSession(
   token: string,
-  device: { userAgent?: string | null; ip?: string | null } = {},
+  device: {
+    userAgent?: string | null;
+    ip?: string | null;
+    clientType?: string | null;
+    clientVersion?: string | null;
+    deviceOs?: string | null;
+    deviceForm?: string | null;
+    deviceModel?: string | null;
+  } = {},
 ): Promise<void> {
   const ttlMs = String(idleTtlMinutes() * 60 * 1000);
   await getPool().query(
     `UPDATE sessions
-        SET last_seen_at = now(),
-            user_agent = COALESCE(user_agent, $2),
-            ip = COALESCE(ip, $3),
-            expires_at = CASE WHEN persistent THEN NULL
-                              ELSE now() + ($4 || ' milliseconds')::interval END
+        SET last_seen_at   = now(),
+            user_agent     = CASE
+                               WHEN $2::text IS NOT NULL AND $2::text LIKE 'KiraHRT/%'
+                                    AND (user_agent IS NULL OR user_agent LIKE 'KiraHRT/%') THEN $2::text
+                               ELSE COALESCE(user_agent, $2::text)
+                             END,
+            ip             = COALESCE(ip, $3::text),
+            client_type    = COALESCE($5::text, client_type),
+            client_version = COALESCE($6::text, client_version),
+            device_os      = COALESCE($7::text, device_os),
+            device_form    = COALESCE($8::text, device_form),
+            device_model   = COALESCE($9::text, device_model),
+            expires_at     = CASE WHEN persistent THEN NULL
+                                  ELSE now() + ($4::text || ' milliseconds')::interval END
       WHERE token_hash = $1`,
-    [hashToken(token), device.userAgent ?? null, device.ip ?? null, ttlMs],
+    [
+      hashToken(token),
+      device.userAgent ?? null,
+      device.ip ?? null,
+      ttlMs,
+      device.clientType ?? null,
+      device.clientVersion ?? null,
+      device.deviceOs ?? null,
+      device.deviceForm ?? null,
+      device.deviceModel ?? null,
+    ],
   );
 }
 

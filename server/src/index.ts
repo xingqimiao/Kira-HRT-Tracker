@@ -19,6 +19,7 @@ import { startAfdianSync } from './afdianSync.ts';
 import { buildServer } from './mcp.ts';
 import { AccountService } from './accounts.ts';
 import { verifyDeploymentKey } from './keyProvider.ts';
+import { clientStats, formatClientStatsReport } from './clientStats.ts';
 
 const USAGE = `hrt-server — multi-user HRT record service
 
@@ -26,6 +27,8 @@ Usage:
   node dist/index.js http          Start the HTTP API + MCP endpoint (default)
   node dist/index.js stdio         Run an MCP server over stdio (local/dev)
   node dist/index.js migrate       Apply schema.sql and exit
+  node dist/index.js stats         Print anonymous client version & device stats
+                                   Options: --days <N> (default 30), --all, --json
 
 Environment:
   DATABASE_URL      Postgres connection string (required)
@@ -98,6 +101,23 @@ async function main(): Promise<void> {
     await migrate();
     await verifyDeploymentKey();
     process.stdout.write('schema applied\n');
+    await getPool().end();
+    return;
+  }
+
+  if (command === 'stats') {
+    const args = process.argv.slice(3);
+    const asJson = args.includes('--json');
+    const allLive = args.includes('--all');
+    let days: number | null = allLive ? null : 30;
+    const daysIdx = args.indexOf('--days');
+    if (daysIdx >= 0 && args[daysIdx + 1]) {
+      const parsed = Number.parseInt(args[daysIdx + 1], 10);
+      if (Number.isFinite(parsed) && parsed > 0) days = parsed;
+    }
+    getPool();
+    const report = await clientStats({ days });
+    process.stdout.write(asJson ? `${JSON.stringify(report, null, 2)}\n` : formatClientStatsReport(report));
     await getPool().end();
     return;
   }

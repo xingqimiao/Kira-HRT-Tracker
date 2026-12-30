@@ -2,25 +2,22 @@ import type { FastifyRequest, onRequestAsyncHookHandler } from 'fastify';
 import { AccountService } from '../accounts.ts';
 import type { AuthContext } from '../types.ts';
 import { touchSession } from '../session.ts';
+import { parseClientInfo } from '../clientInfo.ts';
 import { RequestDenied } from './response.ts';
 import { clientIp } from './rateLimit.ts';
 
-function requestDevice(req: FastifyRequest): { userAgent: string | null; ip: string | null } {
-  // The app identifies itself with `X-Kira-Client` (e.g. `KiraHRT/1.0.2`) because
-  // its raw UA is a webview's and cannot be told from a Chrome browser — it used to
-  // be recorded as "Android · Chrome" in the user's own device list. Only our app
-  // sends the header, so it is used verbatim as the stored device string; inferring
-  // from the UA is unsound (WeChat and other webviews share the `wv` token).
-  const ua = req.headers['x-kira-client'];
-  if (typeof ua === 'string' && ua.trim()) {
-    return { userAgent: ua.trim().slice(0, 200), ip: clientIp(req) };
-  }
-  const raw = req.headers['user-agent'];
+function requestDevice(req: FastifyRequest) {
+  const kiraHeader = typeof req.headers['x-kira-client'] === 'string' ? req.headers['x-kira-client'] : null;
+  const uaHeader = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
+  const info = parseClientInfo(kiraHeader, uaHeader);
   return {
-    // Truncated, because this text is attacker-controlled and ends up rendered in a
-    // settings list: there is no reason to keep more than enough to name a browser.
-    userAgent: typeof raw === 'string' ? raw.slice(0, 200) : null,
+    userAgent: info.sessionUserAgent,
     ip: clientIp(req),
+    clientType: info.clientType,
+    clientVersion: info.clientVersion,
+    deviceOs: info.deviceOs,
+    deviceForm: info.deviceForm,
+    deviceModel: info.deviceModel,
   };
 }
 

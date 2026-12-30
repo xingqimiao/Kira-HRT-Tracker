@@ -200,10 +200,21 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at    timestamptz NOT NULL DEFAULT now(),
     last_seen_at  timestamptz NOT NULL DEFAULT now(),
     expires_at    timestamptz,
-    user_agent    text,
-    ip            text
+    user_agent     text,
+    ip             text,
+    client_type    text,
+    client_version text,
+    device_os      text,
+    device_form    text,
+    device_model   text
 );
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS client_type    text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS client_version text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_os      text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_form    text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_model   text;
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_last_seen ON sessions(last_seen_at DESC);
 
 -- Passkeys used to live here: `webauthn_credentials` (one row per registered
 -- credential, with its COSE public key and sign counter) and `webauthn_challenges`
