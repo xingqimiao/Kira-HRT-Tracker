@@ -815,7 +815,6 @@ const PACK: LangPack = {
     "scan.analyte_fsh": "Follicle-Stimulating Hormone (FSH)",
     "scan.error_generic": "Recognition failed. Try again, or type the values in.",
     "scan.error_too_large": "That image is too large (20 MB limit).",
-    "lab.item_count": "Items: {n}",
     "lab.title": "Lab Results",
     "pill.sec.route": "Route",
     "pill.sec.drug": "Drug",

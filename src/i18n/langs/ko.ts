@@ -941,7 +941,6 @@ const PACK: LangPack = {
     "scan.analyte_fsh": "난포자극호르몬 (FSH)",
     "scan.error_generic": "인식에 실패했습니다. 다시 시도하거나 직접 입력하세요.",
     "scan.error_too_large": "이미지가 너무 큽니다(20MB 제한).",
-    "lab.item_count": "{n}개",
     "lab.title": "검사 결과",
     "pill.sec.route": "투여 경로",
     "pill.sec.drug": "약물",

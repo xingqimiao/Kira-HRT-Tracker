@@ -176,9 +176,8 @@ const ResultList: React.FC<{
     scrollParent: HTMLElement | null;
 }> = ({ rows, lang, t, onOpen, scrollParent }) => {
     const zone = useDeviceTimeZone();
-    const [collapsed, setCollapsed] = useState(() => new Map<string, Set<string>>());
     const dayLabel = useMemo(() => createDayLabelFormatter(lang, zone), [lang, zone]);
-    const byDay = useMemo(() => {
+    const sections = useMemo(() => {
         // A calendar day is a display group, not a claim that samples share a draw.
         const map = new Map<string, ResultRow[]>();
         for (const row of rows) {
@@ -188,99 +187,37 @@ const ResultList: React.FC<{
             if (items) items.push(row);
             else map.set(key, [row]);
         }
-        return map;
+        return Array.from(map, ([key, items]) => ({ key, items }));
     }, [rows, zone]);
-    const sections = useMemo(
-        () => Array.from(byDay, ([key, items]) => ({ key, items })),
-        [byDay],
-    );
 
-    // Forget a fold as soon as its items change so edits/additions stay visible.
-    React.useEffect(() => {
-        setCollapsed(prev => {
-            if (!prev.size) return prev;
-            const next = new Map(prev);
-            for (const [day, keys] of prev) {
-                const items = byDay.get(day);
-                if (!items || items.length !== keys.size || items.some(row => !keys.has(row.key))) {
-                    next.delete(day);
-                }
-            }
-            return next.size === prev.size ? prev : next;
-        });
-    }, [byDay]);
-
-    const renderSection = ({ key, items }: typeof sections[number]) => {
-        const expanded = !collapsed.has(key);
-        const content = items.map((row, i) => (
-            <LabItemRow
-                key={row.key}
-                res={row.res}
-                item={row.item}
-                point={row.point}
-                lang={lang}
-                t={t}
-                onOpen={onOpen}
-                grouped
-                radius={items.length === 1
-                    ? '26px'
-                    : i === 0
-                        ? '26px 26px 8px 8px'
-                        : i === items.length - 1
-                            ? '8px 8px 26px 26px'
-                            : '8px'}
-            />
-        ));
-        return (
-            <div style={{ paddingBottom: 8 }}>
-                <button
-                    type="button"
-                    className="lab"
-                    aria-expanded={expanded}
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        width: '100%',
-                        background: 'transparent',
-                        border: 0,
-                        margin: 0,
-                        padding: '10px 8px 6px',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        color: 'var(--var)',
-                    }}
-                    onClick={() => setCollapsed(prev => {
-                        const next = new Map(prev);
-                        if (expanded) next.set(key, new Set(items.map(row => row.key)));
-                        else next.delete(key);
-                        return next;
-                    })}
-                >
-                    <span style={{ flex: 1 }}>{dayLabel(new Date(recordInstant(items[0].res)))}</span>
-                    <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 500, opacity: 0.75 }}>
-                        {t('lab.item_count').replace('{n}', String(items.length))}
-                    </span>
-                    <SpriteIcon
-                        id="down"
-                        style={{
-                            width: 15,
-                            height: 15,
-                            color: 'inherit',
-                            opacity: 0.75,
-                            transform: expanded ? 'rotate(180deg)' : 'none',
-                            transition: 'transform 280ms var(--spring-settled)',
-                        }}
-                    />
-                </button>
-                <div className="disclosure" data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
-                    <div className="disclosure-inner">
-                        <div className="list">{content}</div>
-                    </div>
-                </div>
+    const renderSection = ({ items }: typeof sections[number]) => (
+        <div style={{ paddingBottom: 8 }}>
+            <div className="lab" style={{ margin: 0, padding: '10px 8px 6px' }}>
+                {dayLabel(new Date(recordInstant(items[0].res)))}
             </div>
-        );
-    };
+            <div className="list">
+                {items.map((row, i) => (
+                    <LabItemRow
+                        key={row.key}
+                        res={row.res}
+                        item={row.item}
+                        point={row.point}
+                        lang={lang}
+                        t={t}
+                        onOpen={onOpen}
+                        grouped
+                        radius={items.length === 1
+                            ? '26px'
+                            : i === 0
+                                ? '26px 26px 8px 8px'
+                                : i === items.length - 1
+                                    ? '8px 8px 26px 26px'
+                                    : '8px'}
+                    />
+                ))}
+            </div>
+        </div>
+    );
 
     return (
         <>

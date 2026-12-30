@@ -498,7 +498,6 @@ const PACK: LangPack = {
     "scan.analyte_fsh": "促卵泡生成素 (FSH)",
     "scan.error_generic": "辨識失敗，請重試或手動填寫。",
     "scan.error_too_large": "圖片太大（上限 20MB）。",
-    "lab.item_count": "{n} 項",
     "lab.title": "檢驗結果",
     "lab.add_title": "新增檢驗結果",
     "lab.edit_title": "編輯檢驗結果",

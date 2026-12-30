@@ -965,7 +965,6 @@ const PACK: LangPack = {
     "scan.analyte_fsh": "卵胞刺激ホルモン (FSH)",
     "scan.error_generic": "読み取りに失敗しました。もう一度試すか、手入力してください。",
     "scan.error_too_large": "画像が大きすぎます（上限 20MB）。",
-    "lab.item_count": "{n} 項目",
     "lab.title": "検査結果",
     "lab.add_title": "検査結果の追加",
     "lab.edit_title": "検査結果の編集",

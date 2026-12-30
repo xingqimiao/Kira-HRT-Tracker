@@ -776,7 +776,6 @@ const PACK: LangPack = {
     "scan.analyte_fsh": "Folikül Uyarıcı Hormon (FSH)",
     "scan.error_generic": "Tanıma başarısız. Tekrar deneyin ya da elle girin.",
     "scan.error_too_large": "Görsel çok büyük (20 MB sınırı).",
-    "lab.item_count": "{n} ölçüm",
     "lab.title": "Laboratuvar Sonuçları",
     "pill.sec.route": "Yol",
     "pill.sec.drug": "İlaç",
