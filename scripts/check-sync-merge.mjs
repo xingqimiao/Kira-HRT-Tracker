@@ -295,10 +295,11 @@ check('every settings key survives the round trip, not just the sampled ones', (
     theme: 'dark', keyColor: 'blue', lang: 'en', hrtMode: 'transmasc',
     chartStyle: '1d', readingDecimals: true,
     hideAA: true,
-    calMethod: 'adaptive', calHistoryMode: 'forward', aaChartMode: 'auto',
+    calMethod: 'adaptive', calHistoryMode: 'forward', calRouteIsolation: true, aaChartMode: 'auto',
+    doseDayCutoff: '240',
     hrtStartDate: '2024-01-01', recheckIntervals: '{"liverMonths":3,"estradiolMonths":3}',
-    ocrModelTier: 'tiny', timezone: 'Asia/Tokyo',
-    pkEngine: 'transmtf',
+    ocrModelTier: 'tiny', last_known_timezone: 'Asia/Tokyo',
+    pkEngine: 'builtin', gelAdvanced: true,
     // The one non-scalar in the bag: an array, carried whole.
     gelProducts: [{
       id: 1000, name: 'DIY', concentrationMGmL: 1, defaultAreaCM2: 400,
@@ -368,7 +369,7 @@ check('a payload that says nothing about settings writes no settings record', ()
 const SCALAR_SAMPLES = {
   weight: 61.5,
   pkParams: { e2_kclear: 0.4 },
-  appSettings: { theme: 'dark', lang: 'ja', hrtMode: 'transmasc', calMethod: 'ekf', timezone: 'Asia/Tokyo' },
+  appSettings: { theme: 'dark', lang: 'ja', hrtMode: 'transmasc', calMethod: 'ekf', last_known_timezone: 'Asia/Tokyo' },
   medPlan: [{
     id: 'plan-1', ester: 'E2', hrtMode: 'transfem', route: 'patchApply',
     alias: 'weekly patch', dose: '', extras: { releaseRateUGPerDay: 100, patchWearH: 168 },
@@ -431,7 +432,7 @@ check('the settings row the records read carries is what the app reads', () => {
     appState: {
       settings: {
         theme: 'dark', hrtMode: 'transmasc', calMethod: 'ekf',
-        calHistoryMode: 'forward', timezone: 'Asia/Tokyo',
+        calHistoryMode: 'forward', last_known_timezone: 'Asia/Tokyo',
       },
       settingsUpdatedAt: 900,
     },
@@ -444,7 +445,7 @@ check('the settings row the records read carries is what the app reads', () => {
   assert.equal(back.appSettings.hrtMode, 'transmasc', 'an agent HRT-mode change was invisible');
   assert.equal(back.appSettings.calMethod, 'ekf', 'an agent calibration change was invisible');
   assert.equal(back.appSettings.calHistoryMode, 'forward');
-  assert.equal(back.appSettings.timezone, 'Asia/Tokyo', 'an agent timezone change was invisible');
+  assert.equal(back.appSettings.last_known_timezone, 'Asia/Tokyo', 'an agent timezone change was invisible');
   assert.equal(back.appSettingsUpdatedAt, 900, 'the stamp an agent write moved did not survive');
 });
 
@@ -617,7 +618,7 @@ check('a settings bag the server already covers is not re-sent', () => {
   // a write per sync for nothing. This is the write-amplification loop the delta must not
   // create.
   const remote = stateWith({
-    appSettings: { theme: 'dark', timezone: 'Asia/Tokyo' },
+    appSettings: { theme: 'dark', last_known_timezone: 'Asia/Tokyo' },
     appSettingsUpdatedAt: 700,
   });
   const local = stateWith({ appSettings: { theme: 'dark' }, appSettingsUpdatedAt: 700 });
@@ -632,7 +633,7 @@ check('a newer settings stamp is uploaded', () => {
 
 check('a settings key this device changes is uploaded even though the bag is a subset', () => {
   const remote = stateWith({
-    appSettings: { theme: 'dark', timezone: 'Asia/Tokyo' },
+    appSettings: { theme: 'dark', last_known_timezone: 'Asia/Tokyo' },
     appSettingsUpdatedAt: 700,
   });
   const local = stateWith({ appSettings: { theme: 'light' }, appSettingsUpdatedAt: 700 });

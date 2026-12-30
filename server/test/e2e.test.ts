@@ -380,14 +380,7 @@ test('a predicted curve never reports a negative concentration', async () => {
   assert.ok(!JSON.stringify(stats).includes('-'), `stats serialised with a negative: ${JSON.stringify(stats)}`);
 });
 
-test('the stored pkEngine changes the curve the server predicts', async () => {
-  // The bug this pins, reported by a user: switching the engine in the web app
-  // changed the curve there but not over MCP, because nothing on the server read
-  // `pkEngine` — `predict` always ran the built-in engine. With a 191-point curve
-  // compared and a 0-point difference.
-  //
-  // The write here is the app's own path: a `scalar:appSettings` record carrying
-  // `{ value: { settings: { pkEngine } }, stamp }`, the same shape the browser syncs.
+test('legacy pkEngine normalizes to builtin while advanced gel extras affect the curve', async () => {
   const account = await registerAccountWithKey(base);
   const token: string = account.token;
   await api('/api/settings', {
@@ -397,43 +390,56 @@ test('the stored pkEngine changes the curve the server predicts', async () => {
   });
 
   const now = Date.now();
-  for (let i = 0; i < 6; i++) {
-    await api('/api/records', json(doseRecord(`pk-engine-dose-${i}`, now - (5 - i) * 7 * 24 * HOUR), token));
-  }
+  await api('/api/records', json({
+    id: 'gel-dose-base',
+    takenAt: now - 6 * HOUR,
+    category: 'dose',
+    data: { id: 'gel-dose-base', route: 'gel', ester: 'E2', doseMG: 1.5, timeH: (now - 6 * HOUR) / HOUR, extras: { gelSite: 0 } },
+  }, token));
 
   const { PKSimulationService } = await import('../src/core.ts');
   const { AccountService } = await import('../src/accounts.ts');
   const ctx = await AccountService.resolveApiContext(token);
   assert.ok(ctx && 'recordKey' in ctx, 'the unlock token resolves to a session');
 
-  // Built-in first: no preference stored, so the default stands.
-  const builtin = await PKSimulationService.predict(ctx, { fromDays: 60, toDays: 14 });
-  assert.ok(builtin.ok, `builtin prediction failed: ${builtin.ok ? '' : builtin.error}`);
-  assert.equal(builtin.value.engine, 'builtin', 'an unset preference runs the built-in engine');
+  const basePred = await PKSimulationService.predict(ctx, { fromDays: 2, toDays: 2 });
+  assert.ok(basePred.ok, `builtin prediction failed: ${basePred.ok ? '' : basePred.error}`);
+  assert.equal(basePred.value.engine, 'builtin');
 
-  // Now store the Transmtf preference the way the app syncs it.
+  // Legacy pkEngine: 'transmtf' + gelAdvanced: true stored in scalar:appSettings.
   const stored = await api('/api/records', json({
     id: 'scalar:appSettings',
     takenAt: now,
     category: 'setting',
-    data: { value: { settings: { pkEngine: 'transmtf' } }, stamp: now },
+    data: { value: { settings: { pkEngine: 'transmtf', gelAdvanced: true } }, stamp: now },
   }, token));
   assert.ok(stored.status === 201 || stored.status === 200, JSON.stringify(stored.body));
 
-  const transmtf = await PKSimulationService.predict(ctx, { fromDays: 60, toDays: 14 });
-  assert.ok(transmtf.ok, `transmtf prediction failed: ${transmtf.ok ? '' : transmtf.error}`);
-  assert.equal(transmtf.value.engine, 'transmtf', 'the stored preference reaches the dispatch');
+  // Update the gel dose with advanced gel extras (Estreva + large area + sunscreen).
+  await api('/api/records', json({
+    id: 'gel-dose-base',
+    takenAt: now - 6 * HOUR,
+    category: 'dose',
+    data: {
+      id: 'gel-dose-base',
+      route: 'gel',
+      ester: 'E2',
+      doseMG: 1.5,
+      timeH: (now - 6 * HOUR) / HOUR,
+      extras: { gelSite: 0, gelProductId: 2, gelCoverage: 3, gelCoApplied: 1 },
+    },
+  }, token));
 
-  // The load-bearing part: the curve actually differs. This is what the user's
-  // 191-point comparison showed was *not* happening (0 points differed).
+  const advPred = await PKSimulationService.predict(ctx, { fromDays: 2, toDays: 2 });
+  assert.ok(advPred.ok, `advanced gel prediction failed: ${advPred.ok ? '' : advPred.error}`);
+  assert.equal(advPred.value.engine, 'builtin', 'legacy transmtf preference normalizes to builtin');
   assert.notDeepEqual(
-    transmtf.value.points.map((p) => p.value),
-    builtin.value.points.map((p) => p.value),
-    'the two engines returned an identical curve — the setting is still not reaching the maths',
+    advPred.value.points.map((p) => p.value),
+    basePred.value.points.map((p) => p.value),
+    'advanced gel extras must change the server curve',
   );
 
-  // ...and the engine switch is reflected by the settings read, so an agent sees it.
   const readBack = await AccountService.getSettings(ctx);
-  const bag = readBack.appState as { settings?: { pkEngine?: string } };
-  assert.equal(bag.settings?.pkEngine, 'transmtf', 'the preference is readable back');
+  const bag = readBack.appState as { settings?: { gelAdvanced?: boolean } };
+  assert.equal(bag.settings?.gelAdvanced, true, 'gelAdvanced preference is readable back');
 });

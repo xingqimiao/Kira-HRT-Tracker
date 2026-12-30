@@ -16,14 +16,14 @@ Built by **[KiraEqual](https://kiramyao.com)** · [About](https://hrt.kiramyao.c
 > ⚠️ Estimates come from a **population pharmacokinetic model**, not a blood test, and
 > **must not be used to decide a dose**. Always rely on clinic lab reports for real levels.
 
-[Features](#features) · [Download](#download) · [Screenshots](#screenshots) · [Medication](#supported-medication) · [Models & calibration](#two-pharmacokinetic-models-and-calibration) · [MCP](#ai-assistants-mcp) · [Import / export](#import--export) · [Development](#local-development) · [Self-hosting](#self-hosting) · [Security](#security-and-privacy)
+[Features](#features) · [Download](#download) · [Screenshots](#screenshots) · [Medication](#supported-medication) · [Models & calibration](#pharmacokinetic-model-and-calibration) · [MCP](#ai-assistants-mcp) · [Import / export](#import--export) · [Development](#local-development) · [Self-hosting](#self-hosting) · [Security](#security-and-privacy)
 
 ---
 
 ## Features
 
 - **Logging** — injections, oral, sublingual, gel, patches (with wear duration and removal links), subcutaneous pellets, and testosterone nasal gel; lab results and monitoring bloods (liver, potassium, etc.); subjective journal; quick templates; batch add; configurable **dose-day boundary** and timeline range filter.
-- **Estimation & calibration** — line and OHLC curves (with pinch and Ctrl+wheel zoom); 4 calibration estimators (Off / MIPD / EKF / OU-Kalman) with live preview; per-route calibration isolation (injection / oral & sublingual / transdermal, on by default and toggleable); switchable built-in and Transmtf PK engines.
+- **Estimation & calibration** — line and OHLC curves (with pinch and Ctrl+wheel zoom); 4 calibration estimators (Off / MIPD / EKF / OU-Kalman) with live preview; per-route calibration isolation (injection / oral & sublingual / transdermal, on by default and toggleable); unified built-in PK engine with opt-in **Advanced gel modeling** (formulation, coverage area, sunscreen/lotion co-application, early wash-off).
 - **Medication plans & reminders** — N times daily, every X hours, or every X days, with overdue highlights and re-check cycle prompts; 60 s web check when visible, and exact OS alarms + FCM catch-up (deduplicated) on Android.
 - **On-device lab scanning** — photograph a lab report and run ONNX (PP-OCR) locally; images never leave the device.
 - **Accounts, incremental sync & sharing** — username/password plus linkable X and Google sign-in; per-device session revocation; incremental cloud sync; read-only and live share links with optional expiry and password; full export and account deletion.
@@ -96,16 +96,14 @@ Both Android builds share the same signing key and can install over each other. 
 
 ---
 
-## Two pharmacokinetic models and calibration
+## Pharmacokinetic model and calibration
 
-Switchable any time in Settings → General:
+The app uses a single unified, independently implemented built-in compartment PK engine:
 
-| Model | Source | Notes |
-|---|---|---|
-| **Built-in** | Model design from [@LaoZhong-Mihari](https://github.com/LaoZhong-Mihari/HRT-Recorder-PKcomponent-Test); independent compartment ODE implementation (`src/pk/kernels.ts`) with published literature parameters | estradiol + testosterone + anti-androgens |
-| **Transmtf** | [Transmtf Team](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker) (MIT) | estradiol and two anti-androgens only (unavailable in transmasc mode) |
+- **Unified core**: Model design from [@LaoZhong-Mihari](https://github.com/LaoZhong-Mihari/HRT-Recorder-PKcomponent-Test), independently implemented from the compartment ODEs (`src/pk/kernels.ts`) with published literature parameters covering estradiol, testosterone, and anti-androgens.
+- **Advanced gel modeling (opt-in)**: Enable in Settings → Algorithm & model → Advanced gel modeling to record gel formulation & concentration (including imported custom gel products), coverage area, sunscreen/lotion co-application, and early wash-off time. Modeled natively in `shared/gelModel.ts` with full PK parameter override support.
 
-Both engines produce visibly different curves on gel and sublingual routes by design. Each estimates a **background E2** from trusted pre-dose E2 draws (median; subtracted during fitting and added back once; 0 if absent). Labs with an `unknown` analyte stay saved but are excluded from calibration. **Per-route calibration isolation** is enabled by default (fitting injection, oral/sublingual, and transdermal separately so switching routes never skews another route's multiplier) and can be toggled in Settings → Algorithm & model → Lab calibration.
+The engine estimates a **background E2** from trusted pre-dose E2 draws (median; subtracted during fitting and added back once; 0 if absent). Labs with an `unknown` analyte stay saved but are excluded from calibration. **Per-route calibration isolation** is enabled by default (fitting injection, oral/sublingual, and transdermal separately so switching routes never skews another route's multiplier) and can be toggled in Settings → Algorithm & model → Lab calibration.
 
 ---
 

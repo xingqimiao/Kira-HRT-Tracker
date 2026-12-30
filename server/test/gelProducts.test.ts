@@ -1,5 +1,5 @@
 /**
- * The account's own gel products actually reach the Transmtf engine.
+ * The account's own gel products actually reach the built-in PK engine.
  *
  * Two failures this pins, both silent before:
  *
@@ -57,11 +57,11 @@ function peak(sim: ReturnType<typeof simulateForEngine>): number {
 
 test('a custom gel product changes the curve, and its absence falls back to Oestrogel', () => {
   const withCatalogue = peak(withGelProductCatalogue([customProduct], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
   const withoutCatalogue = peak(withGelProductCatalogue([], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
   const explicitPreset = peak(withGelProductCatalogue([], () =>
-    simulateForEngine('transmtf', [presetDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [presetDose], 70, DEFAULT_PK_PARAMS)));
 
   assert.ok(withCatalogue > 0 && withoutCatalogue > 0, 'both curves must be real');
   assert.notEqual(withCatalogue, withoutCatalogue, 'the catalogue was not read');
@@ -74,26 +74,26 @@ test('a custom gel product changes the curve, and its absence falls back to Oest
 
 test('a scoped catalogue is restored, so the next call cannot see it', () => {
   const baseline = peak(withGelProductCatalogue([], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
 
   withGelProductCatalogue([customProduct], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS));
 
   const after = peak(withGelProductCatalogue([], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
   assert.equal(after, baseline, 'the previous catalogue was not restored');
 });
 
 test('two catalogues in a row do not contaminate each other', () => {
   const first = peak(withGelProductCatalogue([customProduct], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
 
   const otherProduct = { ...customProduct, id: 1001, kPenBase: 0.05, kLoss: 1.35 };
   const second = peak(withGelProductCatalogue([otherProduct], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
 
   const firstAgain = peak(withGelProductCatalogue([customProduct], () =>
-    simulateForEngine('transmtf', [gelDose], 70, DEFAULT_PK_PARAMS)));
+    simulateForEngine('builtin', [gelDose], 70, DEFAULT_PK_PARAMS)));
 
   assert.equal(firstAgain, first, 'the first catalogue’s answer depended on the second');
   assert.notEqual(first, second, 'the second catalogue was ignored');

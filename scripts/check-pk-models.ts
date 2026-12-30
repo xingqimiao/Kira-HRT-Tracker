@@ -7,7 +7,6 @@ import {
     runSimulation,
     DEFAULT_PK_PARAMS
 } from '../logic.ts';
-import { runSimulation as runTransmtfSim } from '../src/pk/vendor/pk.ts';
 
 // Current time in hours (matches real app usage, ensuring dense simulation grid ~10 min step)
 const baseH = Date.now() / (1000 * 60 * 60);
@@ -201,47 +200,20 @@ assert(
 );
 
 // -----------------------------------------------------------------------------
-// Test 6: Patched Transmtf Engine Alignment & Antiandrogen Decoupling
+// Test 6: Antiandrogen Decoupling on Built-in Engine
 // -----------------------------------------------------------------------------
-console.log('\n--- Test 6: Patched Transmtf Engine Alignment & Antiandrogen Decoupling ---');
+console.log('\n--- Test 6: Antiandrogen Decoupling on Built-in Engine ---');
 
-// 6.1 Sublingual in Transmtf: same anchor as the built-in engine, not 1400!
-const tmSlEvents = slEvents.map(e => ({ ...e, weightKG: 55 }));
-const tmSlRes = runTransmtfSim(tmSlEvents as any);
-const tmSlMax = findMaxConc(tmSlRes!, baseH);
-assert(
-    tmSlMax.maxConc >= 440 && tmSlMax.maxConc <= 560,
-    'Transmtf sublingual 2mg/55kg peak matches the Doll 2022 70 kg reference',
-    `Transmtf observed peak: ${tmSlMax.maxConc.toFixed(1)} pg/mL at ${tmSlMax.deltaH.toFixed(2)} h`
-);
-
-// 6.2 Oral in Transmtf: should have non-zero trough (>15 pg/mL)
-const tmOralEvents = oralEvents.map(e => ({ ...e, weightKG: 70 }));
-const tmOralRes = runTransmtfSim(tmOralEvents as any);
-const tmOralMax = findMaxConc(tmOralRes!, baseH);
-const tmOralTrough24h = getConcAt(tmOralRes!, baseH + 24);
-assert(
-    tmOralMax.deltaH >= 4.5 && tmOralMax.deltaH <= 8.0 && tmOralTrough24h >= 15.0,
-    'Transmtf oral E2 displays flip-flop kinetics with elevated 24h trough',
-    `Transmtf Tmax: ${tmOralMax.deltaH.toFixed(1)} h, 24h level: ${tmOralTrough24h.toFixed(1)} pg/mL`
-);
-
-// 6.3 Antiandrogen decoupling in Transmtf: CPA must NOT pollute E2 curve!
 const cpaEvents: DoseEvent[] = [
-    { timeH: baseH, doseMG: 12.5, route: Route.oral, ester: Ester.CPA }
+    { id: 'cpa-1', timeH: baseH, doseMG: 12.5, route: Route.oral, ester: Ester.CPA }
 ];
-const tmCpaEvents = cpaEvents.map(e => ({ ...e, weightKG: 55 }));
-const tmCpaRes = runTransmtfSim(tmCpaEvents as any);
-const tmCpaE2Max = findMaxConc(tmCpaRes!, baseH);
+const cpaRes = runSimulation(cpaEvents, 55);
+if (!cpaRes) throw new Error('CPA simulation returned null');
+const cpaE2Max = findMaxConc(cpaRes, baseH);
 assert(
-    tmCpaE2Max.maxConc === 0,
-    'CPA oral dose does NOT contaminate E2 curve in Transmtf (pure E2 series = 0)',
-    `Transmtf E2 max from CPA: ${tmCpaE2Max.maxConc} pg/mL`
-);
-assert(
-    tmCpaRes!.concPGmL.every(c => c === 0),
-    'Transmtf concPGmL does not fold 1000x CPA into total concentration',
-    `Transmtf concPGmL is clean zeros`
+    cpaE2Max.maxConc === 0,
+    'CPA oral dose does NOT contaminate E2 curve (pure E2 series = 0)',
+    `Built-in E2 max from CPA: ${cpaE2Max.maxConc} pg/mL`
 );
 
 console.log('\n================================================================');

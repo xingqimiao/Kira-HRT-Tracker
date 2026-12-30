@@ -131,24 +131,23 @@ export interface AppSettings {
      */
     ocrModelTier?: string;
     /**
-     * Which pharmacokinetic engine computes the curve: 'builtin' (default) or
-     * 'transmtf'.
-     *
-     * A string for the same reason as `ocrModelTier`: this is a synced payload, so
-     * it may name an engine this build does not have, and `normalizePkEngine` is what
-     * settles it. The preference travels with the account so two devices show the
-     * same curve.
+     * Legacy engine preference carried in older cloud backups ('builtin' | 'transmtf').
+     * Kept in `APP_SETTING_KEYS` solely so legacy accounts that had `'transmtf'`
+     * automatically migrate `gelAdvanced = true` when syncing onto this build.
      */
     pkEngine?: string;
     /**
+     * Opt-in advanced gel modeling on the built-in PK engine (product formulation,
+     * skin coverage area, sunscreen/moisturizer co-application, early wash-off).
+     * Default false; auto-migrated to true for accounts with legacy `pkEngine === 'transmtf'`.
+     */
+    gelAdvanced?: boolean;
+    /**
      * The account's own gel products — ids ≥ 1000, the catalogue a gel record's
-     * `gelProductId` resolves against.
+     * `gelProductId` resolves against in the built-in gel model (`shared/gelModel.ts`).
      *
-     * An array rather than a string, unlike every other key here: it is a list the
-     * Transmtf engine reads at simulation time, and without it a custom product
-     * silently resolves to Oestrogel. It travels in the same sealed bag, so all of
-     * the account's devices compute the same curve. Validation lives with the
-     * engine (`sanitizeGelProducts`); the bag only has to carry it.
+     * Validation lives with `sanitizeGelProducts`; the bag only has to carry it so
+     * all of the account's devices compute the same curve.
      */
     gelProducts?: GelProduct[];
 }
@@ -156,7 +155,7 @@ export interface AppSettings {
 /** Every key `sanitizeAppSettings` will carry. An unknown key is dropped. */
 export const APP_SETTING_KEYS: readonly (keyof AppSettings)[] = [
     'theme', 'keyColor', 'lang', 'hrtMode', 'calMethod', 'calHistoryMode', 'calRouteIsolation', 'aaChartMode',
-    'doseDayCutoff', 'hrtStartDate', 'recheckIntervals', 'ocrModelTier', 'pkEngine', 'last_known_timezone',
+    'doseDayCutoff', 'hrtStartDate', 'recheckIntervals', 'ocrModelTier', 'pkEngine', 'gelAdvanced', 'last_known_timezone',
     'chartStyle', 'readingDecimals', 'hideAA', 'gelProducts',
 ];
 
@@ -333,7 +332,7 @@ export function sanitizeTombstones(raw: unknown): Tombstones {
  * as a string, where its own reader — which compares against the string 'false' —
  * would read it as *true*.
  */
-const BOOLEAN_SETTING_KEYS: ReadonlySet<keyof AppSettings> = new Set(['readingDecimals', 'hideAA', 'calRouteIsolation']);
+const BOOLEAN_SETTING_KEYS: ReadonlySet<keyof AppSettings> = new Set(['readingDecimals', 'hideAA', 'calRouteIsolation', 'gelAdvanced']);
 
 export function sanitizeAppSettings(raw: unknown): AppSettings {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};

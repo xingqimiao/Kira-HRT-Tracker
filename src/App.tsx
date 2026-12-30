@@ -143,8 +143,7 @@ const AppContent = () => {
         hrtStartDate, setHrtStartDate,
         recheckIntervals, setRecheckIntervals,
         ocrModelTier, setOcrModelTier,
-        pkEngine, setPkEngine,
-        engineInUse,
+        gelAdvanced, setGelAdvanced,
         pendingMilestone,
         calibration,
         calibrateFor,
@@ -523,7 +522,7 @@ const AppContent = () => {
         hrtStartDate,
         recheckIntervals,
         ocrModelTier,
-        pkEngine,
+        gelAdvanced,
         theme,
         keyColor,
         chartStyle,
@@ -944,7 +943,7 @@ const AppContent = () => {
                             onDeleteTemplate={deleteTemplate}
                             groupedEvents={groupedEvents}
                             doseDayCutoff={doseDayCutoff}
-                            activeEngine={engineInUse}
+                            gelAdvanced={gelAdvanced}
                             isSignedIn={Boolean(coreSession.user)}
                             onToolbarChange={setHistoryToolbar}
                         />
@@ -1040,9 +1039,8 @@ const AppContent = () => {
                             onDismissRecheck={dismissRecheck}
                             ocrModelTier={ocrModelTier}
                             setOcrModelTier={setOcrModelTier}
-                            pkEngine={pkEngine}
-                            setPkEngine={setPkEngine}
-                            engineInUse={engineInUse}
+                            gelAdvanced={gelAdvanced}
+                            setGelAdvanced={setGelAdvanced}
                             calibrationMethod={calibrationMethod}
                             setCalibrationMethod={setCalibrationMethod}
                             calibrationHistoryMode={calibrationHistoryMode}
@@ -1177,7 +1175,6 @@ const AppContent = () => {
                             onSave={setPkParams}
                             onReset={clearPkParams}
                             onBack={() => handleViewChange('settings')}
-                            engine={engineInUse}
                         />
                     )}
                     </div>
@@ -1215,7 +1212,7 @@ const AppContent = () => {
                 onAddQuickDose={addQuickDose}
                 onDeleteQuickDose={deleteQuickDose}
                 events={events}
-                activeEngine={engineInUse}
+                gelAdvanced={gelAdvanced}
             />
 
             <DisclaimerModal

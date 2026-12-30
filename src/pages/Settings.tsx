@@ -14,8 +14,8 @@ import {
     CodeFile,
     Coffee,
     Database,
-    Dna,
     Download,
+    Droplet,
     Gauge,
     Globe,
     HardDrive,
@@ -47,8 +47,6 @@ import {
     RecheckIntervals,
     DEFAULT_RECHECK_INTERVALS,
     OcrModelTier,
-    PkEngineId,
-    PK_ENGINES,
     CalibrationMethod,
     CalibrationHistoryMode,
     CalibrationResult,
@@ -65,7 +63,7 @@ import { isNativeApp } from '../utils/native/platform';
 import { openExternalUrl } from '../utils/native/externalLinks';
 import MedPlanSettings from '../components/MedPlanSettings';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
-import { EngineGlyph } from '../components/compoundIcons';
+import { GEL_PRODUCTS_EVENT, readGelProducts, writeGelProducts, type GelProduct } from '../utils/gelProducts';
 import { CalibrationAnimation } from '../components/CalibrationAnimation';
 import type { DoseTemplate } from '../components/DoseForm';
 import { useBackHandler } from '../utils/native/nativeBack';
@@ -175,11 +173,9 @@ interface SettingsProps {
     /** Which OCR model tier the lab scan uses. */
     ocrModelTier: OcrModelTier;
     setOcrModelTier: (tier: OcrModelTier) => void;
-    /** Which pharmacokinetic engine computes the curve. */
-    pkEngine: PkEngineId;
-    setPkEngine: (id: PkEngineId) => void;
-    /** The engine actually in force — the Transmtf one cannot take PK overrides. */
-    engineInUse: PkEngineId;
+    /** Opt-in advanced gel modeling on the built-in PK engine. */
+    gelAdvanced: boolean;
+    setGelAdvanced: (enabled: boolean) => void;
     /** Which estimator personalises the curve, and how it is applied to history. */
     calibrationMethod: CalibrationMethod;
     setCalibrationMethod: (m: CalibrationMethod) => void;
@@ -197,7 +193,7 @@ interface SettingsProps {
 type SettingsCat = 'general' | 'algo' | 'plans' | 'reminders' | 'data' | 'about';
 type MobileView = 'list' | SettingsCat;
 /** The choices that drill one level further inside the detail pane. */
-type SubPanel = 'aa' | 'dose_day' | 'pk' | 'calib' | 'ocr' | 'storage';
+type SubPanel = 'aa' | 'dose_day' | 'gel' | 'calib' | 'ocr' | 'storage';
 
 /** The master-detail breakpoint, the same one the M3E pages use for desktop. */
 const DESKTOP_QUERY = '(min-width: 760px)';
@@ -275,7 +271,7 @@ const Settings: React.FC<SettingsProps> = ({
     doseDayCutoff, setDoseDayCutoff,
     recheckIntervals, setRecheckIntervals,
     dismissedRechecks, onDismissRecheck,
-    pkEngine, setPkEngine, engineInUse,
+    gelAdvanced, setGelAdvanced,
     calibrationMethod, setCalibrationMethod,
     calibrationHistoryMode, setCalibrationHistoryMode,
     calibrationRouteIsolation, setCalibrationRouteIsolation,
@@ -292,6 +288,12 @@ const Settings: React.FC<SettingsProps> = ({
     // Bumped on every method change so the preview replays its morph instead of
     // sitting on the previous curve.
     const [calibrationReplay, setCalibrationReplay] = React.useState(0);
+    const [customGels, setCustomGels] = useState<GelProduct[]>(() => readGelProducts());
+    useEffect(() => {
+        const sync = () => setCustomGels(readGelProducts());
+        window.addEventListener(GEL_PRODUCTS_EVENT, sync);
+        return () => window.removeEventListener(GEL_PRODUCTS_EVENT, sync);
+    }, []);
     // Optimistic UI mirror for the route-isolation switch so the thumb and
     // collapsible route breakdown animate on frame 1 while PK recalibration
     // runs in a deferred transition without blocking the tap frame.
@@ -562,7 +564,7 @@ const Settings: React.FC<SettingsProps> = ({
 
     const cats: { id: SettingsCat; label: string; icon: IconComponent; hint: string }[] = [
         { id: 'general', label: t('settings.group.general'), icon: Settings2, hint: [...(lockAvailable() ? [t('settings.app_lock.title')] : []), t('drawer.lang'), t('settings.theme')].join(' · ') },
-        { id: 'algo', label: t('settings.group.algorithm'), icon: Gauge, hint: [t('cal.settings'), t('settings.pk_engine')].join(' · ') },
+        { id: 'algo', label: t('settings.group.algorithm'), icon: Gauge, hint: [t('cal.settings'), mode === 'transfem' ? t('settings.gel_advanced.title') : t('settings.pk_params')].join(' · ') },
         { id: 'plans', label: t('plan.title'), icon: Clock3, hint: t('plan.hint') },
         { id: 'reminders', label: t('settings.group.reminders'), icon: CalendarDays, hint: [t('settings.reminders.liver'), t('settings.reminders.estradiol')].join(' · ') },
         { id: 'data', label: t('settings.group.data'), icon: Database, hint: [t('export.title'), t('import.title'), t('settings.storage.title')].join(' · ') },
@@ -805,20 +807,19 @@ const Settings: React.FC<SettingsProps> = ({
             />
             {mode === 'transfem' && (
                 <SegmentedListItem
-                    icon={Dna}
-                    title={t('settings.pk_engine')}
-                    subtitle={t(`settings.pk_engine.${pkEngine}`)}
+                    icon={Droplet}
+                    title={t('settings.gel_advanced.title')}
+                    subtitle={gelAdvanced ? t('settings.gel_advanced.on') : t('settings.dose_day.off')}
                     trailing={chevron}
-                    onClick={() => openSub('pk')}
+                    onClick={() => openSub('gel')}
                 />
             )}
             <SegmentedListItem
                 icon={Gauge}
                 title={t('settings.pk_params')}
-                subtitle={engineInUse === 'transmtf' ? t('pk.unsupported.short') : undefined}
                 trailing={
                     <>
-                        {pkParams && engineInUse !== 'transmtf' && (
+                        {pkParams && (
                             <span className="chip warn">{t('pk.customized')}</span>
                         )}
                         {chevron}
@@ -954,49 +955,78 @@ const Settings: React.FC<SettingsProps> = ({
         );
     };
 
-    // ── Third level: the account's time zone ──────────────────────────────────
-    // ── Third level: PK engine ────────────────────────────────────────────────
-    const renderPkPanel = (): React.ReactNode => (
-        <div className="flex flex-col gap-4">
-            <SegmentedList label={t('settings.pk_engine')}>
-                {PK_ENGINES.map(id => {
-                    const active = pkEngine === id;
-                    // The glyph table is keyed by the engine's model name (mihari),
-                    // while the setting stores uiltin; the alias is what keeps the
-                    // original model's icon from disappearing.
-                    const glyph = EngineGlyph[id === 'builtin' ? 'mihari' : id];
-                    const bullets = ['b1', 'b2', 'b3'] as const;
-                    return (
-                        <SegmentedListItem
-                            key={id}
-                            icon={glyph}
-                            leadingTone={active ? 'primary' : 'default'}
-                            aria-pressed={active}
-                            title={t(`settings.pk_engine.${id}`)}
-                            /* The note and its three bullets are part of the
-                               choice: "Original" and "Transmtf" describe nothing
-                               on their own, so the row grows instead of clipping. */
-                            subtitle={
-                                <span className="flex flex-col gap-1.5 pt-1" style={{ whiteSpace: 'normal' }}>
-                                    <span>{t(`settings.pk_engine.${id}_note`)}</span>
-                                    {bullets.map((b, i) => (
-                                        <span key={b} className="flex gap-2 text-xs leading-relaxed">
-                                            <span className="w-3 shrink-0" style={{ color: 'var(--pri)' }}>{i === 2 ? '—' : '✓'}</span>
-                                            <span>{t(`settings.pk_engine.${id}.${b}`)}</span>
-                                        </span>
-                                    ))}
-                                </span>
-                            }
-                            trailing={active ? (
-                                <span style={{ display: 'inline-flex', color: 'var(--pri)' }}>
-                                    <Icon icon={Check} size={20} />
-                                </span>
-                            ) : undefined}
-                            onClick={() => setPkEngine(id)}
+    // ── Third level: advanced gel modeling ───────────────────────────────────
+    const renderGelPanel = (): React.ReactNode => (
+        <div className="d-col" style={{ gap: 12 }}>
+            <SegmentedList label={t('settings.gel_advanced.title')}>
+                <SegmentedListItem
+                    icon={Droplet}
+                    title={t('settings.gel_advanced.title')}
+                    subtitle={t('settings.gel_advanced.desc')}
+                    trailing={
+                        <Switch
+                            checked={gelAdvanced}
+                            onChange={setGelAdvanced}
+                            label={t('settings.gel_advanced.title')}
                         />
-                    );
-                })}
+                    }
+                />
             </SegmentedList>
+
+            <div className={`m3e-collapse${gelAdvanced ? ' open' : ''}`} aria-hidden={!gelAdvanced}>
+                <div className="m3e-collapse-inner">
+                    <div className="d-col" style={{ gap: 10 }}>
+                        <div className="lab">{t('settings.gel_advanced.factors_title')}</div>
+                        <div
+                            style={{
+                                padding: '14px 16px',
+                                borderRadius: 22,
+                                background: 'var(--sch)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 8,
+                                fontSize: 13,
+                                lineHeight: 1.55,
+                                color: 'var(--var)',
+                            }}
+                        >
+                            {(['f1', 'f2', 'f3', 'f4'] as const).map(key => (
+                                <div key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                                    <span style={{ color: 'var(--pri)', flexShrink: 0, lineHeight: 1.55 }}>•</span>
+                                    <span>{t(`settings.gel_advanced.${key}`)}</span>
+                                </div>
+                            ))}
+                        </div>
+
+                        {customGels.length > 0 && (
+                            <>
+                                <div className="lab">{t('settings.gel_advanced.custom_title')}</div>
+                                <SegmentedList label={t('settings.gel_advanced.custom_title')}>
+                                    {customGels.map(product => (
+                                        <SegmentedListItem
+                                            key={product.id}
+                                            icon={Droplet}
+                                            title={product.name}
+                                            subtitle={`${product.concentrationMGmL} mg/mL · ${product.defaultAreaCM2} cm²`}
+                                            trailing={
+                                                <button
+                                                    type="button"
+                                                    className="icon-btn"
+                                                    aria-label={t('btn.delete')}
+                                                    onClick={() => writeGelProducts(customGels.filter(p => p.id !== product.id))}
+                                                    style={{ color: 'var(--err)' }}
+                                                >
+                                                    <Icon icon={Trash2} size={18} />
+                                                </button>
+                                            }
+                                        />
+                                    ))}
+                                </SegmentedList>
+                            </>
+                        )}
+                    </div>
+                </div>
+            </div>
         </div>
     );
 
@@ -1747,12 +1777,13 @@ const Settings: React.FC<SettingsProps> = ({
 
     // ── Pane ──────────────────────────────────────────────────────────────────
     const aaPane = sub === 'aa' && aaAvailable;
+    const gelPane = sub === 'gel' && aaAvailable;
     const paneTitle = aaPane
         ? t('settings.aa_display')
         : sub === 'dose_day'
             ? t('settings.dose_day.title')
-            : sub === 'pk'
-            ? t('settings.pk_engine')
+            : gelPane
+            ? t('settings.gel_advanced.title')
             : sub === 'calib'
                 ? t('cal.settings')
                 : sub === 'ocr'
@@ -1765,8 +1796,8 @@ const Settings: React.FC<SettingsProps> = ({
         ? renderAaPanel()
         : sub === 'dose_day'
             ? renderDoseDayPanel()
-            : sub === 'pk'
-            ? renderPkPanel()
+            : gelPane
+            ? renderGelPanel()
             : sub === 'calib'
                 ? renderCalibPanel()
                 : sub === 'ocr'

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { GroupedVirtuoso } from 'react-virtuoso';
 import Icon from '../components/Icon';
 import { Check, Trash2, ListChecks } from '../icons';
-import { DoseEvent, Route, Ester, ExtraKey, getToE2Factor, isTestosteroneEster, isAntiandrogen, isUnmodelledCompound, type PkEngineId } from '../../logic';
+import { DoseEvent, Route, Ester, ExtraKey, getToE2Factor, isTestosteroneEster, isAntiandrogen, isUnmodelledCompound } from '../../logic';
 import { formatTime } from '../utils/helpers';
 import { toYmd, fromYmd } from '../utils/hrtStart';
 import { TimePage } from '../components/TimePage';
@@ -181,8 +181,8 @@ interface HistoryProps {
     groupedEvents: DoseDayGroup[];
     /** Minutes past midnight a dose-day starts; `0` files every record on its own day. */
     doseDayCutoff: number;
-    /** The engine in use, so the dose form can hide the gel fields it does not read. */
-    activeEngine?: PkEngineId;
+    /** Whether opt-in advanced gel modeling controls are shown in DoseForm. */
+    gelAdvanced?: boolean;
     isSignedIn?: boolean;
     onToolbarChange?: (toolbar: ShellFab['toolbar']) => void;
 }
@@ -202,7 +202,7 @@ const History: React.FC<HistoryProps> = ({
     onDeleteTemplate,
     groupedEvents,
     doseDayCutoff,
-    activeEngine = 'builtin',
+    gelAdvanced = false,
     isSignedIn = false,
     onToolbarChange,
 }) => {
@@ -443,7 +443,7 @@ const History: React.FC<HistoryProps> = ({
                     onSaveTemplate={onSaveTemplate}
                     onDeleteTemplate={onDeleteTemplate}
                     events={allRecords}
-                    activeEngine={activeEngine}
+                    gelAdvanced={gelAdvanced}
                 />
             </FullScreenSheet>
 
@@ -459,7 +459,7 @@ const History: React.FC<HistoryProps> = ({
                         onSaveTemplate={onSaveTemplate}
                         onDeleteTemplate={onDeleteTemplate}
                         events={allRecords}
-                        activeEngine={activeEngine}
+                        gelAdvanced={gelAdvanced}
                     />
                 )}
             </FullScreenSheet>

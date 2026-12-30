@@ -121,6 +121,7 @@ export const APP_SETTING_BY_COLUMN = {
 const PLAINTEXT_SETTING_KEYS: readonly string[] = [
   ...Object.values(APP_SETTING_BY_COLUMN).map((spec) => spec.appKey),
   'pkEngine',
+  'gelAdvanced',
 ];
 
 /** The subset of a settings bag that may be stored unencrypted, or undefined when empty. */

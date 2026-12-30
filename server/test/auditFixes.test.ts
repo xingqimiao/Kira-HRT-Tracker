@@ -9,8 +9,8 @@ import { isBlockedHost } from '../src/urlGuard.ts';
 import { afdianSignatureMatches } from '../src/supporters.ts';
 import { findHormoneValues } from '../../src/utils/ocr/ocrParse.ts';
 import { nextPlanOccurrences, type MedPlan } from '../../shared/medPlan.ts';
-import { canRunVendor } from '../../src/engine/vendorEsters.ts';
-import { Ester, Route } from '../../logic.ts';
+import { hasAdvancedGelExtras } from '../../shared/gelModel.ts';
+import { Ester, Route, normalizePkEngine } from '../../logic.ts';
 
 test('xorKeys rejects identical halves and all-zero outputs', () => {
   const key = randomBytes(32).toString('base64');
@@ -125,15 +125,11 @@ test('medPlan nextOverrideUtcMs respects ignoredDue and preserves subsequent occ
   assert.ok(!afterIgnore.includes(overrideAt), 'ignored override must not be returned');
 });
 
-test('canRunVendor allows unmodelled curveless compounds (P4, FIN, DUT, RALOX, GNRH) without vetoing Transmtf', () => {
-  const events = [
-    { ester: Ester.EV },
-    { ester: Ester.P4 },
-    { ester: Ester.FIN },
-    { ester: Ester.DUT },
-    { ester: Ester.RALOX },
-    { ester: Ester.GNRH },
-  ];
-  assert.equal(canRunVendor(events), true);
-  assert.equal(canRunVendor([...events, { ester: Ester.TE }]), false);
+test('normalizePkEngine coerces legacy transmtf to builtin and hasAdvancedGelExtras detects overrides', () => {
+  assert.equal(normalizePkEngine('transmtf'), 'builtin');
+  assert.equal(normalizePkEngine(undefined), 'builtin');
+  assert.equal(hasAdvancedGelExtras(undefined), false);
+  assert.equal(hasAdvancedGelExtras({ gelProductId: 1 }), false);
+  assert.equal(hasAdvancedGelExtras({ gelProductId: 4 }), true);
+  assert.equal(hasAdvancedGelExtras({ gelWashAfterH: 1 }), true);
 });

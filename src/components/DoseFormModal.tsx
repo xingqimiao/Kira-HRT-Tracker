@@ -3,7 +3,7 @@ import DoseForm, { DoseTemplate } from './DoseForm';
 import { QuickDose } from './dose_form/QuickDoseButtons';
 import { useEscape } from '../hooks/useEscape';
 import { ContainerTransform } from '../ui/ContainerTransform';
-import { DoseEvent, type PkEngineId } from '../../logic';
+import { DoseEvent } from '../../logic';
 import { useTranslation } from '../contexts/LanguageContext';
 
 export type { DoseTemplate, QuickDose };
@@ -23,8 +23,8 @@ interface DoseFormModalProps {
     onAddQuickDose?: (dose: QuickDose) => void;
     onDeleteQuickDose?: (id: string) => void;
     events?: DoseEvent[];
-    /** The engine in use, so `DoseForm` can hide the fields it does not read. */
-    activeEngine?: PkEngineId;
+    /** Whether opt-in advanced gel modeling controls are shown in DoseForm. */
+    gelAdvanced?: boolean;
 }
 
 /**
@@ -46,7 +46,7 @@ const DoseFormModal: React.FC<DoseFormModalProps> = ({
     onAddQuickDose,
     onDeleteQuickDose,
     events = [],
-    activeEngine
+    gelAdvanced = false
 }) => {
     const { t } = useTranslation();
     const handleClose = () => {
@@ -86,7 +86,7 @@ const DoseFormModal: React.FC<DoseFormModalProps> = ({
                 onAddQuickDose={onAddQuickDose}
                 onDeleteQuickDose={onDeleteQuickDose}
                 events={events}
-                activeEngine={activeEngine}
+                gelAdvanced={gelAdvanced}
             />
         </ContainerTransform>
     );

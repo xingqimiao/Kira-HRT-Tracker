@@ -3,13 +3,13 @@ import { syncTimestamp } from '../utils/syncClock';
 import { dayKeyToDate, doseDayKeyIn, deviceTimeZone, normalizeDoseDayCutoff, recordInstant, withUtcTime } from '../../shared/timezone';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { DoseEvent, Route, Ester, SimulationResult, runSimulation, interpolateConcentration_E2, interpolateConcentration_T, LabResult, computeCalibration, CalibrationMethod, CalibrationHistoryMode, normalizeCalibrationMethod, AntiandrogenChartMode, normalizeAntiandrogenChartMode, isTestosteroneEster, isEstradiolEster, isAntiandrogen, isTestosteroneLab, isEstradiolLab, PKCustomParams, applyPKOverrides, sanitizePKParams, isPlausibleBodyWeightKG,
+import { DoseEvent, Route, Ester, SimulationResult, LabResult, CalibrationMethod, CalibrationHistoryMode, normalizeCalibrationMethod, AntiandrogenChartMode, normalizeAntiandrogenChartMode, isTestosteroneEster, isEstradiolEster, isAntiandrogen, isTestosteroneLab, isEstradiolLab, PKCustomParams, applyPKOverrides, sanitizePKParams, isPlausibleBodyWeightKG,
          RecheckIntervals, normalizeRecheckIntervals,
          OcrModelTier, normalizeOcrModelTier,
-         PkEngineId, normalizePkEngine, DEFAULT_PK_ENGINE,
          BODY_WEIGHT_KG_MIN, BODY_WEIGHT_KG_MAX, DOSE_MG_MAX, SPIRO_MG_MAX_PER_DAY,
          EVENT_TIME_H_MIN, EVENT_TIME_H_MAX, ExtraKey } from '../../logic';
-import { builtinEngine, chooseEngine, loadVendorEngine, type PkEngine } from '../engine/registry';
+import { setCustomGelProducts } from '../../shared/gelModel';
+import { GEL_PRODUCTS_EVENT, readGelProducts } from '../utils/gelProducts';
 import { createDayLabelFormatter, toDayKey } from '../utils/helpers';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useHRTMode } from '../contexts/HRTModeContext';
@@ -272,46 +272,40 @@ export const useAppData = (
     };
 
     /**
-     * Which pharmacokinetic engine computes the curve. A preference like the rest,
-     * so it rides the settings bag and follows the account across devices.
+     * Opt-in advanced gel modeling on the built-in PK engine (formulation,
+     * skin coverage area, sunscreen/moisturizer co-application, wash-off time).
      *
-     * Two pieces of state, not one: `pkEngine` is the *preference*, `activeEngine` is
-     * what is actually loaded. They differ while the Transmtf engine is being fetched,
-     * and they differ permanently for a transmasc account, which the Transmtf engine
-     * cannot serve at all (no testosterone model) — see `chooseEngine`.
+     * Accounts that previously selected the retired Transmtf engine migrate to
+     * `true` automatically unless they have explicitly toggled `gel-advanced`.
      */
-    const [pkEngine, setPkEngineState] = useState<PkEngineId>(() =>
-        normalizePkEngine(secureGet(sharedKey('pk-engine')))
-    );
-    const setPkEngine = (id: PkEngineId) => {
-        const normalized = normalizePkEngine(id);
-        setPkEngineState(normalized);
-        try { secureSet(sharedKey('pk-engine'), normalized); } catch { /* private mode */ }
+    const readInitialGelAdvanced = (targetOwner: string): boolean => {
+        const explicit = secureGet(nsFor(targetOwner, 'gel-advanced'));
+        if (explicit === 'true') return true;
+        if (explicit === 'false') return false;
+        return secureGet(nsFor(targetOwner, 'pk-engine')) === 'transmtf';
+    };
+    const [gelAdvanced, setGelAdvancedState] = useState<boolean>(() => readInitialGelAdvanced(owner));
+    const setGelAdvanced = (enabled: boolean) => {
+        setGelAdvancedState(enabled);
+        try { secureSet(sharedKey('gel-advanced'), enabled ? 'true' : 'false'); } catch { /* private mode */ }
         touchAppSettings();
     };
 
-    // The loaded engine. The built-in one from the first render, so the default path
-    // never waits on an import; the vendor engine replaces it only once fetched.
-    // `isTransmasc` is a dependency because the choice is overruled by mode, not just
-    // by the setting: switching to transfem mode is what makes the vendor engine usable.
-    const [activeEngine, setActiveEngine] = useState<PkEngine>(builtinEngine);
+    // Keep the shared gel model catalogue synced with the stored custom gel products
+    // so the built-in PK engine resolves custom gelProductId >= 1000 immediately.
+    const [gelCatalogueRev, setGelCatalogueRev] = useState<number>(() => {
+        setCustomGelProducts(readGelProducts());
+        return 0;
+    });
     useEffect(() => {
-        if (chooseEngine(pkEngine, isTransmasc, events) === 'builtin') {
-            setActiveEngine(builtinEngine);
-            return;
-        }
-        let cancelled = false;
-        // Lazy: this is the only path that pulls the vendor chunk in. A failure —
-        // offline, a blocked request — falls back to the built-in engine rather than
-        // leaving the curve undefined, because an empty curve reads as "no doses".
-        void loadVendorEngine()
-            .then(engine => { if (!cancelled) setActiveEngine(engine); })
-            .catch(() => { if (!cancelled) setActiveEngine(builtinEngine); });
-        return () => { cancelled = true; };
-        // `events` is a dependency because the compound veto reads it: logging a
-        // compound the vendor cannot model has to move the app back to the built-in
-        // engine, not leave it on an engine that will refuse the list and draw nothing.
-    }, [pkEngine, isTransmasc, events]);
+        const syncCatalogue = () => {
+            setCustomGelProducts(readGelProducts());
+            setGelCatalogueRev(r => r + 1);
+        };
+        syncCatalogue();
+        window.addEventListener(GEL_PRODUCTS_EVENT, syncCatalogue);
+        return () => window.removeEventListener(GEL_PRODUCTS_EVENT, syncCatalogue);
+    }, [owner]);
     /**
      * Which due re-check each reminder kind was last closed at, as
      * `<startH>:<intervalMonths>` per kind.
@@ -447,7 +441,7 @@ export const useAppData = (
         setHrtStartDateState(normalizeHrtStartDate(secureGet(sharedKey('hrt-start'))) ?? '');
         setRecheckIntervalsState(normalizeRecheckIntervals(loadJSON<unknown>(sharedKey('recheck-intervals'), null)));
         setOcrModelTierState(normalizeOcrModelTier(secureGet(sharedKey('ocr-model-tier'))));
-        setPkEngineState(normalizePkEngine(secureGet(sharedKey('pk-engine'))));
+        setGelAdvancedState(readInitialGelAdvanced(owner));
         setDismissedRechecksState(loadJSON(sharedKey('recheck-dismissed'), {} as Record<string, string>));
         setPkParamsState(sanitizePKParams(loadJSON<unknown>(sharedKey('pk-params'), null)));
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -571,7 +565,7 @@ export const useAppData = (
         labResults,
         weight,
         pkParams,
-        activeEngine,
+        gelCatalogueRev,
         calibrationMethod,
         calibrationHistoryMode,
         calibrationRouteIsolation,
@@ -1783,7 +1777,8 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     // propagates instead of leaving the other device customized.
                     recheckIntervals: JSON.stringify(recheckIntervals),
                     ocrModelTier,
-                    pkEngine,
+                    pkEngine: 'builtin',
+                    gelAdvanced,
                     // Explicit empty string propagates a user-initiated clear, while
                     // never-answered devices that have never touched settings still
                     // defer to a stamped remote date via `appSettingsUpdatedAt`.
@@ -1888,7 +1883,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         // contexts that own them have to be told, or the theme on screen stays
         // the one this device booted with until the next reload.
         if (state.appSettings) {
-            const { calMethod, calHistoryMode, calRouteIsolation, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, last_known_timezone, pkEngine: syncedPkEngine, doseDayCutoff: syncedDoseDayCutoff, ...global } = state.appSettings;
+            const { calMethod, calHistoryMode, calRouteIsolation, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, last_known_timezone, pkEngine: syncedPkEngine, gelAdvanced: syncedGelAdvanced, doseDayCutoff: syncedDoseDayCutoff, ...global } = state.appSettings;
             // The merge's stamp is handed to `applyAppSettings` so this device
             // records the account's settings as *adopted*, not as an edit of its
             // own — otherwise it would immediately look newer and push the same
@@ -1934,12 +1929,16 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 setOcrModelTierState(normalized);
                 try { secureSet(sharedKey('ocr-model-tier'), normalized); } catch { /* private mode */ }
             }
-            // Raw setter again: the engine choice follows the account, so adopting it
-            // must not look like this device's own edit and bounce back.
-            if (syncedPkEngine !== undefined) {
-                const normalized = normalizePkEngine(syncedPkEngine);
-                setPkEngineState(normalized);
-                try { secureSet(sharedKey('pk-engine'), normalized); } catch { /* private mode */ }
+            // Adopt the synced advanced-gel preference on the raw setter so adopting
+            // the account's value does not stamp it as this device's own edit.
+            // Legacy cloud backups without `gelAdvanced` but with `pkEngine: 'transmtf'`
+            // seamlessly auto-enable advanced gel modeling if unset locally.
+            if (typeof syncedGelAdvanced === 'boolean') {
+                setGelAdvancedState(syncedGelAdvanced);
+                try { secureSet(sharedKey('gel-advanced'), syncedGelAdvanced ? 'true' : 'false'); } catch { /* private mode */ }
+            } else if (syncedPkEngine === 'transmtf' && secureGet(sharedKey('gel-advanced')) === null) {
+                setGelAdvancedState(true);
+                try { secureSet(sharedKey('gel-advanced'), 'true'); } catch { /* private mode */ }
             }
             // Set on the raw setters, not `setHrtStartDate`: adopting the
             // account's value must not stamp it as this device's edit.
@@ -2009,13 +2008,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         hrtStartDate, setHrtStartDate,
         recheckIntervals, setRecheckIntervals,
         ocrModelTier, setOcrModelTier,
-        pkEngine, setPkEngine,
-        // Which engine the app will use, as the preference resolved against the mode
-        // and the logged compounds. Not the `activeEngine` object above: a caller
-        // asking this is deciding what to *show*, and during the vendor chunk's load
-        // the object still points at the built-in one — which would make the gel fields
-        // flicker in a moment later.
-        engineInUse: chooseEngine(pkEngine, isTransmasc, events),
+        gelAdvanced, setGelAdvanced,
         dismissedRechecks, dismissRecheck,
         pendingMilestone,
         calibration,

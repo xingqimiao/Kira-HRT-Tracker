@@ -21,8 +21,8 @@ import {
     getDoseAdvisory,
     getToE2Factor,
     isTestosteroneEster,
-    type PkEngineId,
 } from '../../logic';
+import { hasAdvancedGelExtras } from '../../shared/gelModel';
 import { GEL_PRODUCTS_EVENT, readGelProducts, type GelProduct } from '../utils/gelProducts';
 import GelDoseReference from './dose_form/GelDoseReference';
 import { activePatches } from '../utils/medPlan/medPlan';
@@ -84,7 +84,8 @@ interface DoseFormProps {
     onAddQuickDose?: (dose: QuickDose) => void;
     onDeleteQuickDose?: (id: string) => void;
     events?: DoseEvent[];
-    activeEngine?: PkEngineId;
+    /** Opt-in advanced gel modeling controls (product, coverage, co-application, wash-off). */
+    gelAdvanced?: boolean;
 }
 
 type PatchMode = 'rate' | 'total';
@@ -152,7 +153,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     onAddQuickDose,
     onDeleteQuickDose,
     events = [],
-    activeEngine = 'builtin',
+    gelAdvanced = false,
 }) => {
     const { t, lang } = useTranslation();
     const { showDialog } = useDialog();
@@ -160,7 +161,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const mode: DoseMode = modeOf(isTransmasc);
     const locale = LOCALE_MAP[lang] || 'en-US';
     const isEditingExisting = !!eventToEdit && !addMode;
-    const effectiveEngine: PkEngineId = mode === 'ftm' ? 'builtin' : activeEngine;
+    const showGelAdvanced = mode === 'mtf' && (gelAdvanced || Boolean(eventToEdit && hasAdvancedGelExtras(eventToEdit.extras)));
 
     // ——— Initial state, derived from the record being edited (if any) ———
     const initialDrug = useMemo<DrugDef>(() => {
@@ -626,7 +627,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         }
         if (route === Route.gel) {
             extras[ExtraKey.gelSite] = gelSite;
-            if (mode === 'mtf') {
+            if (showGelAdvanced) {
                 extras[ExtraKey.gelProductId] = gelProductId;
                 extras[ExtraKey.gelCoverage] = gelCoverage;
                 extras[ExtraKey.gelCoApplied] = gelCoApplied;
@@ -1000,7 +1001,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             ),
         });
 
-        if (mode === 'mtf' && effectiveEngine === 'transmtf') {
+        if (showGelAdvanced) {
             listEntries.push({
                 key: 'gel-product',
                 node: (
@@ -1017,6 +1018,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                 <button
                                     type="button"
                                     key={product.id}
+                                    data-m
                                     className={gelProductId === product.id ? 'on' : ''}
                                     onClick={() => setGelProductId(product.id)}
                                 >
@@ -1047,6 +1049,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                 <button
                                     type="button"
                                     key={key}
+                                    data-m
                                     className={gelCoverage === idx ? 'on' : ''}
                                     onClick={() => setGelCoverage(idx)}
                                 >
@@ -1074,6 +1077,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                 <button
                                     type="button"
                                     key={key}
+                                    data-m
                                     className={gelCoApplied === idx ? 'on' : ''}
                                     onClick={() => setGelCoApplied(idx)}
                                 >
@@ -1095,9 +1099,18 @@ const DoseForm: React.FC<DoseFormProps> = ({
                             <div className="s">{gelWashHours === 0 ? t('m3e.field.gel_wash_none') : t('m3e.field.gel_wash_after').replace('{n}', String(gelWashHours))}</div>
                         </div>
                         <div className="m3e-num">
-                            <button type="button" className="m3e-num-btn minus" onClick={() => setGelWashHours(v => Math.max(0, v - 1))}>−</button>
+                            <button type="button" className="m3e-num-btn minus" aria-label="-1h" onClick={() => setGelWashHours(v => Math.max(0, v - 1))}>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                                    <line x1="5" y1="12" x2="19" y2="12" />
+                                </svg>
+                            </button>
                             <span className="m3e-num-val">{gelWashHours === 0 ? '—' : `${gelWashHours}h`}</span>
-                            <button type="button" className="m3e-num-btn plus" onClick={() => setGelWashHours(v => Math.min(24, v + 1))}>+</button>
+                            <button type="button" className="m3e-num-btn plus" aria-label="+1h" onClick={() => setGelWashHours(v => Math.min(24, v + 1))}>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                                    <line x1="12" y1="5" x2="12" y2="19" />
+                                    <line x1="5" y1="12" x2="19" y2="12" />
+                                </svg>
+                            </button>
                         </div>
                     </div>
                 ),
@@ -1317,18 +1330,17 @@ const DoseForm: React.FC<DoseFormProps> = ({
     ));
 
     // The gel settings that follow the converter move into the left column when the
-    // converter is expanded on a wide screen. Under the default (builtin) PK model, the
-    // time row also flows left above the site selector to balance the columns. In the
-    // Transmtf engine the extra product/coverage/wash options already fill that column,
-    // so the time row remains at the top of the right column.
+    // converter is expanded on a wide screen. When advanced gel modeling is off, the
+    // time row also flows left above the site selector to balance the columns; when
+    // enabled, the extra product/coverage/wash options already fill that column.
     const flowLeft = desktopWide && route === Route.gel && gelRefExpanded;
     const flowLeftKeys = useMemo(() => {
         const keys = new Set(['gel-site', 'gel-product', 'gel-area', 'gel-co', 'gel-wash']);
-        if (effectiveEngine === 'builtin') {
+        if (!showGelAdvanced) {
             keys.add('time');
         }
         return keys;
-    }, [effectiveEngine]);
+    }, [showGelAdvanced]);
     const leftEntries = flowLeft ? listEntries.filter(entry => flowLeftKeys.has(entry.key)) : [];
     const rightEntries = flowLeft ? listEntries.filter(entry => !flowLeftKeys.has(entry.key)) : listEntries;
 

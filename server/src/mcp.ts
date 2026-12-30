@@ -175,8 +175,8 @@ const EXTRAS_DESCRIPTION =
   `gelWashAfterH for wash-off, plus concentrationMGmL and areaCM2 as direct values. ` +
   `patch: releaseRateUGPerDay, and patchWearH for planned wear hours. ` +
   `injection: vehicle 0 = oil, 1 = aqueous (EC only). ` +
-  `The gel detail beyond gelSite is read only by the Transmtf model — see the pkEngine ` +
-  `field in hrt_get_settings — and is stored either way, so it survives a model switch.`;
+  `The gel detail beyond gelSite (gelProductId, gelCoverage, gelCoApplied, gelWashAfterH, areaCM2) ` +
+  `is modeled directly by the built-in PK engine when present on a gel dose.`;
 
 const SAFETY_NOTE =
   'This is a pharmacokinetic estimate from a population model, not a laboratory measurement. ' +
@@ -585,21 +585,15 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
         'Body weight, HRT mode, calibration method and history window, timezone, PK parameter ' +
         'overrides, and `appState` — the web app\'s own settings bag.\n' +
         '\n' +
-        '`appState.settings.pkEngine` is which pharmacokinetic model the account has chosen: ' +
-        `'${PK_ENGINES[0]}' (the original, and the default) or '${PK_ENGINES[1]}'. ` +
-        'hrt_predict_levels runs that engine and reports which one it used in its `engine` ' +
-        'field — read that field, not the setting, when explaining a curve, because the choice ' +
-        'is overruled where the chosen engine cannot serve: a transmasc account or a ' +
-        'testosterone curve stays on the built-in engine. Read the setting when a question ' +
-        'turns on what the user picked, or to explain the difference between the two models. ' +
-        'It is **read-only over MCP**: switching models re-computes every past estimate, so the ' +
-        'choice is the account owner\'s to make in the app, not a side effect of a request. An ' +
-        `absent or unrecognised value means '${DEFAULT_PK_ENGINE}', which is also the default.\n` +
+        '`appState.settings.pkEngine` is a legacy engine field kept for compatibility; all curves ' +
+        `now run on '${DEFAULT_PK_ENGINE}' (reported in hrt_predict_levels' \`engine\` field), ` +
+        'with advanced gel modeling integrated natively. `appState.settings.gelAdvanced` controls ' +
+        'whether the app displays the extra gel fields (product, area, co-application, wash-off).\n' +
         '\n' +
         '`appState.settings.gelProducts` is the account\'s own gel catalogue: ids ≥ 1000, ' +
         'each with a name, concentration, application area and its own absorption rate ' +
-        'constants. A gel dose\'s `gelProductId` resolves against this list when the ' +
-        'Transmtf engine draws the curve, so read it when a user asks why two of their ' +
+        'constants. A gel dose\'s `gelProductId` resolves against this list directly in the ' +
+        'built-in engine when drawing the curve, so read it when a user asks why two of their ' +
         'own products curve differently — or why a product they expected is not there. ' +
         'A `gelProductId` with no matching entry falls back to the first preset ' +
         '(Oestrogel) rather than failing, which is a deliberate, silent behaviour.\n' +
@@ -786,18 +780,9 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
         'overrides are advanced — only set them if the user explicitly asks, and never guess a ' +
         'value.\n' +
         '\n' +
-        '`pk_params` applies to the **built-in** engine only. When `hrt_predict_levels` reports ' +
-        `engine: '${PK_ENGINES[1]}' the overrides are stored but not used, because that engine's ` +
-        'coefficients are internal model constants rather than the quantities this setting ' +
-        'edits. To have them take effect, the account must be on the built-in engine — say so ' +
-        'rather than reporting that the change took effect.\n' +
-        '\n' +
-        'The pharmacokinetic model itself (`appState.settings.pkEngine`, reported by ' +
-        'hrt_get_settings) is **not** writable here. Switching it re-computes every past ' +
-        'estimate from the same records, so it is a decision the user makes in the app while ' +
-        'looking at the curve; ask them to change it rather than looking for a parameter for it. ' +
-        'This does not reach the app\'s own display preferences either (language, theme, HRT ' +
-        'start date, re-check reminders); those are not agent-writable.',
+        '`pk_params` applies directly to the built-in PK engine (including doses with advanced ' +
+        'gel fields). Display preferences in `appState` (language, theme, HRT start date, ' +
+        're-check reminders, gelAdvanced, and legacy pkEngine) are managed in the app and not writable here.',
       inputSchema: {
         body_weight_kg: z.number().min(BODY_WEIGHT_KG_MIN).max(BODY_WEIGHT_KG_MAX).optional(),
         hrt_mode: z.enum(['transfem', 'transmasc']).optional(),

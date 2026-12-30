@@ -46,22 +46,8 @@ import {
   getDoseAdvisory,
   getHormoneLevelAdvisory,
   computeCalibrationPoints,
-  normalizePkEngine,
 } from '../../logic.ts';
-
-// The second engine, reused rather than copied. `src/pk/index.ts` is the app's own
-// adapter onto the vendored Transmtf model: it imports nothing at runtime from
-// `logic.ts` (types only), so pulling it into the server resolves `../pk`'s chunking
-// concern away and leaves one implementation of the vendor hand-off instead of a
-// server-side fork to keep in step. The client reaches it through a dynamic
-// `import()` only to keep it out of the first-visit bundle; a server has no such
-// budget, so a static import is the honest shape here.
-import {
-  runSimulation as vendorRunSimulation,
-  computeCalibration as vendorComputeCalibration,
-  canRunVendor,
-  withGelProductCatalogue,
-} from '../../src/pk/index.ts';
+import { withGelProductCatalogue } from '../../shared/gelModel.ts';
 
 import type {
   DoseEvent,
@@ -98,64 +84,45 @@ export function simulate(events: DoseEvent[], bodyWeightKG: number): SimulationR
   return runSimulation(events, bodyWeightKG);
 }
 
-/** What a curve is being drawn for, which is what decides whether Transmtf can serve it. */
+/** What a curve is being drawn for. */
 export interface CurveContext {
   analyte: 'e2' | 't';
   events: readonly DoseEvent[];
 }
 
 /**
- * Which engine actually computes a given curve.
+ * Which engine computes a given curve.
  *
- * The mirror of the app's `chooseEngine` (registry.ts), and deliberately the same
- * rules, because the whole point of this dispatch is that the server and the browser
- * must agree on what the user sees. The preference is an explicit choice, vetoed by
- * anything the chosen engine cannot do:
- *
- *   - a transfem account on Transmtf that no longer fits an E2 curve is still fine;
- *   - a **transmasc** account is kept on the built-in engine, because the vendored
- *     model has no testosterone at all and an empty curve reads as "no doses";
- *   - a **testosterone** curve is built-in-only for the same reason;
- *   - an event list naming a compound the engine does not model **and a curve depends
- *     on** (a T ester) refuses the lot rather than simulating a curve quietly missing a
- *     dose, via the adapter's own `canRunVendor`; a curveless compound such as
- *     spironolactone is skipped instead, so it does not veto the engine;
+ * The third-party Transmtf engine has been retired and its advanced gel modeling
+ * folded natively into the built-in engine (`logic.ts` + `shared/gelModel.ts`), so
+ * every curve runs on `'builtin'`. Legacy preferences (e.g. `'transmtf'`) normalize
+ * transparently to `'builtin'`.
  */
 export function engineForCurve(
-  preference: string | null | undefined,
-  isTransmasc: boolean,
-  ctx: CurveContext,
+  _preference: string | null | undefined,
+  _isTransmasc: boolean,
+  _ctx: CurveContext,
 ): PkEngineId {
-  if (isTransmasc || ctx.analyte === 't') return 'builtin';
-  if (normalizePkEngine(preference) !== 'transmtf') return 'builtin';
-  if (!canRunVendor(ctx.events)) return 'builtin';
-  return 'transmtf';
+  return 'builtin';
 }
 
 /**
- * Simulate under the chosen engine.
- *
- * The built-in engine runs `simulateWithParams`, so PK parameter overrides apply to
- * it. The vendored engine has no override surface — it simulates on its own
- * defaults — which is the honest answer: `hrt_update_settings`' PK overrides are
- * documented as tuning the built-in model, not as reaching into Transmtf.
+ * Simulate under the built-in engine with explicit PK overrides.
  */
 export function simulateForEngine(
-  engine: PkEngineId,
+  _engine: PkEngineId,
   events: DoseEvent[],
   bodyWeightKG: number,
   params: PKCustomParams,
 ): SimulationResult | null {
-  if (engine === 'transmtf') return vendorRunSimulation(events, bodyWeightKG);
   return simulateWithParams(events, bodyWeightKG, params);
 }
 
 /**
  * The account's own gel products, as the sealed settings bag carries them.
  *
- * Only the Transmtf engine reads them (a gel record's `gelProductId` ≥ 1000 resolves
- * against this list); the bag may hold anything a client wrote, so the returned value
- * is `unknown` — the engine's own sanitizer is what decides which entries are usable.
+ * A gel record's `gelProductId` ≥ 1000 resolves against this list at simulation
+ * time in `shared/gelModel.ts`. Validation lives with `sanitizeGelProducts`.
  */
 export function gelProductsOf(appState: Record<string, unknown> | null | undefined): unknown {
   const bag = appState as { settings?: { gelProducts?: unknown } } | null | undefined;
@@ -164,9 +131,9 @@ export function gelProductsOf(appState: Record<string, unknown> | null | undefin
 
 export { withGelProductCatalogue };
 
-/** Calibrate under the chosen engine, each with its own estimators. */
+/** Calibrate under the built-in engine. */
 export function calibrateForEngine(
-  engine: PkEngineId,
+  _engine: PkEngineId,
   baselineSim: SimulationResult | null,
   events: DoseEvent[],
   bodyWeightKG: number,
@@ -176,9 +143,6 @@ export function calibrateForEngine(
   params?: PKCustomParams,
   routeIsolation: boolean = true,
 ): CalibrationResult {
-  if (engine === 'transmtf') {
-    return vendorComputeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode, routeIsolation);
-  }
   return calibrate(baselineSim, events, bodyWeightKG, labs, method, historyMode, params, routeIsolation);
 }
 

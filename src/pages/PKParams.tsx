@@ -1,11 +1,11 @@
 import React, { useState, useCallback } from 'react';
 import Icon from '../components/Icon';
-import { RotateCcw, AlertTriangle, Info, Check } from '../icons';
+import { RotateCcw, AlertTriangle, Check } from '../icons';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useDialog } from '../contexts/DialogContext';
 import { Tooltip } from '../ui';
-import { PKCustomParams, DEFAULT_PK_PARAMS, type PkEngineId } from '../../logic';
-import { ConnectedButtonGroup, HeaderBack } from '../ui/proto';
+import { PKCustomParams, DEFAULT_PK_PARAMS } from '../../logic';
+import { HeaderBack } from '../ui/proto';
 import { Icon as SpriteIcon } from '../ui/SvgDefs';
 
 interface PKParamsPageProps {
@@ -13,8 +13,6 @@ interface PKParamsPageProps {
     onSave: (params: PKCustomParams) => void;
     onReset: () => void;
     onBack: () => void;
-    /** The engine actually in force (`engineInUse`), not the raw preference. */
-    engine: PkEngineId;
 }
 
 type SectionKey = 'e2_inj' | 'e2_oral_sl' | 'e2_gel' | 'e2_core' | 't_inj' | 't_other';
@@ -90,13 +88,9 @@ const SECTIONS: { key: SectionKey; titleKey: string; fields: FieldDef[] }[] = [
     },
 ];
 
-const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, onBack, engine }) => {
+const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, onBack }) => {
     const { t } = useTranslation();
     const { showDialog } = useDialog();
-
-    // The Transmtf engine cannot take these overrides, so the whole page is read-only
-    // while it is in force.
-    const disabled = engine === 'transmtf';
 
     const [draft, setDraft] = useState<PKCustomParams>(() =>
         pkParams ? { ...DEFAULT_PK_PARAMS, ...pkParams } : { ...DEFAULT_PK_PARAMS },
@@ -120,14 +114,12 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
     }, []);
 
     const handleSave = () => {
-        if (disabled) return;
         onSave(draft);
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
     };
 
     const handleReset = () => {
-        if (disabled) return;
         showDialog('confirm', t('pk.reset_confirm'), () => {
             setDraft({ ...DEFAULT_PK_PARAMS });
             onReset();
@@ -141,7 +133,6 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
     );
 
     const resetToDefault = () => {
-        if (disabled) return;
         const next = { ...DEFAULT_PK_PARAMS };
         setDraft(next);
         onSave(next);
@@ -165,7 +156,6 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
                             type="button"
                             className="btn-tonal"
                             onClick={resetToDefault}
-                            disabled={disabled}
                             style={{ padding: '6px 14px', fontSize: 12, borderRadius: 16, whiteSpace: 'nowrap', flexShrink: 0 }}
                         >
                             {t('action.reset')}
@@ -179,9 +169,9 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
                 )}
             </div>
 
-            <div className={`card`} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: disabled ? 'var(--sch)' : 'var(--warnc)', color: disabled ? 'var(--var)' : 'var(--onterc)' }}>
-                <Icon icon={disabled ? Info : AlertTriangle} size={18} />
-                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>{disabled ? t('pk.unsupported') : t('pk.warn')}</p>
+            <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--warnc)', color: 'var(--onterc)' }}>
+                <Icon icon={AlertTriangle} size={18} />
+                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>{t('pk.warn')}</p>
             </div>
 
             {SECTIONS.map(section => {
@@ -223,10 +213,9 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
                                         max={field.max}
                                         step={field.step}
                                         value={curVal}
-                                        disabled={disabled}
                                         onChange={e => updateField(field.key, e.target.value, field.min, field.max)}
                                         className="num-pill tabular-nums"
-                                        style={{ width: 96, opacity: disabled ? .4 : 1 }}
+                                        style={{ width: 96 }}
                                     />
                                 </div>
                             );
@@ -235,11 +224,11 @@ const PKParamsPage: React.FC<PKParamsPageProps> = ({ pkParams, onSave, onReset, 
                 );
             })}
 
-            <button type="button" onClick={handleSave} disabled={disabled} className="btn" style={{ height: 52, opacity: disabled ? .4 : 1 }}>
+            <button type="button" onClick={handleSave} className="btn" style={{ height: 52 }}>
                 <Icon icon={Check} size={18} />
                 {saved ? t('pk.saved') : t('btn.save')}
             </button>
-            <button type="button" onClick={handleReset} disabled={disabled} className="btn danger-wide" style={{ marginTop: 0, opacity: disabled ? .4 : 1 }}>
+            <button type="button" onClick={handleReset} className="btn danger-wide" style={{ marginTop: 0 }}>
                 <Icon icon={RotateCcw} size={19} />
                 {t('pk.reset')}
             </button>

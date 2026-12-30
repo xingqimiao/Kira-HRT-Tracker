@@ -21,8 +21,7 @@ independent implementation in [`src/pk/kernels.ts`](src/pk/kernels.ts), written 
 2026-10-23 from the compartment initial-value problem: the coefficients are solved
 from `x(0)`, `x'(0)` and `x''(0)`, and repeated rates are handled as exact confluent
 bases (`t·e^{-μt}`, `t²·e^{-μt}`) rather than by nudging the rates apart. The same
-module replaced the copies that had lived in `logic.ts` and in
-`src/pk/vendor/{pk,mipd,personalModel}.ts`. The rewrite is checked against the
+module replaced the copies that had lived in `logic.ts`. The rewrite is checked against the
 previous numbers and against RK4 integration of the same ODEs; the harness lives in
 `E:\HRT_others\pk-clean-room`.
 
@@ -102,14 +101,14 @@ Android application itself is not bundled here.
 
 ---
 
-## Transmtf pharmacokinetic engine
+## Transmtf backup format & gel parameter reference
 
-A second pharmacokinetic engine, offered alongside the model above and selected in
-Settings. It descends from the same upstream project (its README credits
-`HRT-Recorder-PKcomponent-Test` for the model) and extends it into a fuller engine:
-three-compartment gel cascades, two-part depot injection kinetics, sublingual
-absorption tiers, EU depot flip-flop kinetics, CPA and bicalutamide models, and a
-Bayesian / EKF personal calibration layer.
+This project supports importing JSON backups exported from Transmtf HRT Tracker
+(`src/utils/backup/foreignImport.ts`), including custom gel product catalogues. The
+former vendored Transmtf PK engine (`src/pk/vendor/*`) was retired and removed;
+opt-in advanced gel modeling (product formulation presets, areal dose density
+saturation, co-application, and early wash-off) is implemented natively inside the
+built-in engine (`shared/gelModel.ts` + `logic.ts`).
 
 Source:
 https://github.com/TransmtfTeam/Transmtf-HRT-Tracker
@@ -121,24 +120,6 @@ MIT License
 
 Copyright (c) 2025 Transmtf Team
 ```
-
-MIT permits reuse with attribution, which this section records. Unlike the model
-above it, this one declares its licence in the repository itself, so the permission
-rests on that file rather than on a private exchange.
-
-**Local modification.** The engine is no longer byte-for-byte upstream. On 2026-10-23
-the closed-form kernels inside `src/pk/vendor/pk.ts`, `mipd.ts` and
-`personalModel.ts` were replaced with calls into
-[`src/pk/kernels.ts`](src/pk/kernels.ts), for the licensing reason given above. The
-replaced expressions were the only part of the vendored tree that came from the
-unlicensed upstream model; everything else is Transmtf's MIT code. The public names
-`_analytic3C` and `oneCompAmount` are kept as thin wrappers so upstream call sites
-did not have to change. Two small numeric differences follow: at coincident rates the
-kernels now return the exact limit instead of zero, and at nearly-coincident rates
-they solve the confluent case instead of nudging the rates apart.
-
-The engine is a **lazy-loaded** module, so it is not part of the first visit's
-download; it is fetched when a reader selects it.
 
 ---
 

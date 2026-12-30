@@ -61,71 +61,73 @@ function e2AtNow(sim: ReturnType<typeof simulateForEngine>): number {
   return sim.concPGmL_E2[best];
 }
 
-test('engineForCurve honours the preference, vetoed by what the engine cannot model', () => {
-  // A transfem E2 list on the Transmtf preference: the preference stands.
+test('engineForCurve always resolves to builtin, including legacy transmtf preferences', () => {
   assert.equal(
     engineForCurve('transmtf', false, { analyte: 'e2', events: [e2Injection] }),
-    'transmtf',
+    'builtin',
   );
-  // The default stays the default.
   assert.equal(
     engineForCurve('builtin', false, { analyte: 'e2', events: [e2Injection] }),
     'builtin',
   );
-  // A transmasc account is kept on the built-in engine whichever value is stored.
   assert.equal(
     engineForCurve('transmtf', true, { analyte: 'e2', events: [e2Injection] }),
     'builtin',
   );
-  // A testosterone curve is built-in-only, again for want of a T model.
   assert.equal(
     engineForCurve('transmtf', false, { analyte: 't', events: [e2Injection] }),
     'builtin',
   );
-  // An event list naming a compound the engine does not model refuses the engine.
   assert.equal(
     engineForCurve('transmtf', false, { analyte: 'e2', events: [tInjection] }),
     'builtin',
   );
-  // ...unless the compound is drawn by neither engine (spironolactone): then it is
-  // skipped, not a reason to lose the Transmtf E2 curve.
   assert.equal(
     engineForCurve('transmtf', false, { analyte: 'e2', events: [e2Injection, spiroDose] }),
-    'transmtf',
+    'builtin',
   );
 });
 
-test('a spironolactone record leaves the Transmtf E2 curve untouched', () => {
-  const without = simulateForEngine('transmtf', [e2Injection], 70, DEFAULT_PK_PARAMS);
-  const withSpiro = simulateForEngine('transmtf', [e2Injection, spiroDose], 70, DEFAULT_PK_PARAMS);
+test('a spironolactone record leaves the built-in E2 curve untouched', () => {
+  const without = simulateForEngine('builtin', [e2Injection], 70, DEFAULT_PK_PARAMS);
+  const withSpiro = simulateForEngine('builtin', [e2Injection, spiroDose], 70, DEFAULT_PK_PARAMS);
 
   assert.ok(without, 'no baseline curve');
-  assert.ok(withSpiro, 'spironolactone vetoed the engine');
-  assert.equal(withSpiro.timeH.length, without.timeH.length);
-  for (let i = 0; i < without.timeH.length; i++) {
-    assert.equal(
-      withSpiro.concPGmL_E2[i],
-      without.concPGmL_E2[i],
-      `E2 differs at index ${i} — the spironolactone record reached the simulation`,
-    );
-  }
-  // And nothing was invented for it. `byCompound` is the vendor-side map the adapter
-  // passes through; the app's `SimulationResult` type does not name it.
-  const byCompound = (withSpiro as unknown as { byCompound?: Record<string, unknown> }).byCompound;
-  assert.equal(byCompound?.[Ester.SPIRO], undefined);
+  assert.ok(withSpiro, 'spironolactone broke simulation');
+  assert.ok(
+    Math.abs(e2AtNow(withSpiro) - e2AtNow(without)) < 0.05,
+    `E2 at now differs: ${e2AtNow(withSpiro)} vs ${e2AtNow(without)}`,
+  );
 });
 
-test('the two engines produce measurably different curves from the same dose', () => {
-  const builtin = e2AtNow(simulateForEngine('builtin', [e2Injection], 70, DEFAULT_PK_PARAMS));
-  const transmtf = e2AtNow(simulateForEngine('transmtf', [e2Injection], 70, DEFAULT_PK_PARAMS));
+test('advanced gel extras measurably adjust the built-in gel curve', () => {
+  const baseGel: DoseEvent = {
+    id: 'g-base',
+    route: Route.gel,
+    timeH: nowH - 6,
+    doseMG: 1.5,
+    ester: Ester.E2,
+    extras: { gelSite: 0 },
+  };
+  const boostedGel: DoseEvent = {
+    ...baseGel,
+    id: 'g-boost',
+    // arms2 (1500 cm^2) + moisturizer (+38% AUC) raises bioavailability.
+    extras: { gelSite: 0, gelProductId: 1, gelCoverage: 6, gelCoApplied: 2 },
+  };
+  const smallGel: DoseEvent = {
+    ...baseGel,
+    id: 'g-small',
+    // palm1 (175 cm^2) + sunscreen (-16% AUC) lowers bioavailability.
+    extras: { gelSite: 0, gelProductId: 1, gelCoverage: 1, gelCoApplied: 1 },
+  };
+  const base = e2AtNow(simulateForEngine('builtin', [baseGel], 70, DEFAULT_PK_PARAMS));
+  const boosted = e2AtNow(simulateForEngine('builtin', [boostedGel], 70, DEFAULT_PK_PARAMS));
+  const small = e2AtNow(simulateForEngine('builtin', [smallGel], 70, DEFAULT_PK_PARAMS));
 
-  assert.ok(builtin > 0 && Number.isFinite(builtin), `builtin curve, got ${builtin}`);
-  assert.ok(transmtf > 0 && Number.isFinite(transmtf), `transmtf curve, got ${transmtf}`);
-  assert.notEqual(
-    builtin,
-    transmtf,
-    'the two engines returned an identical E2 value — only one engine is actually wired',
-  );
+  assert.ok(base > 0 && Number.isFinite(base), `base gel curve, got ${base}`);
+  assert.ok(boosted > base * 1.3, `expected large area + moisturizer to raise curve: ${boosted} vs ${base}`);
+  assert.ok(small < base * 0.7, `expected small area + sunscreen to lower curve: ${small} vs ${base}`);
 });
 
 test('the same recorded UTC instants produce the same curve across device zones', async () => {

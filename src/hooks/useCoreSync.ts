@@ -197,8 +197,8 @@ interface Options {
   recheckIntervals: unknown;
   /** The lab-scan OCR model tier — see `OcrModelTier`. */
   ocrModelTier: unknown;
-  /** The chosen PK engine — included so a change schedules a sync. */
-  pkEngine: unknown;
+  /** Opt-in advanced gel modeling — included so a toggle schedules a sync. */
+  gelAdvanced: unknown;
   /** Global UI preferences tracked directly so sync triggers without waiting for post-render storage effects. */
   theme?: unknown;
   keyColor?: unknown;
@@ -237,7 +237,7 @@ export const useCoreSync = ({
   hrtStartDate,
   recheckIntervals,
   ocrModelTier,
-  pkEngine,
+  gelAdvanced,
   theme,
   keyColor,
   chartStyle,
@@ -721,7 +721,7 @@ export const useCoreSync = ({
   const localFingerprint = JSON.stringify([
     events, labResults, doseTemplates, journal, quickDoses, weight, pkParams, medPlan, inactiveImportRevision,
     readAppSettings(), calibrationMethod, calibrationHistoryMode, calibrationRouteIsolation,
-    aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, pkEngine,
+    aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, gelAdvanced,
     theme, keyColor, chartStyle, readingDecimals, hideAA, mode,
   ]);
   useEffect(() => {

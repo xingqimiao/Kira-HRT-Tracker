@@ -6,6 +6,12 @@ import {
 } from './src/pk/kernels.ts';
 import { decompressGzipText } from './src/utils/backup/boundedDecompression.ts';
 import { dayKeyIn as dayKeyInZone, isTimeZone } from './shared/timezone.ts';
+import {
+    gelWashedCentralAmount,
+    hasAdvancedGelExtras,
+    resolveAdvancedGelBioFactor,
+    resolveAdvancedGelK1,
+} from './shared/gelModel.ts';
 
 // --- Types & Enums ---
 
@@ -137,8 +143,7 @@ export enum ExtraKey {
     // The built-in engine models gel from dose and site alone. These four record
     // what the Transmtf engine additionally needs, and they are written whichever
     // engine is selected — a record must not mean different things depending on a
-    // setting that can change later. The built-in engine ignores them.
-    //
+    // Advanced estradiol gel modifiers (opt-in in Settings -> Algorithm & model).
     // All numbers, including the product: the catalogue's ids are numbers (presets
     // 1..5, user products from 1000), which is what keeps `extras` a numeric bag.
     /** Which gel product was applied — an id into the product catalogue below. */
@@ -1254,34 +1259,21 @@ export function normalizeCalibrationMethod(raw: string | null | undefined): Cali
 }
 
 /**
- * Which pharmacokinetic engine computes the curve.
+ * Pharmacokinetic engine identifier.
  *
- *  - `builtin`  : the long-standing model in this file. The default.
- *  - `transmtf` : the Transmtf engine (`src/pk/`), added as an alternative. It models
- *                 estradiol esters and the anti-androgens only — no testosterone — so
- *                 a transmasc account stays on `builtin` whichever value is stored.
- *                 See `src/engine/registry.ts` for that rule and for the lazy load.
- *
- * A union with two real members, both meaningful: this is a choice, not a single
- * valid value. Kept here rather than in the registry because a stored or synced
- * preference has to be normalised before it can be trusted, and every other such
- * normaliser lives in this file.
+ * Kept for backwards compatibility with previously synced account settings
+ * (`pkEngine: 'transmtf'`). All accounts now simulate on the unified built-in
+ * engine (with opt-in advanced gel modeling in `shared/gelModel.ts`).
  */
-export type PkEngineId = 'builtin' | 'transmtf';
+export type PkEngineId = 'builtin';
 
-export const PK_ENGINES: readonly PkEngineId[] = ['builtin', 'transmtf'];
+export const PK_ENGINES: readonly PkEngineId[] = ['builtin'];
 
 export const DEFAULT_PK_ENGINE: PkEngineId = 'builtin';
 
-/**
- * Coerce a stored or synced engine id.
- *
- * Positive match, like `normalizeOcrModelTier`: anything unrecognised — including a
- * value a future build adds and this one does not know — becomes the default rather
- * than being trusted into the engine selection.
- */
-export function normalizePkEngine(raw: string | null | undefined): PkEngineId {
-    return raw === 'transmtf' ? 'transmtf' : DEFAULT_PK_ENGINE;
+/** Coerce any stored or synced engine id to the unified built-in engine. */
+export function normalizePkEngine(_raw?: string | null): PkEngineId {
+    return DEFAULT_PK_ENGINE;
 }
 
 /** A single measured-vs-model comparison derived from one E2 lab result. */
@@ -3230,7 +3222,8 @@ function _getTInjFF(ester: Ester): number {
 export function getBioavailabilityMultiplier(
     route: Route,
     ester: Ester,
-    extras: Partial<Record<ExtraKey, number>> = {}
+    extras: Partial<Record<ExtraKey, number>> = {},
+    doseMG: number = 1.5,
 ): number {
     // Spironolactone is not absorbed as anything this model tracks, on any route.
     // CPA deliberately does NOT take this branch: it is simulated with its own
@@ -3296,7 +3289,8 @@ export function getBioavailabilityMultiplier(
             const siteIdx = Math.min(GEL_SITE_ORDER.length - 1, Math.max(0, Math.round(extras[ExtraKey.gelSite] ?? 0)));
             const siteKey = GEL_SITE_ORDER[siteIdx] as GelSite;
             const bio = _getGelBio(siteKey);
-            return bio * mwFactor;
+            const advFactor = resolveAdvancedGelBioFactor(extras, doseMG, siteKey === GelSite.scrotal);
+            return bio * advFactor * mwFactor;
         }
         case Route.patchApply:
             return 1.0 * mwFactor;
@@ -3439,8 +3433,8 @@ function resolveParams(event: DoseEvent): PKParams {
         }
 
         case Route.gel: {
-            const F = getBioavailabilityMultiplier(Route.gel, event.ester, extras);
-            const k1 = _activePKParams.e2_gel_k1;
+            const F = getBioavailabilityMultiplier(Route.gel, event.ester, extras, event.doseMG);
+            const k1 = resolveAdvancedGelK1(extras, _activePKParams.e2_gel_k1);
             return { Frac_fast: 1.0, k1_fast: k1, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh: 0, F_fast: F, F_slow: F };
         }
 
@@ -3627,7 +3621,23 @@ class PrecomputedEventModel {
                         absorbedThenEliminated(tau, doseSlow, params.F, params.k1_slow, params.k3);
                 };
                 break;
-            case Route.gel:
+            case Route.gel: {
+                const washH = !isTestosteroneEster(event.ester) ? event.extras?.[ExtraKey.gelWashAfterH] : undefined;
+                if (typeof washH === 'number' && Number.isFinite(washH) && washH > 0 && hasAdvancedGelExtras(event.extras)) {
+                    this.model = (timeH: number) => {
+                        const tau = timeH - startTime;
+                        if (tau < 0) return 0;
+                        return gelWashedCentralAmount(tau, dose, params.F, params.k1_fast, params.k3, washH);
+                    };
+                } else {
+                    this.model = (timeH: number) => {
+                        const tau = timeH - startTime;
+                        if (tau < 0) return 0;
+                        return absorbedThenEliminated(tau, dose, params.F, params.k1_fast, params.k3);
+                    };
+                }
+                break;
+            }
             case Route.oral:
             case Route.nasal:
                 this.model = (timeH: number) => {

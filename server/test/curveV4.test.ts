@@ -164,12 +164,12 @@ async function seedAccount(opts: {
     return { token, client, now, doses, labs };
 }
 
-/** Recompute the client curve for the same records. */
+/** Recompute the client curve for the same records using the built-in engine. */
 async function clientCurve(
     doses: Array<{ at: number; dose: number }>,
     labs: Array<{ at: number; value: number; unit?: 'pg/ml'; analyte?: 'E2' | 'T' | 'unknown' }>,
 ) {
-    const web = await import('../../src/pk/index.ts');
+    const web = await import('../../logic.ts');
     const events = doses.map((d, i) => ({
         id: `d${i}`,
         route: Route.oral,
@@ -207,7 +207,7 @@ test('with baseline: backend curve equals client curve, including the low tail',
     const a = await seedAccount({ withBaseline: true, includeLegacyUnknown: true });
     try {
         const pred = await predict(a.client);
-        assert.equal(pred.engine, 'transmtf', 'the stored preference reached the real engine');
+        assert.equal(pred.engine, 'builtin', 'legacy transmtf preference normalizes to builtin');
         assert.equal(pred.calibration.labs, 3, 'n reports the three post-dose labs');
         assert.equal(pred.calibration.nBaseline, 1, 'one pre-dose background draw');
         assert.equal(pred.calibration.nUnknown, 1, 'the legacy no-analyte row is reported');
@@ -249,7 +249,7 @@ test('without baseline: backend and client agree, and the low tail does not inve
     const b = await seedAccount({ withBaseline: false, includeLegacyUnknown: true });
     try {
         const pred = await predict(b.client);
-        assert.equal(pred.engine, 'transmtf');
+        assert.equal(pred.engine, 'builtin');
         assert.equal(pred.calibration.labs, 3);
         assert.equal(pred.calibration.nBaseline, 0);
         assert.equal(pred.calibration.nUnknown, 1);
@@ -285,7 +285,7 @@ test('baseline median resists an outlier and stays stable over a long history', 
     });
     try {
         const pred = await predict(c.client, { from_days: 90, to_days: 0, points: 800 });
-        assert.equal(pred.engine, 'transmtf');
+        assert.equal(pred.engine, 'builtin');
         assert.equal(pred.calibration.labs, 3);
         assert.equal(pred.calibration.nBaseline, 3);
         assert.equal(pred.calibration.nUnknown, 0);
