@@ -3260,8 +3260,9 @@ export function getBioavailabilityMultiplier(
                 // Oyama t-nasal.ts: Natesto nasal testosterone gel (~8% bioavailability)
                 return 0.08 * mwFactor;
             case Route.pellet:
-                // Subcutaneous pellet bypasses first-pass metabolism
-                return 1.0 * mwFactor;
+                // Subcutaneous testosterone pellet (Handelsman 1990 JCEM; Kaminetsky 2011 J Sex Med):
+                // ~85% systemic bioavailability (bypasses first-pass metabolism with minor local encapsulation).
+                return 0.85 * mwFactor;
             case Route.patchRemove:
             default:
                 return 0;
@@ -3303,24 +3304,13 @@ export function getBioavailabilityMultiplier(
             // Aerodiol 17β-estradiol nasal spray (Devissaguet 1999; Kuhl 2005): ~25% bioavailability
             return 0.25 * mwFactor;
         case Route.pellet:
-            // Subcutaneous estradiol pellet (Stanczyk 1988; Kuhl 2005): 100% systemic release
-            return 1.0 * mwFactor;
+            // Subcutaneous estradiol pellet (Thom 1981; Lobo 1980; Stanczyk 1988; CLARA):
+            // ~85% systemic bioavailability (bypasses first-pass metabolism with minor local encapsulation).
+            return 0.85 * mwFactor;
         case Route.patchRemove:
         default:
             return 0;
     }
-}
-
-// --- Subcutaneous Pellet Dissolution Window ---
-// E2 pellets (Stanczyk 1988; Kuhl 2005): ~180 days (4320 h) near-zero-order dissolution.
-// T pellets (Handelsman 1990 / Oyama pellet.ts): 0.65%/day -> ~153.85 days (3692.3 h).
-const E2_PELLET_RELEASE_HOURS = 180 * 24;
-const T_PELLET_RELEASE_HOURS = (1 / 0.0065) * 24;
-
-function resolvePelletWearH(event: DoseEvent, isT: boolean): number {
-    const planned = event.extras?.[ExtraKey.patchWearH];
-    if (typeof planned === 'number' && Number.isFinite(planned) && planned > 0) return planned;
-    return isT ? T_PELLET_RELEASE_HOURS : E2_PELLET_RELEASE_HOURS;
 }
 
 // --- Math Models ---
@@ -3389,10 +3379,13 @@ function resolveParams(event: DoseEvent): PKParams {
                 return { Frac_fast: 1.0, k1_fast: 2.0, k1_slow: 0, k2: 0, k3: tK3, F, rateMGh: 0, F_fast: F, F_slow: F };
             }
             case Route.pellet: {
+                // Subcutaneous testosterone pellet (Handelsman 1990 JCEM; Kaminetsky 2011 J Sex Med; Testopel):
+                // Dissolution-limited depot with apparent t1/2 ~76d (k1 = 0.00038 /h, matching Handelsman's
+                // ~2.5-month absorption half-duration) and subcutaneous diffusion (k2 = 0.06 /h -> Tmax ~3.5 d).
+                // At 60 kg: 600 mg peaks ~625 ng/dL (1 mo ~487, 3 mo ~282); 750 mg peaks ~781 ng/dL (3 mo ~353).
+                // At 70 kg: 750 mg peaks ~670 ng/dL (3 mo ~302); 900 mg peaks ~804 ng/dL (3 mo ~363).
                 const F = getBioavailabilityMultiplier(Route.pellet, event.ester, extras);
-                const wearH = resolvePelletWearH(event, true);
-                const rateMGh = wearH > 0 ? (event.doseMG / wearH) * F : 0;
-                return { Frac_fast: 1.0, k1_fast: 0, k1_slow: 0, k2: 0, k3: tK3, F, rateMGh, F_fast: F, F_slow: F };
+                return { Frac_fast: 1.0, k1_fast: 0.00038, k1_slow: 0, k2: 0.06, k3: tK3, F, rateMGh: 0, F_fast: F, F_slow: F };
             }
             case Route.patchRemove:
                 return { Frac_fast: 0, k1_fast: 0, k1_slow: 0, k2: 0, k3: tK3, F: 0, rateMGh: 0, F_fast: 0, F_slow: 0 };
@@ -3474,11 +3467,12 @@ function resolveParams(event: DoseEvent): PKParams {
         }
 
         case Route.pellet: {
-            // Subcutaneous estradiol pellet: near-zero-order dissolution over ~180 days (4320 h)
+            // Subcutaneous estradiol pellet (Thom 1981, Lobo 1980, Stanczyk 1988, CLARA, Transfemscience):
+            // Prolonged dissolution-limited depot: apparent t1/2 ~240d (k1 = 0.00012 /h, ~5776 h)
+            // with gradual subcutaneous diffusion (k2 = 0.08 /h -> Tmax ~3.4 days, matching CLARA 75.6 h).
+            // At 60 kg: 50 mg peaks ~104 pg/mL (6-mo mean ~82); 100 mg peaks ~207 pg/mL (6-mo mean ~163).
             const F = getBioavailabilityMultiplier(Route.pellet, event.ester, extras);
-            const wearH = resolvePelletWearH(event, false);
-            const rateMGh = wearH > 0 ? (event.doseMG / wearH) * F : 0;
-            return { Frac_fast: 1.0, k1_fast: 0, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh, F_fast: F, F_slow: F };
+            return { Frac_fast: 1.0, k1_fast: 0.00012, k1_slow: 0, k2: 0.08, k3: defaultK3, F, rateMGh: 0, F_fast: F, F_slow: F };
         }
 
         case Route.patchRemove:
@@ -3681,11 +3675,11 @@ class PrecomputedEventModel {
                 };
                 break;
             case Route.pellet: {
-                const pelletWearH = resolvePelletWearH(event, isTestosteroneEster(event.ester));
+                // Subcutaneous pellet (E2 and T): 3-compartment dissolution -> subcutaneous tissue -> plasma
                 this.model = (timeH: number) => {
                     const tau = timeH - startTime;
                     if (tau < 0) return 0;
-                    return patchAmount(tau, dose, params.F, params.rateMGh, 0, params.k3, pelletWearH);
+                    return sequentialChainAmount(tau, dose, params.F, params.k1_fast, params.k2, params.k3);
                 };
                 break;
             }
@@ -3713,11 +3707,6 @@ function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvents: Dose
     if (event.route === Route.patchApply) {
         const wearH = resolvePatchWearH(event, allEvents);
         if (wearH >= Number.MAX_VALUE) return Infinity; // Worn indefinitely, always contributes
-        const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
-        return wearH + decayH;
-    }
-    if (event.route === Route.pellet) {
-        const wearH = resolvePelletWearH(event, isTestosteroneEster(event.ester));
         const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
         return wearH + decayH;
     }

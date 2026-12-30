@@ -93,6 +93,8 @@ const ROUTE_ICON_ID: Record<string, string> = {
     injection: 'syr',
     patchApply: 'patch',
     patchRemove: 'peel',
+    nasal: 'nasal',
+    pellet: 'pellet',
 };
 
 /**

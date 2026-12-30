@@ -1433,6 +1433,8 @@ const PACK: LangPack = {
     "m3e.drug.FIN": "非那雄胺",
     "m3e.drug.DUT": "度他雄胺",
     "m3e.drug.T_GEL": "未酯化睾酮凝胶",
+    "m3e.drug.T_NASAL": "睾酮鼻凝胶",
+    "m3e.drug.T_PELLET": "睾酮植入体",
     "m3e.drug.TU_INJ": "十一酸睾酮注射液",
     "m3e.drug.TU_CAP": "十一酸睾酮软胶囊",
     "m3e.drug.MPA": "醋酸甲羟孕酮",

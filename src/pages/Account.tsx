@@ -11,7 +11,7 @@ import {
     UserCircle,
     X,
 } from '../icons';
-import { M3LoadingIndicator } from '@alerix/m3-loading-indicator/react';
+import { M3ELoading } from '../ui';
 import CoreAuthForm from '../components/CoreAuthForm';
 import { TimePage } from '../components/TimePage';
 import { useTranslation } from '../contexts/LanguageContext';
@@ -337,7 +337,7 @@ const Account: React.FC<AccountProps> = ({
 
             {session.restoring ? (
                 <div className="hrow" style={{ justifyContent: 'center', padding: '64px 0' }}>
-                    <M3LoadingIndicator size={22} color="var(--pri)" />
+                    <M3ELoading size={28} contained />
                 </div>
             ) : session.isSignedIn ? (
                 <div className="d-grid">

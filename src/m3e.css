@@ -782,23 +782,25 @@ m3e-snackbar::part(container){background:var(--sch);color:var(--on);border-radiu
 /* The mobile surface covers the viewport by itself; the prototype's mobile
    container transform has no scrim. */
 body:not(.desktop) .m3e-ct-scrim{display:none}
+/* Shared MD3E accordion collapse: smooth 0fr -> 1fr spring without abrupt table jumps. */
+.m3e-collapse{display:grid;grid-template-rows:0fr;opacity:0;overflow-anchor:none;transition:grid-template-rows .32s var(--spring-settled),opacity .22s var(--spring-effects)}
+.m3e-collapse.open{grid-template-rows:1fr;opacity:1}
+.m3e-collapse>.m3e-collapse-inner{min-height:0;overflow:hidden}
+
 .m3e-ct{
   position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;
-  /* Full-screen surfaces paint their own background behind the system bars, but
-     their content must stop at them. The padding lives on the surface, not on
-     the inner column, so the background still reaches the screen edge. */
-  padding:max(env(safe-area-inset-top,0px),var(--app-safe-top,0px)) 0 max(env(safe-area-inset-bottom,0px),var(--app-safe-bottom,0px));
+  padding:0;
   background:var(--ct-bg,var(--pric));color:var(--on);
-  clip-path:var(--ct,inset(0px round 0px));
+  clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
   transform:translate3d(0,0,0);
   backface-visibility:hidden;
   /* Emphasized decelerate: fast away from the trigger, a long soft landing. */
   transition:clip-path .72s cubic-bezier(.05,.7,.1,1),background-color .4s ease .08s;
   will-change:clip-path,transform;
 }
-.m3e-ct.open{background:var(--bg);clip-path:inset(0px round 0px)}
+.m3e-ct.open{background:var(--bg);clip-path:inset(0px 0px 0px 0px round 0px)}
 .m3e-ct.out{
-  background:var(--ct-bg,var(--pric));clip-path:var(--ct,inset(0px round 0px));
+  background:var(--ct-bg,var(--pric));clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
   /* Emphasized decelerate, the same easing as the entrance: the surface
      leaves full screen at full speed and lands softly on its trigger. The
      colour change is delayed just past the content fade so the screen never
@@ -811,6 +813,11 @@ body:not(.desktop) .m3e-ct-scrim{display:none}
 .m3e-ct-return-hit{position:fixed;z-index:31;border:0;padding:0;background:transparent;cursor:pointer}
 .m3e-ct-inner{
   position:relative;z-index:1;flex:1;min-height:0;display:flex;flex-direction:column;
+  /* Safe-area padding lives on `.m3e-ct-inner` (with its static `var(--bg)`) so
+     the background covers behind system bars edge-to-edge while `.m3e-ct` keeps
+     its static trigger colour with zero per-frame background repaints. */
+  box-sizing:border-box;
+  padding:max(env(safe-area-inset-top,0px),var(--app-safe-top,0px)) 0 max(env(safe-area-inset-bottom,0px),var(--app-safe-bottom,0px));
   background:var(--bg);height:100%;
   opacity:0;transform:translate3d(0,10px,0);
   transition:opacity .12s ease,transform .12s ease;
@@ -837,14 +844,14 @@ body.desktop .m3e-ct-scrim{display:none}
 body.desktop .m3e-ct{
   inset:0;width:100%;height:100%;
   border-radius:0;box-shadow:none;border:0;
-  clip-path:var(--ct,inset(0px round 0px));
+  clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
   background:var(--ct-bg,var(--pric));
   opacity:1;transform:none;
   transition:clip-path .72s cubic-bezier(.05,.7,.1,1),background-color .4s ease .08s;
 }
-body.desktop .m3e-ct.open{clip-path:inset(0px round 0px);background:var(--bg);transform:none;opacity:1}
+body.desktop .m3e-ct.open{clip-path:inset(0px 0px 0px 0px round 0px);background:var(--bg);transform:none;opacity:1}
 body.desktop .m3e-ct.out{
-  clip-path:var(--ct,inset(0px round 0px));background:var(--ct-bg,var(--pric));opacity:1;transform:none;
+  clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));background:var(--ct-bg,var(--pric));opacity:1;transform:none;
   transition:clip-path .4s cubic-bezier(.05,.7,.1,1),background-color .16s ease .12s;
 }
 body.desktop .m3e-ct-inner{height:100%}

@@ -95,7 +95,6 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
         { id: 'EU', cat: 'hrt', route: Route.injection, ester: Ester.EU, nameKey: 'pill.ester.EU', abbr: 'EU', presets: [10, 40], step: 10, def: 40, curve: true },
         { id: 'E2_PATCH', cat: 'hrt', route: Route.patchApply, ester: Ester.E2, nameKey: 'm3e.drug.E2_PATCH', presets: [50, 100, 150, 200], step: 25, def: 100, curve: true },
         { id: 'E2_PEEL', cat: 'hrt', route: Route.patchRemove, ester: Ester.E2, nameKey: 'm3e.drug.E2_PEEL', presets: [], step: 0, def: 0, noDose: true },
-        { id: 'E2_NASAL', cat: 'hrt', route: Route.nasal, ester: Ester.E2, nameKey: 'm3e.drug.E2_NASAL', presets: [0.15, 0.3, 0.6], step: 0.15, def: 0.3, curve: true },
         { id: 'E2_PELLET', cat: 'hrt', route: Route.pellet, ester: Ester.E2, nameKey: 'm3e.drug.E2_PELLET', presets: [25, 50, 100], step: 25, def: 50, curve: true },
         // ——— 抗雄 ———
         { id: 'CPA', cat: 'aa', route: Route.oral, ester: Ester.CPA, nameKey: 'm3e.drug.CPA', abbr: 'CPA', presets: [6.25, 12.5], step: 6.25, def: 12.5, max: 100 },
@@ -119,6 +118,8 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
         { id: 'TE', cat: 'hrt', route: Route.injection, ester: Ester.TE, nameKey: 'pill.ester.TE', abbr: 'TE', presets: [250], step: 125, def: 250, equiv: 't', curve: true },
         { id: 'TU', cat: 'hrt', route: Route.injection, ester: Ester.TU, nameKey: 'm3e.drug.TU_INJ', abbr: 'TU', presets: [250, 1000], step: 250, def: 250, equiv: 't', curve: true },
         { id: 'TU_CAP', cat: 'hrt', route: Route.oral, ester: Ester.TU, nameKey: 'm3e.drug.TU_CAP', presets: [40, 80], step: 40, def: 40, noCurveReasonKey: 'm3e.note.tu_capsule' },
+        { id: 'T_NASAL', cat: 'hrt', route: Route.nasal, ester: Ester.T, nameKey: 'm3e.drug.T_NASAL', abbr: 'T', presets: [5.5, 11], step: 5.5, def: 11, curve: true },
+        { id: 'T_PELLET', cat: 'hrt', route: Route.pellet, ester: Ester.T, nameKey: 'm3e.drug.T_PELLET', abbr: 'T', presets: [300, 450, 600, 750], step: 75, def: 600, curve: true },
         // ——— 周期管理 (MPA is transmasc-only) ———
         { id: 'MPA_FTM', cat: 'cycle', route: Route.oral, ester: Ester.MPA, nameKey: 'm3e.drug.MPA', abbr: 'MPA', presets: [2, 5], step: 1, def: 5 },
         { id: 'NET', cat: 'cycle', route: Route.oral, ester: Ester.NET, nameKey: 'm3e.drug.NET', abbr: 'Norethisterone', presets: [5], step: 2.5, def: 5 },
@@ -135,13 +136,13 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
 
 export const CATEGORIES: Record<DoseMode, CategoryDef[]> = {
     mtf: [
-        { id: 'hrt', nameKey: 'm3e.cat.hrt_mtf', routes: [ROUTE.oral, ROUTE.sublingual, ROUTE.gel, ROUTE.injection, ROUTE.patchApply, ROUTE.patchRemove, ROUTE.nasal, ROUTE.pellet] },
+        { id: 'hrt', nameKey: 'm3e.cat.hrt_mtf', routes: [ROUTE.sublingual, ROUTE.gel, ROUTE.injection, ROUTE.oral, ROUTE.patchApply, ROUTE.patchRemove, ROUTE.pellet] },
         { id: 'aa', nameKey: 'm3e.cat.aa', routes: [ROUTE.oral] },
         { id: 'progest', nameKey: 'm3e.cat.progest', routes: [ROUTE.oral] },
         { id: 'hair', nameKey: 'm3e.cat.hair', routes: [ROUTE.oral] },
     ],
     ftm: [
-        { id: 'hrt', nameKey: 'm3e.cat.hrt_ftm', routes: [ROUTE.gel, ROUTE.injection, CAPSULE] },
+        { id: 'hrt', nameKey: 'm3e.cat.hrt_ftm', routes: [ROUTE.gel, ROUTE.injection, CAPSULE, ROUTE.nasal, ROUTE.pellet] },
         { id: 'cycle', nameKey: 'm3e.cat.cycle', routes: [ROUTE.oral] },
         { id: 'progest', nameKey: 'm3e.cat.progest', routes: [ROUTE.oral] },
         { id: 'hair', nameKey: 'm3e.cat.hair', routes: [ROUTE.oral] },

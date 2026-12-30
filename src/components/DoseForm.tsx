@@ -290,7 +290,12 @@ const DoseForm: React.FC<DoseFormProps> = ({
         return () => window.removeEventListener(GEL_PRODUCTS_EVENT, refresh);
     }, []);
 
+    const cookieMounted = useRef(false);
     useEffect(() => {
+        if (!cookieMounted.current) {
+            cookieMounted.current = true;
+            return;
+        }
         setCookieDeg(degrees => degrees + 40);
     }, [drugId]);
 
@@ -1242,7 +1247,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         listEntries.push({
             key: 'injection-guide',
             node: (
-                <div className="li col-li">
+                <div className="li col-li" style={{ gap: 0 }}>
                     <button
                         type="button"
                         className="li-row"
@@ -1255,25 +1260,33 @@ const DoseForm: React.FC<DoseFormProps> = ({
                             <div className="t">{t('inj.guide.title')}</div>
                             <div className="s">{t('inj.guide.safety')}</div>
                         </div>
-                        <Icon id="down" style={{ transform: showInjectionGuide ? 'rotate(180deg)' : undefined }} />
+                        <Icon
+                            id="down"
+                            style={{
+                                transform: showInjectionGuide ? 'rotate(180deg)' : 'rotate(0deg)',
+                                transition: 'transform .28s var(--spring-settled)',
+                            }}
+                        />
                     </button>
-                    {showInjectionGuide && (
-                        <div className="injection-guide">
-                            <p className="ig-title">{t('inj.guide.dosage_title')}</p>
-                            <ul>
-                                <li>{t('inj.guide.dosage_ev')}</li>
-                                <li>{t('inj.guide.dosage_ec')}</li>
-                            </ul>
-                            <p className="ig-title">{t('inj.guide.notes_title')}</p>
-                            <ul>
-                                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
-                                    <li key={n} className={n === 3 ? 'ig-danger' : n === 4 ? 'ig-warn' : ''}>
-                                        {t(`inj.guide.note_${n}`)}
-                                    </li>
-                                ))}
-                            </ul>
+                    <div className={`m3e-collapse${showInjectionGuide ? ' open' : ''}`} aria-hidden={!showInjectionGuide}>
+                        <div className="m3e-collapse-inner">
+                            <div className="injection-guide" style={{ marginTop: 11 }}>
+                                <p className="ig-title">{t('inj.guide.dosage_title')}</p>
+                                <ul>
+                                    <li>{t('inj.guide.dosage_ev')}</li>
+                                    <li>{t('inj.guide.dosage_ec')}</li>
+                                </ul>
+                                <p className="ig-title">{t('inj.guide.notes_title')}</p>
+                                <ul>
+                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
+                                        <li key={n} className={n === 3 ? 'ig-danger' : n === 4 ? 'ig-warn' : ''}>
+                                            {t(`inj.guide.note_${n}`)}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
                         </div>
-                    )}
+                    </div>
                 </div>
             ),
         });
@@ -1366,12 +1379,12 @@ const DoseForm: React.FC<DoseFormProps> = ({
                     onPointerLeave={stopStripDrag}
                     onPointerCancel={stopStripDrag}
                 >
-                    {modeTemplates.map((tpl, idx) => (
+                    {modeTemplates.map((tpl) => (
                         <button
                             type="button"
                             key={tpl.id}
-                            className={`tpl-chip${activeTplId === tpl.id ? ' on' : ''} anim-in`}
-                            style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
+                            className={`tpl-chip${activeTplId === tpl.id ? ' on' : ''}`}
+                            style={{ ['--mo' as string]: '10px' }}
                             data-m
                             title={t('m3e.tpl.remove_hint')}
                             onPointerDown={() => beginLongPress(() => deleteTemplate(tpl))}
@@ -1425,13 +1438,13 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                 ))}
                             </div>
                             {(categoryRoutes.length <= 1 || routeDrugs.length > 1) && (
-                                <div className="drug-sub" id="drugPills" key={`drugs-${animTick}`}>
-                                    {routeDrugs.map((d, idx) => (
+                                <div className="drug-sub" id="drugPills" key={`drugs-${cat}-${route}`}>
+                                    {routeDrugs.map(d => (
                                         <button
                                             type="button"
                                             key={d.id}
-                                            className={`drug-pill anim-in${drug.id === d.id ? ' on' : ''}`}
-                                            style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
+                                            className={`drug-pill${drug.id === d.id ? ' on' : ''}`}
+                                            style={{ ['--mo' as string]: '10px' }}
                                             data-m
                                             onClick={() => selectDrug(d)}
                                         >
@@ -1498,13 +1511,13 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                         <svg className="step-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>
                                     </button>
                                 </div>
-                                <div className="preset-row" id="presetRow" key={`presets-${animTick}-${patchMode}`}>
+                                <div className="preset-row" id="presetRow" key={`presets-${drugId}-${patchMode}`}>
                                     {currentPresets().map((value, idx) => (
                                         <button
                                             type="button"
                                             key={`${value}-${idx}`}
-                                            className={`preset-pill anim-in${Math.abs(value - dose) < 0.001 ? ' on' : ''}`}
-                                            style={{ animationDelay: `${idx * 30}ms`, ['--mo' as string]: '10px' }}
+                                            className={`preset-pill${Math.abs(value - dose) < 0.001 ? ' on' : ''}`}
+                                            style={{ ['--mo' as string]: '10px' }}
                                             data-m
                                             onClick={() => applyDose(value, true)}
                                         >

@@ -3461,36 +3461,42 @@ select,
     transition: none;
 }
 
-/* ── Mobile Web container transform optimization ─────────────────────────────
-   Keep the exact M3E clip-path container morph intact, and leave Android APK
-   (`body.native-app`) and desktop (`body.desktop`) untouched. On mobile Web
-   browsers, isolate layout/paint and avoid per-frame `background-color`
-   repaints by letting `.m3e-ct-inner` hold static `var(--bg)` and cross-fade
-   via GPU `opacity` over `.m3e-ct`'s static trigger colour. */
-body:not(.desktop):not(.native-app) .m3e-ct {
+/* ── Mobile (Web & Android APK) container transform optimization ─────────────
+   Keep the full M3E clip-path container morph intact on all mobile surfaces
+   (leaving desktop `body.desktop` untouched). Isolating layout/paint and
+   avoiding per-frame `background-color` repaints lets `.m3e-ct-inner` hold
+   static `var(--bg)` edge-to-edge (including safe-area padding) and cross-fade
+   via GPU `opacity` over `.m3e-ct`'s static trigger colour. Starting the inner
+   layer at `opacity: 0.001` forces Chromium to rasterize & upload its GPU
+   texture during the two pre-flight rAFs instead of mid-expansion. */
+body:not(.desktop) .m3e-ct {
     contain: layout style paint;
-    transform: translateZ(0);
+    transform: translate3d(0, 0, 0);
     transition: clip-path .56s cubic-bezier(.05, .7, .1, 1);
     will-change: clip-path, transform;
 }
-body:not(.desktop):not(.native-app) .m3e-ct.open {
+body:not(.desktop) .m3e-ct.open {
     background: var(--ct-bg, var(--pric));
 }
-body:not(.desktop):not(.native-app) .m3e-ct.out {
-    transition: clip-path .36s cubic-bezier(.05, .7, .1, 1);
+body:not(.desktop) .m3e-ct.out {
+    transition: clip-path .38s cubic-bezier(.05, .7, .1, 1);
 }
-body:not(.desktop):not(.native-app) .m3e-ct-inner {
+body:not(.desktop) .m3e-ct-inner {
+    contain: layout style paint;
     background: var(--bg);
+    opacity: 0.001;
     will-change: opacity, transform;
-    transition: opacity .12s ease, transform .12s ease;
+    transition: opacity .12s var(--spring-effects), transform .12s var(--spring-settled);
 }
-body:not(.desktop):not(.native-app) .m3e-ct.open .m3e-ct-inner {
+body:not(.desktop) .m3e-ct.open .m3e-ct-inner {
     background: var(--bg);
-    transition: opacity .32s ease .08s, transform .32s ease .08s;
+    opacity: 1;
+    transition: opacity .32s var(--spring-effects) .08s, transform .34s var(--spring-settled) .08s;
 }
-body:not(.desktop):not(.native-app) .m3e-ct.out .m3e-ct-inner {
+body:not(.desktop) .m3e-ct.out .m3e-ct-inner {
     background: var(--bg);
-    transition: opacity .14s ease, transform .14s ease;
+    opacity: 0;
+    transition: opacity .14s var(--spring-effects), transform .14s var(--spring-settled);
 }
 
 /* ── Overview background sync indicator (M3E contained circular badge) ────── */

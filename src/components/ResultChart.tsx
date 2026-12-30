@@ -839,7 +839,8 @@ const ResultChart = ({
             const [p, q] = [...pinchRef.current.values()];
             const dist = Math.hypot(p.x - q.x, p.y - q.y);
             // Fingers apart narrows the window — that is zooming in, not out.
-            if (dist > 4 && zg.dist > 0) applyZoomRef.current(zg.dist / dist, (p.x + q.x) / 2);
+            const rectLeft = plotEl?.getBoundingClientRect().left ?? 0;
+            if (dist > 4 && zg.dist > 0) applyZoomRef.current(zg.dist / dist, (p.x + q.x) / 2 - rectLeft);
             zg.dist = dist;
             return;
         }

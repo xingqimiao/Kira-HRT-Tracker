@@ -706,7 +706,7 @@ const MedPlanSettings: React.FC<{ muted: string; on: string; doseTemplates?: Dos
                             <div key={p.id} className="li" style={{ alignItems: 'flex-start', cursor: 'default' }}>
                                 <button
                                     type="button"
-                                    onClick={(e) => { rememberTransformSource(e.currentTarget); editPlan(p); }}
+                                    onClick={(e) => { rememberTransformSource(e.currentTarget.closest<HTMLElement>('.li') ?? e.currentTarget); editPlan(p); }}
                                     aria-expanded={editingId === p.id}
                                     style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', font: 'inherit', color: 'inherit', padding: 0 }}
                                 >
@@ -815,12 +815,12 @@ const MedPlanSettings: React.FC<{ muted: string; on: string; doseTemplates?: Dos
                                     </div>
                                     {(routeChoices.length <= 1 || routeDrugs.length > 1) && (
                                         <div className="drug-sub" key={`drugs-${cat}-${route}`} role="group" aria-label={t('plan.add_drug')}>
-                                            {routeDrugs.map((drug, idx) => (
+                                            {routeDrugs.map(drug => (
                                                 <button
                                                     type="button"
                                                     key={drug.id}
-                                                    className={`drug-pill anim-in${ester === drug.ester ? ' on' : ''}`}
-                                                    style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
+                                                    className={`drug-pill${ester === drug.ester ? ' on' : ''}`}
+                                                    style={{ ['--mo' as string]: '10px' }}
                                                     data-m
                                                     aria-pressed={ester === drug.ester}
                                                     onClick={() => chooseDrug(drug)}
@@ -832,7 +832,7 @@ const MedPlanSettings: React.FC<{ muted: string; on: string; doseTemplates?: Dos
                                     )}
                                 </div>
 
-                                <div className={`dose-hero anim-in${heroTone}`}>
+                                <div className={`dose-hero${heroTone}`}>
                                     <svg className="hero-cookie" viewBox="-80 -80 160 160" style={{ transform: `rotate(${cookieDeg}deg)` }} aria-hidden="true">
                                         <path d={HERO_COOKIE_D} fill="currentColor" />
                                     </svg>

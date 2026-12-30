@@ -1404,6 +1404,8 @@ const PACK: LangPack = {
     "m3e.drug.FIN": "Finasteride",
     "m3e.drug.DUT": "Dutasteride",
     "m3e.drug.T_GEL": "Unesterified testosterone gel",
+    "m3e.drug.T_NASAL": "테스토스테론 비강 겔",
+    "m3e.drug.T_PELLET": "테스토스테론 피하 임플란트",
     "m3e.drug.TU_INJ": "Testosterone undecanoate injection",
     "m3e.drug.TU_CAP": "Testosterone undecanoate capsules",
     "m3e.drug.MPA": "Medroxyprogesterone acetate",

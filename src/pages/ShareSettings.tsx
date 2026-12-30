@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { Check, Copy, Eye, EyeOff, LockKeyhole, Trash2 } from '../icons';
-import { Progress } from '../ui';
+import { M3ELoading, Progress } from '../ui';
 import { DoseEvent, HRTMode, SimulationResult } from '../../logic';
 import { useTranslation } from '../contexts/LanguageContext';
 import { getShareCopy } from '../i18n/share';
@@ -277,7 +277,7 @@ const ShareSettings: React.FC<ShareSettingsProps> = ({
                             <span className="ic p"><SpriteIcon id="sync" /></span>
                             <div className="t">
                                 <b>{copy.liveToggle}</b>
-                                <span className="s">{liveEnabled ? copy.liveBadge : copy.updatedOn}</span>
+                                {liveEnabled ? <span className="s">{copy.liveBadge}</span> : null}
                             </div>
                             <Switch id="share-live-toggle" checked={liveEnabled} onChange={setLiveEnabled} label={copy.liveToggle} />
                         </div>
@@ -398,8 +398,13 @@ const ShareSettings: React.FC<ShareSettingsProps> = ({
             <p className="sub" style={{ margin: '0 6px 2px' }}>{copy.manageDescription}</p>
 
             {sharesLoading ? (
-                <div className="empty" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                    <Progress size={14} /> {copy.loading}
+                <div
+                    className="card"
+                    role="status"
+                    aria-live="polite"
+                    style={{ background: 'var(--sch)', borderRadius: 22, padding: '22px 16px', marginTop: 4 }}
+                >
+                    <M3ELoading size={26} contained label={copy.loading} />
                 </div>
             ) : shares.length === 0 ? (
                 <div className="empty">{copy.noneActive}</div>

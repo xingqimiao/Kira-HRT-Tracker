@@ -197,7 +197,7 @@ interface SettingsProps {
 type SettingsCat = 'general' | 'algo' | 'plans' | 'reminders' | 'data' | 'about';
 type MobileView = 'list' | SettingsCat;
 /** The choices that drill one level further inside the detail pane. */
-type SubPanel = 'aa' | 'pk' | 'calib' | 'ocr' | 'storage';
+type SubPanel = 'aa' | 'dose_day' | 'pk' | 'calib' | 'ocr' | 'storage';
 
 /** The master-detail breakpoint, the same one the M3E pages use for desktop. */
 const DESKTOP_QUERY = '(min-width: 760px)';
@@ -574,19 +574,15 @@ const Settings: React.FC<SettingsProps> = ({
     // ── General ───────────────────────────────────────────────────────────────
     const aaLabel = hideAA ? t('settings.aa_display.none') : t(`settings.aa_display.${aaChartMode}`);
 
-    // The cutoff's own clock. Its row opens this picker, and the on/off switch
-    // is a control of its own that cannot share that row's tap target — so it
-    // lives inside the picker and the setting stays a single row.
+    // Remember the last non-zero cutoff so toggling Day Boundary off and back
+    // on restores the user's chosen time instead of resetting to 04:00.
     const [isDoseDayPickerOpen, setIsDoseDayPickerOpen] = useState(false);
-    // Draft until the picker is confirmed: closing it without confirming leaves
-    // the setting exactly as it was.
-    const [doseDayDraftEnabled, setDoseDayDraftEnabled] = useState(doseDayCutoff > 0);
+    const lastDoseDayCutoffRef = React.useRef(doseDayCutoff > 0 ? doseDayCutoff : DOSE_DAY_DEFAULT_CUTOFF_MINUTES);
+    if (doseDayCutoff > 0) lastDoseDayCutoffRef.current = doseDayCutoff;
     const doseDayCutoffLabel = formatDoseDayCutoff(doseDayCutoff);
     const doseDayPickerDate = React.useMemo(() => {
         const date = new Date();
-        // Off carries no time of its own, so the picker opens on the default
-        // rather than on a midnight that would mean nothing.
-        const minutes = doseDayCutoff > 0 ? doseDayCutoff : DOSE_DAY_DEFAULT_CUTOFF_MINUTES;
+        const minutes = doseDayCutoff > 0 ? doseDayCutoff : lastDoseDayCutoffRef.current;
         date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
         return date;
     }, [doseDayCutoff]);
@@ -614,48 +610,6 @@ const Settings: React.FC<SettingsProps> = ({
                 subtitle={`${weight} kg`}
                 trailing={chevron}
                 onClick={() => navTo(onNavigateToWeight, 'general')}
-            />
-
-            {/* Turning the cutoff off keeps this row, so its time can be re-set
-                later without switching back on first — the picker used to appear
-                only while it was on. */}
-            <SegmentedListItem
-                icon={Clock3}
-                title={t('settings.dose_day.title')}
-                subtitle={doseDayCutoff > 0 ? doseDayCutoffLabel : t('settings.dose_day.off')}
-                trailing={chevron}
-                onClick={() => {
-                    setDoseDayDraftEnabled(doseDayCutoff > 0);
-                    setIsDoseDayPickerOpen(true);
-                }}
-            />
-            {/* Sibling, not a child, of the row above: nested inside it, every tap
-                in the picker would reach the row's onClick and close it at once. */}
-            <TimePage
-                open={isDoseDayPickerOpen}
-                mode="time"
-                initialDate={doseDayPickerDate}
-                title={t('settings.dose_day.title')}
-                onClose={() => setIsDoseDayPickerOpen(false)}
-                onConfirm={date => {
-                    setDoseDayCutoff(doseDayDraftEnabled ? date.getHours() * 60 + date.getMinutes() : 0);
-                    setIsDoseDayPickerOpen(false);
-                }}
-                renderClockActions={() => (
-                    <>
-                        <div className="tp-reminder-cycle">
-                            <span>{t('settings.dose_day.title')}</span>
-                            <Switch
-                                checked={doseDayDraftEnabled}
-                                onChange={setDoseDayDraftEnabled}
-                                label={t('settings.dose_day.title')}
-                            />
-                        </div>
-                        <p style={{ margin: 0, fontSize: 12, color: 'var(--var)', whiteSpace: 'normal' }}>
-                            {t('settings.dose_day.desc')}
-                        </p>
-                    </>
-                )}
             />
 
             {isLoggedIn && (
@@ -739,22 +693,94 @@ const Settings: React.FC<SettingsProps> = ({
                 </>
             ) : null}
         </AdaptiveSheet>
-        {aaAvailable && (
-            <>
-                <div className="lab">{t('settings.group.display')}</div>
-                <SegmentedList label={t('settings.group.display')}>
-                    <SegmentedListItem
-                        icon={Shield}
-                        title={t('settings.aa_display')}
-                        subtitle={aaLabel}
-                        trailing={chevron}
-                        onClick={() => openSub('aa')}
-                    />
-                </SegmentedList>
-            </>
-        )}
+        <div className="lab">{t('settings.group.display')}</div>
+        <SegmentedList label={t('settings.group.display')}>
+            {aaAvailable && (
+                <SegmentedListItem
+                    icon={Shield}
+                    title={t('settings.aa_display')}
+                    subtitle={aaLabel}
+                    trailing={chevron}
+                    onClick={() => openSub('aa')}
+                />
+            )}
+            <SegmentedListItem
+                icon={Clock3}
+                title={t('settings.dose_day.title')}
+                subtitle={doseDayCutoff > 0 ? doseDayCutoffLabel : t('settings.dose_day.off')}
+                trailing={chevron}
+                onClick={() => openSub('dose_day')}
+            />
+        </SegmentedList>
         </>
     );
+
+    const DOSE_DAY_PRESETS = [120, 180, 240, 300, 360] as const;
+
+    const renderDoseDayPanel = (): React.ReactNode => {
+        const enabled = doseDayCutoff > 0;
+        return (
+            <div className="d-col" style={{ gap: 12 }}>
+                <SegmentedList label={t('settings.dose_day.title')}>
+                    <SegmentedListItem
+                        icon={Clock3}
+                        title={t('settings.dose_day.title')}
+                        subtitle={t('settings.dose_day.desc')}
+                        trailing={
+                            <Switch
+                                checked={enabled}
+                                onChange={(nextOn) => setDoseDayCutoff(nextOn ? lastDoseDayCutoffRef.current : 0)}
+                                label={t('settings.dose_day.title')}
+                            />
+                        }
+                    />
+                </SegmentedList>
+
+                <div className={`m3e-collapse${enabled ? ' open' : ''}`} aria-hidden={!enabled}>
+                    <div className="m3e-collapse-inner">
+                        <div className="d-col" style={{ gap: 10 }}>
+                            <div className="lab">{t('m3e.time.clock')}</div>
+                            <ConnectedButtonGroup
+                                options={DOSE_DAY_PRESETS.map(mins => ({
+                                    value: String(mins),
+                                    label: formatDoseDayCutoff(mins),
+                                }))}
+                                value={DOSE_DAY_PRESETS.includes(doseDayCutoff as (typeof DOSE_DAY_PRESETS)[number]) ? String(doseDayCutoff) : ''}
+                                onChange={(v) => {
+                                    const mins = Number(v);
+                                    if (Number.isFinite(mins) && mins > 0) setDoseDayCutoff(mins);
+                                }}
+                                label={t('m3e.time.clock')}
+                            />
+                            <SegmentedList label={t('m3e.time.clock')}>
+                                <SegmentedListItem
+                                    icon={Clock3}
+                                    title={<span className="tabular-nums">{formatDoseDayCutoff(enabled ? doseDayCutoff : lastDoseDayCutoffRef.current)}</span>}
+                                    subtitle={t('m3e.time.clock')}
+                                    trailing={chevron}
+                                    onClick={() => setIsDoseDayPickerOpen(true)}
+                                />
+                            </SegmentedList>
+                        </div>
+                    </div>
+                </div>
+
+                <TimePage
+                    open={isDoseDayPickerOpen}
+                    mode="time"
+                    showRestoreNow={false}
+                    initialDate={doseDayPickerDate}
+                    title={t('settings.dose_day.title')}
+                    onClose={() => setIsDoseDayPickerOpen(false)}
+                    onConfirm={date => {
+                        const mins = date.getHours() * 60 + date.getMinutes();
+                        setDoseDayCutoff(mins);
+                        setIsDoseDayPickerOpen(false);
+                    }}
+                />
+            </div>
+        );
+    };
 
     // ── Algorithm ─────────────────────────────────────────────────────────────
     // Two second-level entries, each drilling into a third level. They used to
@@ -1723,7 +1749,9 @@ const Settings: React.FC<SettingsProps> = ({
     const aaPane = sub === 'aa' && aaAvailable;
     const paneTitle = aaPane
         ? t('settings.aa_display')
-        : sub === 'pk'
+        : sub === 'dose_day'
+            ? t('settings.dose_day.title')
+            : sub === 'pk'
             ? t('settings.pk_engine')
             : sub === 'calib'
                 ? t('cal.settings')
@@ -1735,7 +1763,9 @@ const Settings: React.FC<SettingsProps> = ({
 
     const paneBody: React.ReactNode = aaPane
         ? renderAaPanel()
-        : sub === 'pk'
+        : sub === 'dose_day'
+            ? renderDoseDayPanel()
+            : sub === 'pk'
             ? renderPkPanel()
             : sub === 'calib'
                 ? renderCalibPanel()

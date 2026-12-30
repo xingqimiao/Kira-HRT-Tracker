@@ -156,7 +156,7 @@ export interface AppSettings {
 /** Every key `sanitizeAppSettings` will carry. An unknown key is dropped. */
 export const APP_SETTING_KEYS: readonly (keyof AppSettings)[] = [
     'theme', 'keyColor', 'lang', 'hrtMode', 'calMethod', 'calHistoryMode', 'calRouteIsolation', 'aaChartMode',
-    'hrtStartDate', 'recheckIntervals', 'ocrModelTier', 'pkEngine', 'last_known_timezone',
+    'doseDayCutoff', 'hrtStartDate', 'recheckIntervals', 'ocrModelTier', 'pkEngine', 'last_known_timezone',
     'chartStyle', 'readingDecimals', 'hideAA', 'gelProducts',
 ];
 

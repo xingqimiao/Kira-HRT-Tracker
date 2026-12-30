@@ -307,64 +307,71 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
                     font: 'inherit',
                     color: 'inherit',
                     textAlign: 'left',
-                    alignItems: 'flex-start',
                     padding: '14px 16px',
                     borderRadius: isMonitoringOpen ? '20px 20px 6px 6px' : 20,
-                    transition: 'border-radius .2s, background .18s',
+                    transition: 'border-radius .28s var(--spring-settled), background .18s var(--spring-effects)',
                 }}
                 aria-expanded={isMonitoringOpen}
             >
                 <span className="ic am"><SpriteIcon id="drop" /></span>
                 <div className="t" style={{ minWidth: 0 }}>
                     <b>{t('monitor.section')}</b>
-                    <span className="s" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{t('monitor.hint')}</span>
                 </div>
                 {filledMonitoringCount > 0 && !isMonitoringOpen ? <span className="chip">{filledMonitoringCount}</span> : null}
-                <SpriteIcon id={isMonitoringOpen ? 'down' : 'chev'} style={{ transform: isMonitoringOpen ? 'none' : 'rotate(90deg)' }} />
+                <SpriteIcon
+                    id="down"
+                    style={{
+                        transform: isMonitoringOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform .28s var(--spring-settled)',
+                    }}
+                />
             </button>
 
-            {isMonitoringOpen && (
-                <div className="list" style={{ marginTop: 3, gap: 3 }}>
-                    {[
-                        { key: 'lh', label: t('monitor.lh'), unit: MONITORING_UNIT.LH, value: lhValue, set: setLhValue },
-                        { key: 'lh_uln', label: t('monitor.lh_uln'), unit: MONITORING_UNIT.LH, value: lhUln, set: setLhUln },
-                        { key: 'fsh', label: t('monitor.fsh'), unit: MONITORING_UNIT.FSH, value: fshValue, set: setFshValue },
-                        { key: 'fsh_uln', label: t('monitor.fsh_uln'), unit: MONITORING_UNIT.FSH, value: fshUln, set: setFshUln },
-                        { key: 'prl', label: t('monitor.prl'), unit: MONITORING_UNIT.PRL, value: prlValue, set: setPrlValue },
-                        { key: 'prl_uln', label: t('monitor.prl_uln'), unit: MONITORING_UNIT.PRL, value: prlUln, set: setPrlUln },
-                        { key: 'alt', label: t('monitor.alt'), unit: MONITORING_UNIT.ALT, value: altValue, set: setAltValue },
-                        { key: 'alt_uln', label: t('monitor.alt_uln'), unit: MONITORING_UNIT.ALT, value: altUln, set: setAltUln },
-                        { key: 'ast', label: t('monitor.ast'), unit: MONITORING_UNIT.AST, value: astValue, set: setAstValue },
-                        { key: 'k', label: t('monitor.k'), unit: MONITORING_UNIT.K, value: kValue, set: setKValue },
-                    ].map((field, idx, arr) => {
-                        const isLast = idx === arr.length - 1;
-                        const radius = isLast ? '6px 6px 20px 20px' : '6px';
-                        return (
-                            <label key={field.key} className="li" style={{ cursor: 'default', borderRadius: radius }}>
-                                <div className="t">
-                                    <b>{field.label}</b>
-                                    <span className="s">{field.unit}</span>
-                                </div>
-                                <input
-                                    type="number"
-                                    inputMode="decimal"
-                                    placeholder="0.0"
-                                    value={field.value}
-                                    onChange={e => field.set(e.target.value)}
-                                    className="lab-num tabular-nums"
-                                    aria-label={field.label}
-                                />
-                            </label>
-                        );
-                    })}
+            <div className={`m3e-collapse${isMonitoringOpen ? ' open' : ''}`} aria-hidden={!isMonitoringOpen}>
+                <div className="m3e-collapse-inner">
+                    <div className="list" style={{ marginTop: 3, gap: 3 }}>
+                        {[
+                            { key: 'lh', label: t('monitor.lh'), unit: MONITORING_UNIT.LH, value: lhValue, set: setLhValue },
+                            { key: 'lh_uln', label: t('monitor.lh_uln'), unit: MONITORING_UNIT.LH, value: lhUln, set: setLhUln },
+                            { key: 'fsh', label: t('monitor.fsh'), unit: MONITORING_UNIT.FSH, value: fshValue, set: setFshValue },
+                            { key: 'fsh_uln', label: t('monitor.fsh_uln'), unit: MONITORING_UNIT.FSH, value: fshUln, set: setFshUln },
+                            { key: 'prl', label: t('monitor.prl'), unit: MONITORING_UNIT.PRL, value: prlValue, set: setPrlValue },
+                            { key: 'prl_uln', label: t('monitor.prl_uln'), unit: MONITORING_UNIT.PRL, value: prlUln, set: setPrlUln },
+                            { key: 'alt', label: t('monitor.alt'), unit: MONITORING_UNIT.ALT, value: altValue, set: setAltValue },
+                            { key: 'alt_uln', label: t('monitor.alt_uln'), unit: MONITORING_UNIT.ALT, value: altUln, set: setAltUln },
+                            { key: 'ast', label: t('monitor.ast'), unit: MONITORING_UNIT.AST, value: astValue, set: setAstValue },
+                            { key: 'k', label: t('monitor.k'), unit: MONITORING_UNIT.K, value: kValue, set: setKValue },
+                        ].map((field, idx, arr) => {
+                            const isLast = idx === arr.length - 1;
+                            const radius = isLast ? '6px 6px 20px 20px' : '6px';
+                            return (
+                                <label key={field.key} className="li" style={{ cursor: 'default', borderRadius: radius }}>
+                                    <div className="t">
+                                        <b>{field.label}</b>
+                                        <span className="s">{field.unit}</span>
+                                    </div>
+                                    <input
+                                        type="number"
+                                        inputMode="decimal"
+                                        placeholder="0.0"
+                                        value={field.value}
+                                        tabIndex={isMonitoringOpen ? undefined : -1}
+                                        onChange={e => field.set(e.target.value)}
+                                        className="lab-num tabular-nums"
+                                        aria-label={field.label}
+                                    />
+                                </label>
+                            );
+                        })}
+                    </div>
+                    <p className="sub" style={{ margin: '8px 6px 2px', fontSize: 12 }}>{t('monitor.uln_hint')}</p>
                 </div>
-            )}
-            {isMonitoringOpen && <p className="sub" style={{ margin: '0 6px', fontSize: 12 }}>{t('monitor.uln_hint')}</p>}
+            </div>
         </>
     );
 
     return (
-        <div className="d-col" style={{ gap: 10 }}>
+        <div className="d-col" style={{ gap: 10, minHeight: '100%' }}>
             {resultToEdit ? (
                 <div className="d-col" style={{ gap: 10 }}>
                     {timeRow}
@@ -420,7 +427,7 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
                 }}
             />
 
-            <div className="hrow" style={{ gap: 8, position: 'sticky', bottom: -12, background: 'var(--sc)', paddingTop: 12, paddingBottom: 4, zIndex: 6, marginTop: 4, borderTop: '1px solid rgba(154,141,149,0.14)' }}>
+            <div className="hrow" style={{ gap: 8, position: 'sticky', bottom: -12, background: 'var(--sc)', paddingTop: 12, paddingBottom: 4, zIndex: 6, marginTop: 'auto', borderTop: '1px solid rgba(154,141,149,0.14)' }}>
                 {showDeleteConfirm ? (
                     <>
                         <span className="sub" style={{ margin: 0, flex: 1 }}>{t('lab.delete_confirm')}</span>

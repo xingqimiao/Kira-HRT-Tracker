@@ -613,6 +613,7 @@ const Lab: React.FC<LabProps> = ({
                 title={editingLab ? t('lab.edit_title') : t('lab.add_title')}
                 closeLabel={t('btn.cancel')}
                 wide={!editingLab}
+                tall={!editingLab || Boolean(editingLab?.monitoringOnly)}
             >
                 <LabResultForm
                     key={editingLab ? editingLab.id : 'new'}

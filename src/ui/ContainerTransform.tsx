@@ -52,6 +52,19 @@ type Source = {
 
 let source: Source | null = null;
 
+function resolveOpaqueBg(el: HTMLElement, cs: CSSStyleDeclaration): string {
+    const isTransparent = (v: string | null | undefined) =>
+        !v || v === 'transparent' || v === 'rgba(0, 0, 0, 0)';
+    if (!isTransparent(cs.backgroundColor)) return cs.backgroundColor;
+    let cur = el.parentElement;
+    while (cur && cur !== document.body) {
+        const pbg = getComputedStyle(cur).backgroundColor;
+        if (!isTransparent(pbg)) return pbg;
+        cur = cur.parentElement;
+    }
+    return 'var(--sch)';
+}
+
 export function rememberTransformSource(el: HTMLElement | null): void {
     if (!el || !el.isConnected) {
         source = null;
@@ -70,7 +83,7 @@ export function rememberTransformSource(el: HTMLElement | null): void {
         width: r.width,
         height: r.height,
         radius: parseFloat(cs.borderRadius) || Math.min(28, r.height / 2),
-        background: cs.backgroundColor || 'var(--pric)',
+        background: resolveOpaqueBg(el, cs),
         color: cs.color || 'var(--onpric)',
         at: performance.now(),
     };
@@ -123,7 +136,7 @@ function restingSnapshot(el: HTMLElement): Snapshot | null {
         width: r.width,
         height: r.height,
         radius,
-        background: cs.backgroundColor || 'var(--pric)',
+        background: resolveOpaqueBg(el, cs),
         color: cs.color || 'var(--onpric)',
     };
 }
@@ -247,7 +260,7 @@ export function ContainerTransform({
             color: recorded.color,
         } : null);
         setMounted(true);
-        setContentReady(false);
+        setContentReady(true);
         setLeaving(false);
     }, [open, mounted]);
 
@@ -275,6 +288,10 @@ export function ContainerTransform({
 
     useLayoutEffect(() => {
         if (!mounted) return;
+        // On mobile `.phone` already clips scrolling, so only lock `document.body`
+        // when it can actually scroll — avoiding a document-wide style recalc across
+        // long virtualised lists (like History) on the opening frame.
+        if (getComputedStyle(document.body).overflow === 'hidden') return;
         const previous = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         return () => {
@@ -282,16 +299,15 @@ export function ContainerTransform({
         };
     }, [mounted]);
 
-    // Expand on the frame after mount, then mount heavy children on the next
-    // frame while `.m3e-ct-inner` is still at `opacity: 0` during its delay.
-    // Splitting the click handler + shell mount from heavy form mount keeps the
-    // opening frame under 16.6ms on 60Hz mobile browsers.
+    // Wait two frames after mount so heavy children (like DoseForm) finish
+    // layout & layer rasterization while clipped to the trigger button, then
+    // trigger the pure-GPU clip-path + opacity expansion with zero mid-flight
+    // main-thread React mounts.
     useEffect(() => {
         if (!mounted || !open) return;
         enterRaf.current = requestAnimationFrame(() => {
             enterRaf.current = requestAnimationFrame(() => {
                 setEntered(true);
-                contentRaf.current = requestAnimationFrame(() => setContentReady(true));
             });
         });
         return () => {
@@ -375,7 +391,7 @@ export function ContainerTransform({
     const style = {
         '--ct': snap
             ? `inset(${snap.top}px ${Math.max(0, window.innerWidth - snap.left - snap.width)}px ${Math.max(0, window.innerHeight - snap.top - snap.height)}px ${snap.left}px round ${snap.radius}px)`
-            : 'inset(0px round 0px)',
+            : 'inset(0px 0px 0px 0px round 0px)',
         '--ct-bg': snap?.background ?? 'var(--pric)',
         '--ct-fg': snap?.color ?? 'var(--onpric)',
     } as CSSProperties;

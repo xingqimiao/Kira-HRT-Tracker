@@ -768,7 +768,7 @@ const Onboarding: React.FC<OnboardingProps> = ({
                     <span className="t">{doseDayCutoff ? t('ob2.dose_day_turn_off') : t('ob2.dose_day_turn_on')}</span>
                     <span className="s">{t('ob2.dose_day_natural')}</span>
                 </span>
-                <span className={`sw${doseDayCutoff ? '' : ' on'}`} aria-hidden="true" />
+                <span className={`sw${doseDayCutoff ? '' : ' on'}`} aria-hidden="true"><i /></span>
             </button>
         </div>
     );

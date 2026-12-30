@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { AlertCircle, Clock3, Eye, EyeOff, LockKeyhole } from '../icons';
-import { Progress } from '../ui';
+import { M3ELoading, Progress } from '../ui';
 import { DoseEvent, Ester, ExtraKey, getToE2Factor, isTestosteroneEster, isAntiandrogen, isUnmodelledCompound, modelledEvents, Route } from '../../logic';
 import ResultChart from '../components/ResultChart';
 import { useTranslation } from '../contexts/LanguageContext';
@@ -301,11 +301,11 @@ const PublicShare: React.FC<PublicShareProps> = ({ token }) => {
         return (
             <PublicShell>
                 <div
+                    role="status"
                     aria-live="polite"
-                    style={{ minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14 }}
+                    style={{ minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}
                 >
-                    <Progress size={24} />
-                    <p className="sub" style={{ margin: 0 }}>{copy.loading}</p>
+                    <M3ELoading size={32} contained label={copy.loading} />
                 </div>
             </PublicShell>
         );
