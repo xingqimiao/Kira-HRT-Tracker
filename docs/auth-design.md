@@ -54,6 +54,7 @@ password_hash text                          -- 可空：OAuth 账号初始没有
 password_set_at timestamptz
 wrapped_dek   jsonb                         -- 服务端整包加密的账号密钥material
 failed_unlocks integer NOT NULL DEFAULT 0
+failed_unlock_window_expires_at timestamptz
 locked_until  timestamptz
 created_at / updated_at timestamptz
 CHECK (username = btrim(username) AND length(username) BETWEEN 1 AND 64)

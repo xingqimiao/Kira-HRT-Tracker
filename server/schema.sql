@@ -51,7 +51,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 --   is set. That is the whole answer to "what if the X account gets banned" —
 --   losing X costs the convenience of one login button, never the data.
 --
---   `failed_unlocks` / `locked_until` throttle password guessing per account.
+--   `failed_unlocks` counts failures until `failed_unlock_window_expires_at`;
+--   `locked_until` is the separate cooldown once the threshold is reached.
 --
 --   There is no second factor. TOTP and its recovery codes were removed, and the
 --   three columns and the `totp_backup_codes` table that held them are dropped
@@ -80,7 +81,8 @@ CREATE TABLE IF NOT EXISTS users (
     failed_unlocks      integer NOT NULL DEFAULT 0,
     locked_until        timestamptz,
     created_at          timestamptz NOT NULL DEFAULT now(),
-    updated_at          timestamptz NOT NULL DEFAULT now()
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    failed_unlock_window_expires_at timestamptz
 );
 
 -- Bring a database created by an earlier revision up to the shape above.
@@ -92,6 +94,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name       text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_set_at    timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_unlocks     integer NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until       timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_unlock_window_expires_at timestamptz;
 -- Password became optional for X-created accounts.
 ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
 

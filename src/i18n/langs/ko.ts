@@ -161,6 +161,7 @@ const PACK: LangPack = {
     "core.signin.go_login": "로그인",
     "core.signup.hint": "8자 이상. 이메일로 찾을 수 없으니 안전한 곳에 보관하세요.",
     "core.err.bad_credentials": "사용자 이름, 비밀번호 또는 인증 코드가 올바르지 않습니다.",
+    "core.err.signin_failed": "로그인할 수 없습니다. 로그인 정보를 확인하거나 잠시 후 다시 시도하세요.",
     "core.err.locked": "실패가 너무 많습니다. 몇 분 기다린 뒤 다시 시도하세요.",
     "core.err.rate_limited": "이 네트워크에서 시도가 너무 많습니다. 잠시 후 다시 시도하세요.",
     "core.err.unavailable": "서버가 잠시 혼잡합니다. 잠시 후 다시 시도하세요.",

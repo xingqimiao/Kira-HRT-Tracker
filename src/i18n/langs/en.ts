@@ -66,6 +66,7 @@ const PACK: LangPack = {
     "core.signin.go_login": "Sign in",
     "core.signup.hint": "At least 8 characters. There is no email recovery, so keep it somewhere safe.",
     "core.err.bad_credentials": "Incorrect username, password, or code.",
+    "core.err.signin_failed": "Couldn't sign in. Check your sign-in details or try again later.",
     "core.err.locked": "Too many failed attempts. Wait a few minutes and try again.",
     "core.err.rate_limited": "Too many attempts from this network. Wait a moment.",
     "core.err.unavailable": "The server is busy right now. Please try again in a moment.",

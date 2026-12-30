@@ -19,6 +19,7 @@ import { test, before, after } from 'node:test';
 import type { Server } from 'node:http';
 
 import { bootPostgres, useDatabase, startApiServer, teardown, call, type PostgresHandle } from './pg.ts';
+import { MAX_FAILED_UNLOCKS } from '../src/accounts/crypto.ts';
 import { setConfigForTesting } from '../src/config.ts';
 import { resetRateLimits } from '../src/http.ts';
 import { closeUserSessions } from '../src/session.ts';
@@ -122,34 +123,72 @@ test('a password alone is enough, and a wrong one is refused', async () => {
   assert.equal(bad.body.error, bad.body.message, 'error must stay an alias of message');
 });
 
-test('repeated failures lock the account', async () => {
+test('repeated failures lock the account without revealing it in the login response', async () => {
   const account = await createAccount();
   // Raised limits keep the per-IP limiter out of the way so this exercises the
   // per-account lockout. Both exist because they stop different attacks; this test
   // is about the per-account one.
-  let last: { status: number; body: { code: string; error: string; message: string } } =
-    { status: 0, body: { code: '', error: '', message: '' } };
-  for (let i = 0; i < 6; i++) {
-    last = await call(
+  const invalid = {
+    status: 401,
+    body: { code: 'INVALID_CREDENTIALS', message: 'invalid credentials', error: 'invalid credentials' },
+  };
+  const failures = await Promise.all(Array.from({ length: MAX_FAILED_UNLOCKS }, () => call(
+    base,
+    '/auth/login',
+    json({ username: account.username, password: 'wrong-password-here' }),
+  )));
+  for (const wrong of failures) assert.deepEqual(wrong, invalid);
+
+  for (const [username, password] of [
+    [account.username, 'wrong-password-here'],
+    // Correct credentials still require a device pass while the lockout stands.
+    [account.username, account.password],
+    [`${account.username}-missing`, 'wrong-password-here'],
+  ]) {
+    assert.deepEqual(await call(base, '/auth/login', json({ username, password })), invalid);
+  }
+});
+
+test('expired login budgets start a new window and successful sign-in clears it', async () => {
+  const account = await createAccount();
+  const userId = await userIdFor(account.username);
+  const { getPool } = await import('../src/db.ts');
+  const pool = getPool();
+  const readBudget = () => pool.query<{
+    failed_unlocks: number;
+    failed_unlock_window_expires_at: Date | null;
+    locked_until: Date | null;
+  }>(`SELECT failed_unlocks, failed_unlock_window_expires_at, locked_until FROM users WHERE id = $1`, [userId]);
+
+  for (const { count, hadWindow, hadLock } of [
+    { count: MAX_FAILED_UNLOCKS - 1, hadWindow: false, hadLock: false }, // Legacy row with no window.
+    { count: MAX_FAILED_UNLOCKS - 1, hadWindow: true, hadLock: false },
+    { count: MAX_FAILED_UNLOCKS, hadWindow: true, hadLock: true },
+  ]) {
+    await pool.query(
+      `UPDATE users SET failed_unlocks = $2,
+        failed_unlock_window_expires_at = CASE WHEN $3::boolean THEN now() - interval '1 minute' END,
+        locked_until = CASE WHEN $4::boolean THEN now() - interval '1 minute' END
+        WHERE id = $1`,
+      [userId, count, hadWindow, hadLock],
+    );
+    const wrong = await call(
       base,
       '/auth/login',
       json({ username: account.username, password: 'wrong-password-here' }),
     );
-  }
-  assert.equal(last.status, 401);
-  assert.equal(last.body.code, 'LOCKED', `the lockout must be its own code, got: ${last.body.code}`);
-  assert.match(last.body.message, /too many failed attempts/i, `got: ${last.body.message}`);
+    assert.equal(wrong.status, 401);
 
-  // Even the correct credentials are refused while the lockout stands — that is the
-  // point of a lockout rather than a hard failure on the attacker's request.
-  const correct = await call(
-    base,
-    '/auth/login',
-    json({ username: account.username, password: account.password }),
-  );
-  assert.equal(correct.status, 401);
-  assert.equal(correct.body.code, 'LOCKED');
-  assert.match(correct.body.message, /too many failed attempts/i);
+    const { rows: [budget] } = await readBudget();
+    assert.equal(budget.failed_unlocks, 1);
+    assert.equal(budget.locked_until, null);
+    assert.ok(budget.failed_unlock_window_expires_at && budget.failed_unlock_window_expires_at.getTime() > Date.now());
+  }
+
+  const signedIn = await call(base, '/auth/login', json({ username: account.username, password: account.password }));
+  assert.equal(signedIn.status, 200);
+  const { rows: [budget] } = await readBudget();
+  assert.deepEqual(budget, { failed_unlocks: 0, failed_unlock_window_expires_at: null, locked_until: null });
 });
 
 test('a device that has signed in before is not held out by the lockout', async () => {
@@ -208,8 +247,8 @@ test('a device that has signed in before is not held out by the lockout', async 
     json({ username: account.username, password: 'a-different-password-2', device_pass: devicePass }),
   );
   assert.equal(stale.status, 401, 'a pass from the old password is worth nothing under the new one');
-  assert.equal(stale.body.code, 'LOCKED');
-  assert.match(stale.body.message, /too many failed attempts/i);
+  assert.equal(stale.body.code, 'INVALID_CREDENTIALS');
+  assert.match(stale.body.message, /invalid credentials/i);
 });
 
 // ---------------------------------------------------------------------------

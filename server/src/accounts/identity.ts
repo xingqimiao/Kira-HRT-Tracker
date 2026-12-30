@@ -24,6 +24,8 @@ import {
 import type { Result } from '../domain.ts';
 import type { AuthContext, ContextDenial } from '../types.ts';
 import {
+  DUMMY_PASSWORD_HASH,
+  FAILED_UNLOCK_WINDOW_MS,
   MAX_FAILED_UNLOCKS,
   LOCKOUT_MS,
   RotationRefusedError,
@@ -103,15 +105,27 @@ export async function register(
   };
 }
 
-export async function noteFailedUnlock(userId: string): Promise<void> {
+async function noteFailedUnlock(userId: string): Promise<void> {
+  // Recheck the window and lock with the row locked so concurrent failures cannot
+  // lose increments or extend an already active lock.
   await getPool().query(
-    `UPDATE users
-        SET failed_unlocks = failed_unlocks + 1,
-            locked_until = CASE WHEN failed_unlocks + 1 >= $2 THEN now() + ($3 || ' milliseconds')::interval
-                                ELSE locked_until END,
+    `WITH attempt AS (
+       SELECT id, CASE WHEN locked_until IS NULL AND failed_unlock_window_expires_at > now()
+                       THEN failed_unlocks + 1 ELSE 1 END AS failure_count
+         FROM users
+        WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now())
+          FOR UPDATE
+     )
+     UPDATE users AS u
+        SET failed_unlocks = attempt.failure_count,
+            failed_unlock_window_expires_at = CASE WHEN attempt.failure_count = 1
+              THEN now() + $3::integer * interval '1 millisecond' ELSE u.failed_unlock_window_expires_at END,
+            locked_until = CASE WHEN attempt.failure_count >= $2
+              THEN now() + $4::integer * interval '1 millisecond' ELSE NULL END,
             updated_at = now()
-      WHERE id = $1`,
-    [userId, MAX_FAILED_UNLOCKS, String(LOCKOUT_MS)],
+       FROM attempt
+      WHERE u.id = attempt.id`,
+    [userId, MAX_FAILED_UNLOCKS, FAILED_UNLOCK_WINDOW_MS, LOCKOUT_MS],
   );
 }
 
@@ -127,15 +141,12 @@ export async function unlock(
   if (!password.ok) return generic;
 
   const user = await loadUser({ username: username.value });
-  if (!user) {
-    await verifyPassword(password.value, 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA');
+  const locked = user?.locked_until && user.locked_until.getTime() > Date.now();
+  if (!user?.password_hash || (locked && !devicePassValid(user, opts.devicePass))) {
+    // Match the work of a failed password check without testing a locked account's
+    // real password or changing any account's failure budget.
+    await verifyPassword(password.value, DUMMY_PASSWORD_HASH);
     return generic;
-  }
-
-  if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
-    if (!devicePassValid(user, opts.devicePass)) {
-      return { ok: false, error: 'too many failed attempts; try again later' };
-    }
   }
 
   if (!(await verifyPassword(password.value, user.password_hash))) {
@@ -152,7 +163,10 @@ export async function unlock(
   const upgrade = metadata.wrappers.server ? null : await addServerWrapper(metadata, dek, user.id);
   const token = await withTransaction(async (client) => {
     if (!await lockCredentialSnapshot(client, user)) return null;
-    await client.query('UPDATE users SET failed_unlocks = 0, locked_until = NULL WHERE id = $1', [user.id]);
+    await client.query(
+      `UPDATE users SET failed_unlocks = 0, failed_unlock_window_expires_at = NULL, locked_until = NULL WHERE id = $1`,
+      [user.id],
+    );
     if (upgrade) await saveMetadata(user.id, upgrade, client);
     return openSession(user.id, { persistent: opts.persistent }, client);
   });
