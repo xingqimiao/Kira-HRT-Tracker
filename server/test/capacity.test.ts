@@ -23,7 +23,7 @@ function configure(overrides: Record<string, string>) {
 }
 
 test('resource limits reject invalid and overflowing values at startup', () => {
-  for (const key of ['HTTP_MAX_IN_FLIGHT', 'HTTP_REQUEST_TIMEOUT_MS', 'PASSWORD_MAX_CONCURRENT',
+  for (const key of ['HTTP_MAX_IN_FLIGHT', 'HTTP_MAX_LARGE_BODIES_IN_FLIGHT', 'HTTP_REQUEST_TIMEOUT_MS', 'PASSWORD_MAX_CONCURRENT',
     'PASSWORD_QUEUE_TIMEOUT_MS', 'DB_CONNECTION_TIMEOUT_MS', 'OAUTH_TIMEOUT_MS', 'OAUTH_MAX_CONCURRENT']) {
     for (const value of ['0', '-1', '1.5', '2147483648']) {
       assert.throws(() => configure({ [key]: value }), ConfigError);
@@ -33,6 +33,7 @@ test('resource limits reject invalid and overflowing values at startup', () => {
     assert.throws(() => configure({ PASSWORD_QUEUE_MAX: value }), ConfigError);
   }
   const zeroQueue = loadConfig({ ...env, PASSWORD_QUEUE_MAX: '0' });
+  assert.equal(zeroQueue.resources?.largeBodyConcurrency, 12);
   assert.equal(zeroQueue.resources?.passwordQueueMax, 0);
   assert.equal(zeroQueue.resources?.requestTimeoutMs, 30_000);
 });

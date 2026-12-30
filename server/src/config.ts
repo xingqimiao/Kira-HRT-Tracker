@@ -64,6 +64,7 @@ export interface FcmConfig {
 
 const defaults = {
   httpConcurrency: 64,
+  largeBodyConcurrency: 12,
   requestTimeoutMs: 30_000,
   poolTimeoutMs: 5_000,
   passwordConcurrency: 4,
@@ -482,6 +483,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rateLimits,
     resources: {
       httpConcurrency: resourceLimit(env, 'HTTP_MAX_IN_FLIGHT', defaults.httpConcurrency),
+      largeBodyConcurrency: resourceLimit(env, 'HTTP_MAX_LARGE_BODIES_IN_FLIGHT', defaults.largeBodyConcurrency),
       requestTimeoutMs: resourceLimit(env, 'HTTP_REQUEST_TIMEOUT_MS', defaults.requestTimeoutMs),
       poolTimeoutMs: resourceLimit(env, 'DB_CONNECTION_TIMEOUT_MS', defaults.poolTimeoutMs),
       passwordConcurrency: resourceLimit(env, 'PASSWORD_MAX_CONCURRENT', defaults.passwordConcurrency),

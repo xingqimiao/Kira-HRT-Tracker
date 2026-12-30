@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
+import { once } from 'node:events';
+import { request, type ClientRequest, type ServerResponse } from 'node:http';
 import { test } from 'node:test';
 import { AccountService } from '../src/accounts.ts';
 import { CapacityExceeded } from '../src/capacity.ts';
 import { resetVersionCacheForTesting } from '../src/http/public.ts';
+import { RecordService } from '../src/records.ts';
 import type { AuthContext } from '../src/types.ts';
-import { getConfig, setConfigForTesting } from '../src/config.ts';
+import { getConfig, resourceLimits, setConfigForTesting } from '../src/config.ts';
 import { createApp, startServer, resetRateLimits } from '../src/http.ts';
 
 function configureIngress() {
@@ -120,6 +122,88 @@ test('HTTP ingress enforces identity boundaries and consistently reports oversiz
         await app.close();
         resetRateLimits();
     }
+});
+
+test('large-body limits share early admission and hold capacity until admitted work ends', { timeout: 5_000 }, async t => {
+    configureIngress();
+    setConfigForTesting({
+        ...getConfig(),
+        restoreEnabled: true,
+        resources: { ...resourceLimits(), largeBodyConcurrency: 1 },
+    });
+    t.mock.method(AccountService, 'resolveApiContext', async () => ({ userId: 'test-user', recordKey: 'test-only' }));
+    t.mock.method(AccountService, 'hasBoundCredentials', async () => true);
+    let started = Promise.withResolvers<void>();
+    let finish = Promise.withResolvers<void>();
+    t.mock.method(RecordService, 'putMany', async () => {
+        started.resolve();
+        await finish.promise;
+        return { ok: true, written: [], rejected: [] };
+    });
+    t.mock.method(RecordService, 'replaceForRestore', async () => ({ syncVersion: '1', restoreGeneration: '1' }));
+
+    const app = createApp();
+    let intake = Promise.withResolvers<ServerResponse>();
+    app.addHook('preParsing', async (req, reply) => {
+        if (req.url === '/api/records/batch') intake.resolve(reply.raw);
+    });
+    app.post('/small-upload', async () => ({ ok: true }));
+    const clients: ClientRequest[] = [];
+    t.after(async () => {
+        for (const client of clients) client.destroy();
+        finish.resolve();
+        await app.close();
+    });
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const authorization = 'Bearer hrt_test';
+    const batch = JSON.stringify({ records: [], echoState: false });
+    const openBatch = () => {
+        const client = request(base + '/api/records/batch', {
+            method: 'POST',
+            headers: { authorization, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(batch) },
+        });
+        client.on('error', () => {});
+        clients.push(client);
+        return client;
+    };
+    const restore = (payload = JSON.stringify({ expectedVersion: '0', records: [] }), authenticated = true) => app.inject({
+        method: 'POST', url: '/api/restore', payload,
+        headers: { 'Content-Type': 'application/json', ...(authenticated ? { authorization } : {}) },
+    });
+
+    const upload = openBatch();
+    upload.flushHeaders();
+    const uploadClosed = once(await intake.promise, 'close');
+    const busy = await restore('{');
+    assert.equal(busy.statusCode, 503, 'admission must run before JSON parsing');
+    assert.equal(busy.headers['retry-after'], '1');
+    assert.equal(busy.json().code, 'UNAVAILABLE');
+    assert.equal((await restore('{', false)).statusCode, 401);
+    assert.equal((await app.inject({ method: 'POST', url: '/small-upload', payload: {} })).statusCode, 200);
+    assert.equal((await app.inject({ url: '/health' })).statusCode, 200);
+
+    upload.destroy();
+    await uploadClosed;
+    assert.equal((await restore('{')).statusCode, 400, 'an aborted upload must free its slot');
+    assert.equal((await restore()).statusCode, 200, 'a parse error must free its slot');
+
+    for (const outcome of ['fulfilled', 'rejected']) {
+        intake = Promise.withResolvers<ServerResponse>();
+        started = Promise.withResolvers<void>();
+        finish = Promise.withResolvers<void>();
+        const handling = openBatch();
+        handling.end(batch);
+        const handlerClosed = once(await intake.promise, 'close');
+        await started.promise;
+        handling.destroy();
+        await handlerClosed;
+        assert.equal((await restore()).statusCode, 503, 'disconnected handlers can still retain the body');
+        if (outcome === 'rejected') finish.reject(new CapacityExceeded());
+        else finish.resolve();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        assert.equal((await restore()).statusCode, 200, `${outcome} handlers must free their slot`);
+    }
+
 });
 
 test('session-only routes refuse agent credentials before resolving a key or reading the body', async t => {
@@ -423,16 +507,7 @@ test('OAuth callbacks redirect back to the app on CapacityExceeded or DB pool ti
     configureIngress();
     setConfigForTesting({
         ...getConfig(),
-        resources: {
-            httpConcurrency: 1,
-            requestTimeoutMs: 30_000,
-            poolTimeoutMs: 5_000,
-            passwordConcurrency: 4,
-            passwordQueueMax: 16,
-            passwordQueueTimeoutMs: 2_500,
-            oauthTimeoutMs: 10_000,
-            oauthConcurrency: 8,
-        },
+        resources: { ...resourceLimits(), httpConcurrency: 1 },
     });
     const app = createApp();
     const started = Promise.withResolvers<void>();
