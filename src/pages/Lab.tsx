@@ -222,23 +222,33 @@ const ResultList: React.FC<{
                 t={t}
                 onOpen={onOpen}
                 grouped
-                radius={i === items.length - 1 ? '8px 8px 26px 26px' : '8px'}
+                radius={items.length === 1
+                    ? '26px'
+                    : i === 0
+                        ? '26px 26px 8px 8px'
+                        : i === items.length - 1
+                            ? '8px 8px 26px 26px'
+                            : '8px'}
             />
         ));
         return (
-            <div style={{ paddingBottom: 12 }}>
+            <div style={{ paddingBottom: 8 }}>
                 <button
                     type="button"
-                    className="li"
-                    data-m
+                    className="lab"
                     aria-expanded={expanded}
                     style={{
-                        background: 'var(--pric)',
-                        color: 'var(--onpric)',
-                        minHeight: 48,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
                         width: '100%',
-                        borderRadius: expanded ? '26px 26px 8px 8px' : 26,
-                        transition: 'border-radius 260ms var(--spring-settled)',
+                        background: 'transparent',
+                        border: 0,
+                        margin: 0,
+                        padding: '10px 8px 6px',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        color: 'var(--var)',
                     }}
                     onClick={() => setCollapsed(prev => {
                         const next = new Map(prev);
@@ -247,14 +257,17 @@ const ResultList: React.FC<{
                         return next;
                     })}
                 >
-                    <b style={{ flex: 1, textAlign: 'left' }}>{dayLabel(new Date(recordInstant(items[0].res)))}</b>
-                    <span className="tabular-nums" style={{ fontSize: 12.5, opacity: 0.85 }}>
+                    <span style={{ flex: 1 }}>{dayLabel(new Date(recordInstant(items[0].res)))}</span>
+                    <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 500, opacity: 0.75 }}>
                         {t('lab.item_count').replace('{n}', String(items.length))}
                     </span>
                     <SpriteIcon
                         id="down"
                         style={{
+                            width: 15,
+                            height: 15,
                             color: 'inherit',
+                            opacity: 0.75,
                             transform: expanded ? 'rotate(180deg)' : 'none',
                             transition: 'transform 280ms var(--spring-settled)',
                         }}
@@ -262,7 +275,7 @@ const ResultList: React.FC<{
                 </button>
                 <div className="disclosure" data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
                     <div className="disclosure-inner">
-                        <div className="list" style={{ paddingTop: 3 }}>{content}</div>
+                        <div className="list">{content}</div>
                     </div>
                 </div>
             </div>
