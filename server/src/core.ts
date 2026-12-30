@@ -38,8 +38,8 @@ import {
   Route,
 } from './engine.ts';
 import type { DoseEvent, LabResult, SimulationResult, PKCustomParams, PkEngineId } from './engine.ts';
-import { RecordService } from './records.ts';
-import type { RecordCategory, StoredRecord } from './records.ts';
+import { RecordService, type StoredRecord } from './records.ts';
+import { KIND_SPEC, MODES, innerIdOfKey, modeOfKey, recordKey, type Mode, type RecordKind } from './recordKeys.ts';
 import {
   parseMedicationInput,
   parseInstant,
@@ -72,8 +72,7 @@ export { hashPassword, verifyPassword, AccountService } from './accounts.ts';
 
 const HOUR_MS = 3_600_000;
 
-export type Mode = 'transfem' | 'transmasc';
-const MODES: readonly Mode[] = ['transfem', 'transmasc'];
+export type { Mode } from './recordKeys.ts';
 
 /** A record the app's payload carries, with the address the store filed it under. */
 export interface RecordItem<T = unknown> {
@@ -107,57 +106,6 @@ export interface LabRecord {
   unit: string;
   analyte?: 'E2' | 'T' | 'unknown';
   updatedAt?: number;
-}
-
-/**
- * The record kinds this layer writes, and how each is addressed and filed.
- *
- * The three fields differ on purpose and none is derivable from the others:
- *
- *   - `prefix` is the app's address for the record. It is what a caller sees as
- *     `record_id`, and it is not always the kind's name — a dose template is
- *     `tpl:` because that is what `payloadToRecords` in the app writes.
- *   - `category` is the store's coarse plaintext column. A template is `setting`,
- *     not `dose`: it is not a clinical event, and filing it as one would put every
- *     saved template on the timeline and in the "doses" count.
- *   - `deletionKind` is the tombstone map the app records a removal in, which is
- *     again the app's naming (`doseTemplates`, not `templates`).
- */
-type RecordKind = 'dose' | 'lab' | 'journal' | 'template';
-
-interface KindSpec {
-    prefix: string;
-    category: RecordCategory;
-    deletionKind: 'events' | 'labResults' | 'doseTemplates' | 'journal';
-}
-
-const KIND_SPEC: Record<RecordKind, KindSpec> = {
-    dose:     { prefix: 'dose',    category: 'dose',    deletionKind: 'events' },
-    lab:      { prefix: 'lab',     category: 'lab',     deletionKind: 'labResults' },
-    journal:  { prefix: 'journal', category: 'journal', deletionKind: 'journal' },
-    template: { prefix: 'tpl',     category: 'setting', deletionKind: 'doseTemplates' },
-};
-
-/**
- * The record id for one app-level record.
- *
- * The mode is part of the address because a dose belongs to one of the two records
- * the app keeps, and the same app-level id may legitimately exist in both.
- */
-function recordKey(kind: RecordKind, mode: Mode, id: string): string {
-    return `${KIND_SPEC[kind].prefix}:${mode}:${id}`;
-}
-
-/** The mode inside a structured record id, or null for one this version did not mint. */
-function modeOfKey(key: string): Mode | null {
-    const mode = key.split(':')[1] as Mode;
-    return MODES.includes(mode) ? mode : null;
-}
-
-/** The app-level id inside a structured record id, unchanged for a bare id. */
-function innerIdOfKey(key: string): string {
-    const parts = key.split(':');
-    return parts.length >= 3 ? parts.slice(2).join(':') : key;
 }
 
 /** Epoch ms for a stored record, preferring the event's own `timeH` over the column. */
@@ -355,6 +303,39 @@ export const MedicationService = {
                 data,
             },
         };
+    },
+
+    async recentForShare(ctx: AuthContext, since: number, limit: number) {
+        const mode = await currentMode(ctx);
+        const events = [];
+        let cursor: { before: number; beforeId: string } | undefined;
+        while (events.length < limit) {
+            const { records, nextPage } = await RecordService.list(ctx, {
+                category: KIND_SPEC.dose.category,
+                idPrefix: recordKey('dose', mode, ''),
+                since,
+                limit: cursor ? Math.max(limit, 50) : limit,
+                ...cursor,
+            });
+            // Sync clients supply the index timestamp separately from the sealed event.
+            // Enforce the exposure window on the event itself as well.
+            for (const record of records) {
+                const dose = record.data as DoseRecord;
+                const instant = recordInstant(dose);
+                if (!Number.isFinite(instant) || instant < since) continue;
+                events.push({
+                    id: record.id,
+                    ester: dose.ester,
+                    route: dose.route,
+                    doseMG: dose.doseMG,
+                    at: new Date(instant).toISOString(),
+                });
+                if (events.length === limit) break;
+            }
+            if (!nextPage) break;
+            cursor = nextPage;
+        }
+        return { mode, events };
     },
 
     async list(ctx: AuthContext, opts: { limit?: number; before?: unknown; beforeId?: unknown } = {}) {

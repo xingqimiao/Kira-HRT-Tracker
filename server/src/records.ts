@@ -43,9 +43,8 @@ import {
     RestoreVersionConflict,
 } from './restoreGeneration.ts';
 import { openPayload, recordPayloadAad, sealPayload } from './payloadCrypto.ts';
-import {
-    settings, settingsScalarFor, settingsScalars, appStateForRead, type SettingsScalar,
-} from './settings.ts';
+import { settingsScalarFor, type SettingsScalar } from './settings.ts';
+import { MODES, innerIdOfKey, modeOfKey, specForPrefix, tombstonePrefix, type Mode } from './recordKeys.ts';
 import type { AuthContext } from './types.ts';
 
 /**
@@ -127,34 +126,6 @@ async function readStoredMedPlan(ctx: AuthContext, client?: PoolClient): Promise
     return jsonObject(record?.data);
 }
 
-/**
- * The record-id prefix each tombstone kind covers.
- *
- * A tombstone map is keyed by the app's own id for a record (`cs-e1`), while the row
- * that id addresses is the wire id (`dose:transfem:cs-e1`). This is the pairing
- * between the two, and it is the same one the reassembly loop below relies on when it
- * files a record by its prefix — written down once here so the purge cannot drift
- * from it.
- */
-type Mode = 'transfem' | 'transmasc';
-const MODES: readonly Mode[] = ['transfem', 'transmasc'];
-
-const TOMBSTONE_PREFIX: Readonly<Record<string, string>> = {
-    events: 'dose',
-    labResults: 'lab',
-    doseTemplates: 'tpl',
-    journal: 'journal',
-    quickDoses: 'quick',
-};
-
-const WIRE_TO_TOMBSTONE_KIND: Readonly<Record<string, string>> = {
-    dose: 'events',
-    lab: 'labResults',
-    tpl: 'doseTemplates',
-    journal: 'journal',
-    quick: 'quickDoses',
-};
-
 /** Whether two tombstone maps say the same thing, so a sweep can be skipped. */
 function sameTombstoneMap(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
     const keys = Object.keys(a);
@@ -180,7 +151,7 @@ async function readTombstoneMaps(
     for (const raw of items) {
         const item = jsonObject(raw);
         const parts = typeof item?.id === 'string' ? item.id.split(':') : [];
-        if (parts[0] !== 'del' || !TOMBSTONE_PREFIX[parts[2] ?? '']) continue;
+        if (parts[0] !== 'del' || !tombstonePrefix(parts[2] ?? '')) continue;
         const stored = await RecordService.get(ctx, String(item?.id), client).catch(() => null);
         const value = jsonObject(stored?.data);
         if (value) prior.set(String(item?.id), value);
@@ -234,7 +205,7 @@ async function purgeTombstoned(
         const parts = typeof item?.id === 'string' ? item.id.split(':') : [];
         if (parts[0] !== 'del') continue;
         const mode = parts[1];
-        const prefix = TOMBSTONE_PREFIX[parts[2] ?? ''];
+        const prefix = tombstonePrefix(parts[2] ?? '');
         if (!prefix || !MODES.includes(mode as Mode)) continue;
 
         // The map is the record's `data` itself, not a scalar's `{ value }` wrapper —
@@ -345,6 +316,8 @@ export interface ListOptions {
      * "rows returned" instead of "rows considered".
      */
     idPrefix?: string;
+    /** Inclusive lower bound for time-ordered reads, in epoch milliseconds. */
+    since?: number;
     /**
      * Incremental sync: rows stamped with a change version greater than this.
      *
@@ -613,9 +586,6 @@ async function listByVersion(
     return { records, unreadable };
 }
 
-/** Tombstone maps the client may carry: one per deletable kind. */
-const TOMBSTONE_KINDS = ['events', 'labResults', 'doseTemplates', 'quickDoses', 'journal'];
-
 /** Whether this build knows what a stored record id means (and can therefore replace it). */
 function recognizedRecordId(id: string): boolean {
     const parts = id.split(':');
@@ -623,8 +593,8 @@ function recognizedRecordId(id: string): boolean {
         return parts.length === 2 && ['weight', 'pkParams', 'appSettings', 'medPlan'].includes(parts[1]);
     }
     if (!MODES.includes(parts[1] as Mode)) return false;
-    if (parts[0] === 'del') return parts.length === 3 && TOMBSTONE_KINDS.includes(parts[2]);
-    return ['dose', 'lab', 'tpl', 'quick', 'journal'].includes(parts[0])
+    if (parts[0] === 'del') return parts.length === 3 && Boolean(tombstonePrefix(parts[2]));
+    return specForPrefix(parts[0]) !== undefined
         && parts.length >= 3 && Boolean(parts.slice(2).join(':'));
 }
 
@@ -653,7 +623,7 @@ function restoreRecordProblem(id: string, item: { category?: unknown; data?: unk
     const [kind, mode, ...rest] = parts;
     if (!MODES.includes(mode as Mode)) return 'unknown mode';
     if (kind === 'del') {
-        if (rest.length !== 1 || !TOMBSTONE_KINDS.includes(rest[0])) return 'unknown tombstone kind';
+        if (rest.length !== 1 || !tombstonePrefix(rest[0])) return 'unknown tombstone kind';
         if (item.category !== 'setting') return 'category must be setting';
         const map = item.data;
         if (!map || typeof map !== 'object' || Array.isArray(map)) return 'tombstone data must be an object';
@@ -663,12 +633,8 @@ function restoreRecordProblem(id: string, item: { category?: unknown; data?: unk
         return null;
     }
 
-    const expectedCategory = kind === 'dose' ? 'dose'
-        : kind === 'lab' ? 'lab'
-            : kind === 'journal' ? 'journal'
-                : kind === 'tpl' || kind === 'quick' ? 'setting'
-                    : null;
-    if (expectedCategory === null) return 'unknown record kind';
+    const expectedCategory = specForPrefix(kind)?.category;
+    if (!expectedCategory) return 'unknown record kind';
     if (item.category !== expectedCategory) return `category must be ${expectedCategory}`;
     const appId = rest.join(':');
     if (!appId) return 'record id has no local id';
@@ -1039,7 +1005,11 @@ export const RecordService = {
         ctx: AuthContext,
         opts: ListOptions = {},
         client?: PoolClient,
-    ): Promise<{ records: StoredRecord[]; unreadable: number }> {
+    ): Promise<{
+        records: StoredRecord[];
+        unreadable: number;
+        nextPage?: { before: number; beforeId: string };
+    }> {
         const limit = Math.min(Math.max(Number(opts.limit ?? 200) || 200, 1), 1000);
         if (opts.byVersion) return listByVersion(ctx, opts, limit, client);
 
@@ -1067,6 +1037,10 @@ export const RecordService = {
                 params.push(at);
                 where += ` AND taken_at < $${params.length}::timestamptz`;
             }
+        }
+        if (opts.since !== undefined) {
+            params.push(new Date(opts.since).toISOString());
+            where += ` AND taken_at >= $${params.length}`;
         }
         if (typeof opts.idPrefix === 'string' && opts.idPrefix !== '') {
             // The prefixes are literal (\`tpl:\`, \`dose:\`), so there is no wildcard to
@@ -1106,6 +1080,12 @@ export const RecordService = {
             }
         }
 
+        // A full page can end with unreadable rows. Advance past the last SQL
+        // row even when none of the records on the page could be opened.
+        const last = rows.at(-1);
+        if (last && rows.length === limit) {
+            return { records, unreadable, nextPage: { before: last.taken_at.getTime(), beforeId: last.id } };
+        }
         return { records, unreadable };
     },
 
@@ -1126,36 +1106,35 @@ export const RecordService = {
             const { rows: versions } = await client.query<{ sync_version: string }>(
                 'UPDATE users SET sync_version = sync_version + 1 WHERE id = $1 RETURNING sync_version', [ctx.userId],
             );
-            const parts = id.split(':');
-            {
-                const structured = parts.length >= 3 && WIRE_TO_TOMBSTONE_KIND[parts[0]] && (parts[1] === 'transfem' || parts[1] === 'transmasc');
-                const mode = structured ? parts[1] : legacy?.mode;
-                const appId = structured ? parts.slice(2).join(':') : legacy?.appId;
-                const kind = structured ? WIRE_TO_TOMBSTONE_KIND[parts[0]] : legacy?.kind;
-                if (appId && kind && (mode === 'transfem' || mode === 'transmasc')) {
-                    const mapKey = `del:${mode}:${kind}`;
-                    const existing = await client.query<{ taken_at: Date; category: string; payload_encrypted: string }>(
-                        'SELECT taken_at, category, payload_encrypted FROM records WHERE user_id = $1 AND id = $2', [ctx.userId, mapKey],
-                    );
-                    const prior = existing.rows.length
-                        ? open(existing.rows[0].payload_encrypted, ctx, {
-                            id: mapKey,
-                            category: existing.rows[0].category,
-                            takenAt: existing.rows[0].taken_at.getTime(),
-                        })
-                        : {};
-                    if (!prior || typeof prior !== 'object' || Array.isArray(prior)) throw new Error('invalid tombstone');
-                    const nowMs = Date.now();
-                    const map = { ...(prior as Record<string, number>), [appId]: nowMs };
-                    await client.query(
-                        `INSERT INTO records (user_id, id, taken_at, category, payload_encrypted, sync_version)
-                         VALUES ($1, $2, to_timestamp($3 / 1000.0), 'setting', $4, $5::bigint)
-                         ON CONFLICT (user_id, id) DO UPDATE SET taken_at = EXCLUDED.taken_at,
-                           category = EXCLUDED.category, payload_encrypted = EXCLUDED.payload_encrypted,
-                           updated_at = now(), sync_version = EXCLUDED.sync_version`,
-                        [ctx.userId, mapKey, nowMs, seal(map, ctx, { id: mapKey, category: 'setting', takenAt: nowMs }), versions[0].sync_version],
-                    );
-                }
+            const prefix = id.split(':', 1)[0];
+            const deletionKind = specForPrefix(prefix)?.deletionKind;
+            const structuredMode = deletionKind && id.split(':', 3).length === 3 ? modeOfKey(id) : null;
+            const mode = structuredMode ?? legacy?.mode;
+            const appId = structuredMode ? innerIdOfKey(id) : legacy?.appId;
+            const kind = structuredMode ? deletionKind : legacy?.kind;
+            if (appId && kind && mode && MODES.includes(mode)) {
+                const mapKey = `del:${mode}:${kind}`;
+                const existing = await client.query<{ taken_at: Date; category: string; payload_encrypted: string }>(
+                    'SELECT taken_at, category, payload_encrypted FROM records WHERE user_id = $1 AND id = $2', [ctx.userId, mapKey],
+                );
+                const prior = existing.rows.length
+                    ? open(existing.rows[0].payload_encrypted, ctx, {
+                        id: mapKey,
+                        category: existing.rows[0].category,
+                        takenAt: existing.rows[0].taken_at.getTime(),
+                    })
+                    : {};
+                if (!prior || typeof prior !== 'object' || Array.isArray(prior)) throw new Error('invalid tombstone');
+                const nowMs = Date.now();
+                const map = { ...(prior as Record<string, number>), [appId]: nowMs };
+                await client.query(
+                    `INSERT INTO records (user_id, id, taken_at, category, payload_encrypted, sync_version)
+                     VALUES ($1, $2, to_timestamp($3 / 1000.0), 'setting', $4, $5::bigint)
+                     ON CONFLICT (user_id, id) DO UPDATE SET taken_at = EXCLUDED.taken_at,
+                       category = EXCLUDED.category, payload_encrypted = EXCLUDED.payload_encrypted,
+                       updated_at = now(), sync_version = EXCLUDED.sync_version`,
+                    [ctx.userId, mapKey, nowMs, seal(map, ctx, { id: mapKey, category: 'setting', takenAt: nowMs }), versions[0].sync_version],
+                );
             }
             return true;
         });
@@ -1246,281 +1225,3 @@ export const RecordService = {
         return counts;
     },
 };
-
-// ---------------------------------------------------------------------------
-// Reassembly — the account's records in the app's own export shape
-// ---------------------------------------------------------------------------
-
-/**
- * Rebuild the app's own payload from the account's records.
- *
- * This is what the browser merges against and what the web export returns, so it
- * has to be the shape the app already knows how to read: `version`, the two mode
- * blocks with their collections and tombstone maps, and the scalars that travel
- * beside them.
- *
- * A record whose id this version cannot parse is dropped rather than guessed at —
- * it belongs to a newer client, and inventing a home for it would misfile someone's
- * data — and the count is returned so the caller can notice.
- */
-export async function buildExportPayload(ctx: AuthContext): Promise<{
-    version: number;
-    weight?: number;
-    weightUpdatedAt?: number;
-    /** `null` = explicitly "no overrides", absent = this account never said. */
-    pkParams?: unknown;
-    pkParamsUpdatedAt?: number;
-    medPlan?: unknown[];
-    medPlanUpdatedAt?: number;
-    /** When the user deliberately removed every plan; absent/0 means it still stands. */
-    medPlanClearedAt?: number;
-    modes: Record<Mode, {
-        events: unknown[];
-        labResults: unknown[];
-        doseTemplates: unknown[];
-        quickDoses: unknown[];
-        journal: unknown[];
-        deletions: {
-            events: Record<string, number>;
-            labResults: Record<string, number>;
-            doseTemplates: Record<string, number>;
-            journal: Record<string, number>;
-        };
-    }>;
-    appState: Record<string, unknown> | null;
-    /** Records this version could not file. Non-zero only against a newer client. */
-    unknown: number;
-}> {
-    const [all, userSettings] = await Promise.all([
-        RecordService.all(ctx),
-        settings.get(ctx.userId),
-    ]);
-
-    const modeFor = () => ({
-        events: [] as unknown[],
-        labResults: [] as unknown[],
-        doseTemplates: [] as unknown[],
-        quickDoses: [] as unknown[],
-        journal: [] as unknown[],
-        // Every kind a client may tombstone, including quickDoses. The reader below
-        // checks `kind in block.deletions` rather than a list, so what matters is that
-        // the shape is complete: a kind missing here is not carried, and its deletion
-        // record is folded into `unknown` and dropped. Grouped with the arrays above
-        // in the same order so the two halves stay visibly parallel.
-        deletions: {
-            events: {} as Record<string, number>,
-            labResults: {} as Record<string, number>,
-            doseTemplates: {} as Record<string, number>,
-            quickDoses: {} as Record<string, number>,
-            journal: {} as Record<string, number>,
-        },
-    });
-
-    const modes: Record<Mode, ReturnType<typeof modeFor>> = {
-        transfem: modeFor(),
-        transmasc: modeFor(),
-    };
-
-    // The record store's copy of each scalar is the fallback; the settings row is
-    // authoritative and is overlaid below. A record that says nothing about a
-    // scalar leaves the row's answer standing (see `SETTINGS_SCALARS`).
-    let weight: number | undefined;
-    let weightUpdatedAt: number | undefined;
-    let pkParams: unknown;
-    let pkParamsUpdatedAt: number | undefined;
-    let medPlan: unknown[] | undefined;
-    let medPlanUpdatedAt: number | undefined;
-    let medPlanClearedAt: number | undefined;
-    let unknown = 0;
-
-    for (const record of all.records) {
-        const parts = record.id.split(':');
-        const head = parts[0];
-        const mode = parts[1] as Mode;
-
-        if (MODES.includes(mode)) {
-            const block = modes[mode];
-            // The record's own `category` is authoritative for which collection it
-            // belongs to; the id prefix only says which of the app's two sides it is.
-            if (head === 'dose') { block.events.push(record.data); continue; }
-            if (head === 'lab') { block.labResults.push(record.data); continue; }
-            if (head === 'tpl') { block.doseTemplates.push(record.data); continue; }
-            if (head === 'quick') { block.quickDoses.push(record.data); continue; }
-            // A body/mood check-in. Its own collection so it survives export —
-            // without this head every entry is counted into
-            // unknown and silently never leaves the server.
-            if (head === 'journal') { block.journal.push(record.data); continue; }
-            if (head === 'del') {
-                const kind = parts[2] as keyof ReturnType<typeof modeFor>['deletions'];
-                if (kind && kind in block.deletions) {
-                    block.deletions[kind] = { ...(record.data as Record<string, number>) };
-                    continue;
-                }
-            }
-        }
-
-        if (head === 'scalar') {
-            const body = record.data as { value?: unknown; stamp?: unknown; clearedAt?: unknown } | null;
-            const stamp = typeof body?.stamp === 'number' && Number.isFinite(body.stamp) ? body.stamp : 0;
-            if (parts[1] === 'weight') {
-                if (typeof body?.value === 'number') weight = body.value;
-                continue;
-            }
-            if (parts[1] === 'pkParams') {
-                // `undefined` must stay distinguishable from `null`: the first means
-                // this payload never mentioned the overrides, the second that the
-                // user cleared them. Collapsing the two would resurrect a clear.
-                if (body?.value !== undefined || body?.stamp !== undefined) {
-                    pkParams = body?.value ?? null;
-                    pkParamsUpdatedAt = stamp;
-                }
-                continue;
-            }
-            if (parts[1] === 'medPlan') {
-                if (Array.isArray(body?.value)) {
-                    medPlan = body.value;
-                    medPlanUpdatedAt = stamp;
-                    // Carried so an export can tell "the user removed every plan" from
-                    // "this account never had one" — the same distinction the client
-                    // merge relies on.
-                    medPlanClearedAt = typeof body?.clearedAt === 'number' && Number.isFinite(body.clearedAt)
-                        ? body.clearedAt
-                        : 0;
-                }
-                continue;
-            }
-            // The app's settings bag is not taken from here: it is the sealed
-            // `scalar:appSettings` record, and `appStateForRead` below is where it is
-            // read. The settings row's `app_state` is only a projection of it.
-            if (parts[1] === 'appSettings') continue;
-        }
-
-        unknown += 1;
-    }
-
-    // The settings row is authoritative for every settings-class scalar, and it is
-    // where the settings routes and the agent tools write theirs. `settingsScalars`
-    // is the list the record path absorbs into, so this export cannot name a scalar
-    // the write half does not know (see `SETTINGS_SCALARS`).
-    const fromRow = settingsScalars(userSettings);
-    if (typeof fromRow.weight === 'number') {
-        weight = fromRow.weight;
-        weightUpdatedAt = typeof fromRow.weightUpdatedAt === 'number' ? fromRow.weightUpdatedAt : undefined;
-    }
-    if (fromRow.pkParams !== undefined) {
-        pkParams = fromRow.pkParams;
-        pkParamsUpdatedAt = typeof fromRow.pkParamsUpdatedAt === 'number' ? fromRow.pkParamsUpdatedAt : undefined;
-    }
-
-    // The whole sealed bag — never the row's filtered projection. See `appStateForRead`.
-    const appState = (await appStateForRead(ctx, userSettings)) as
-        | { modes?: Record<string, { doseTemplates?: unknown[]; quickDoses?: unknown[] }> }
-        | null;
-    if (appState?.modes) {
-        for (const mode of MODES) {
-            const block = appState.modes[mode];
-            if (!block) continue;
-            // Independent `tpl:*` / `quick:*` rows are authoritative; only fall back to
-            // legacy `appState.modes` copies when no independent rows exist for that mode.
-            if (modes[mode].doseTemplates.length === 0 && Array.isArray(block.doseTemplates)) {
-                modes[mode].doseTemplates = block.doseTemplates;
-            }
-            if (modes[mode].quickDoses.length === 0 && Array.isArray(block.quickDoses)) {
-                modes[mode].quickDoses = block.quickDoses;
-            }
-        }
-    }
-
-    return {
-        // 3 adds the journal collection to each mode block. A v2 reader drops it
-        // (it reads by shape), so the bump is what tells the two apart.
-        version: 3,
-        ...(weight != null ? { weight } : {}),
-        ...(weightUpdatedAt !== undefined ? { weightUpdatedAt } : {}),
-        ...(pkParams !== undefined ? { pkParams, pkParamsUpdatedAt } : {}),
-        ...(medPlan !== undefined ? { medPlan, medPlanUpdatedAt, medPlanClearedAt: medPlanClearedAt ?? 0 } : {}),
-        modes,
-        appState,
-        unknown,
-    };
-}
-
-/**
- * The settings-class scalars as the app's payload names them, for the records read.
- *
- * Two readers exist for one account's state: `/api/records` pages the records the
- * app writes, and this returns the settings row that a settings route or an agent
- * writes. The app's own read is the first, so without this an agent could change
- * the HRT mode, the calibration, the timezone or the PK overrides and the browser
- * would never hear — the same shape of gap the weight bridge closed for the model.
- */
-export async function buildSettingsScalars(ctx: AuthContext): Promise<Record<string, unknown>> {
-    const row = await settings.get(ctx.userId);
-    const out = settingsScalars(row);
-    // The bag is the whole sealed copy, not the row's plaintext projection — see
-    // `appStateForRead`. It rides here as well as with the records so a reader that
-    // only looks at this field still gets the account's preferences intact.
-    const appState = await appStateForRead(ctx, row);
-    if (appState) out.appState = appState;
-    return out;
-}
-
-/**
- * The public aggregate the status page publishes.
- *
- * Counts only, and deliberately so: every number is a `COUNT(*)` over a table that
- * holds no readable value (record bodies are ciphertext the server cannot open),
- * plus the deletion log, which by construction names nobody — see its schema
- * comment. The one thing worth stating plainly is what is *absent*: no ids, no
- * usernames, no timestamps tied to an account, nothing joinable, and no per-record
- * data of any kind. Re-identification needs a row that points at a person, and
- * there is none here.
- *
- * This is the same *class* of aggregate the app's own Transparency Centre used to
- * publish; that page read the legacy Worker, and this is the Core's equivalent.
- */
-export async function publicStats(now = new Date()): Promise<{
-    ok: true;
-    users: { total: number; new_24h: number; new_7d: number };
-    records: { doses: number; labs: number };
-    deletions: { self: number; admin: number };
-    generated_at: string;
-}> {
-    const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-
-    const { rows } = await getPool().query<{
-        total_users: string; new_24h: string; new_7d: string;
-        doses: string; labs: string; self_deletions: string; admin_deletions: string;
-    }>(
-        // `users` needs no soft-delete filter — unlinking and deletion both remove the
-        // row outright, so every row in the table is a live account. Deletion from the
-        // record store is physical too, for the same reason, so no `deleted_at` filter
-        // here either: a record the user removed is not reported as data the service
-        // holds. That is true because `purgeTombstoned` removes the row when the delete
-        // is recorded; before it existed the row survived and this count included it,
-        // which made the number a claim about rows rather than about data held.
-        `SELECT
-           (SELECT count(*) FROM users)                                    AS total_users,
-           (SELECT count(*) FROM users WHERE created_at >= $1)             AS new_24h,
-           (SELECT count(*) FROM users WHERE created_at >= $2)             AS new_7d,
-           (SELECT count(*) FROM records WHERE category = 'dose')          AS doses,
-           (SELECT count(*) FROM records WHERE category = 'lab')           AS labs,
-           (SELECT count(*) FROM deletion_log WHERE actor = 'self')        AS self_deletions,
-           (SELECT count(*) FROM deletion_log WHERE actor = 'admin')       AS admin_deletions`,
-        [dayAgo, weekAgo],
-    );
-
-    const row = rows[0];
-    return {
-        ok: true,
-        users: {
-            total: Number(row.total_users),
-            new_24h: Number(row.new_24h),
-            new_7d: Number(row.new_7d),
-        },
-        records: { doses: Number(row.doses), labs: Number(row.labs) },
-        deletions: { self: Number(row.self_deletions), admin: Number(row.admin_deletions) },
-        generated_at: now.toISOString(),
-    };
-}

@@ -6,7 +6,7 @@ import { getConfig } from '../config.ts';
 import { MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from '../mcp.ts';
 import { AccountService } from '../accounts.ts';
 import { isGoogleConfigured } from '../oauth.ts';
-import { publicStats } from '../records.ts';
+import { publicStats } from '../publicStats.ts';
 import { send } from './response.ts';
 
 /**

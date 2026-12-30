@@ -7,7 +7,8 @@ import { isTimeZone } from '../../../shared/timezone.ts';
 import { getConfig } from '../config.ts';
 import { withReadSnapshot } from '../db.ts';
 import { AccountService } from '../accounts.ts';
-import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
+import { buildExportPayload, buildSettingsScalars } from '../recordExport.ts';
+import { RecordService, currentAccountVersion } from '../records.ts';
 import { send, fail } from './response.ts';
 import { authorized } from './credentials.ts';
 
