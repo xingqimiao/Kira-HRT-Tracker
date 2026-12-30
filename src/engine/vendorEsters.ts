@@ -59,7 +59,7 @@ export function isModelledByVendor(ester: Ester): boolean {
  * lazily-loaded chunk without a runtime dependency on `logic.ts`.
  */
 const CURVELESS_ESTERS: ReadonlySet<string> = new Set([
-    'SPIRO', 'P4', 'MPA', 'NET', 'RALOX', 'FIN', 'DUT', 'GNRH',
+    'SPIRO', 'P4', 'MPA', 'NET', 'RALOX', 'FIN', 'DUT', 'GNRH', 'ANA', 'LET', 'EXE',
 ]);
 
 /** True for a compound both engines only record: it contributes to no curve. */

@@ -277,7 +277,7 @@ check('another app\'s backup is refused by its package name', async () => {
 
 // ── New compatibility regressions (Oyama + Featherline 2026) ─────────────────
 
-check('Oyama BICA/RLX/LEUP/P4, sc route, and unsupported drugs (ANA) are normalised/skipped safely', () => {
+check('Oyama BICA/RLX/LEUP/P4, sc route, and unsupported drugs (CUSTOM) are normalised/skipped safely', () => {
     const input = {
         format: 'oyama-hrt-complete-backup',
         formatVersion: 1,
@@ -290,11 +290,11 @@ check('Oyama BICA/RLX/LEUP/P4, sc route, and unsupported drugs (ANA) are normali
                     { id: '3', route: 'oral', ester: 'P4', doseMG: 200, timeH: 499020 },
                     { id: '4', route: 'oral', ester: 'RLX', doseMG: 60, timeH: 499030 },
                     { id: '5', route: 'injection', ester: 'LEUP', doseMG: 3.75, timeH: 499040 },
-                    { id: '6', route: 'oral', ester: 'ANA', doseMG: 1, timeH: 499050 },
+                    { id: '6', route: 'oral', ester: 'CUSTOM', doseMG: 1, timeH: 499050 },
                 ],
                 doseTemplates: [
                     { id: 't1', name: 'Bica', route: 'oral', ester: 'BICA', doseMG: 50 },
-                    { id: 't2', name: 'Ana', route: 'oral', ester: 'ANA', doseMG: 1 },
+                    { id: 't2', name: 'Ana', route: 'oral', ester: 'CUSTOM', doseMG: 1 },
                 ],
             },
         },
@@ -303,7 +303,7 @@ check('Oyama BICA/RLX/LEUP/P4, sc route, and unsupported drugs (ANA) are normali
     assert.equal(d.source, 'oyama')
     const { payload, skipped } = convertForeignPayload(d.parsed, 'oyama')
     const evs = payload.modes.transfem.events
-    assert.equal(evs.length, 5, 'ANA must be skipped while P4/RLX/LEUP/BICA are preserved')
+    assert.equal(evs.length, 5, 'CUSTOM must be skipped while P4/RLX/LEUP/BICA are preserved')
     assert.equal(evs[0].ester, 'BICAL', 'BICA maps to BICAL')
     assert.equal(evs[1].route, 'injection', 'sc maps to injection')
     assert.equal(evs[2].ester, 'P4', 'P4 is preserved as Kira Ester.P4')
@@ -312,7 +312,7 @@ check('Oyama BICA/RLX/LEUP/P4, sc route, and unsupported drugs (ANA) are normali
     assert.equal(payload.modes.transfem.doseTemplates.length, 1)
     assert.equal(payload.modes.transfem.doseTemplates[0].ester, 'BICAL')
     assert.equal(skipped.doses, 2)
-    assert.ok(skipped.reasons.some((r) => r.includes('ANA')))
+    assert.ok(skipped.reasons.some((r) => r.includes('CUSTOM')))
 })
 
 check('Featherline plaintext JSON export (PlainExport.kt) is detected and mapped', () => {
@@ -457,11 +457,11 @@ check('Oyama mirrored root arrays do not double-count skipped doses and prototyp
     const input = {
         format: 'oyama-hrt-complete-backup',
         mode: 'transfem',
-        events: [{ id: '1', route: 'oral', ester: 'ANA', doseMG: 1, timeH: 499000 }],
+        events: [{ id: '1', route: 'oral', ester: 'CUSTOM', doseMG: 1, timeH: 499000 }],
         modes: {
             transfem: {
                 events: [
-                    { id: '1', route: 'oral', ester: 'ANA', doseMG: 1, timeH: 499000 },
+                    { id: '1', route: 'oral', ester: 'CUSTOM', doseMG: 1, timeH: 499000 },
                     { id: '2', route: 'oral', ester: 'toString', doseMG: 1, timeH: 499010 },
                 ],
             },

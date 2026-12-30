@@ -191,6 +191,7 @@ const SUPPORTED_ESTERS = new Set<string>([
     'CPA', 'SPIRO', 'BICAL',
     'T', 'TC', 'TE', 'TU',
     'P4', 'MPA', 'NET', 'RALOX', 'FIN', 'DUT', 'GNRH',
+    'ANA', 'LET', 'EXE',
 ]);
 
 /** Known Oyama/Transmtf aliases that map cleanly onto Kira's Ester enum. */

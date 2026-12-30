@@ -27,6 +27,9 @@ const exportCompoundName = (ester: Ester): string => {
         case Ester.FIN: return 'Finasteride';
         case Ester.DUT: return 'Dutasteride';
         case Ester.GNRH: return 'GnRH Analogue';
+        case Ester.ANA: return 'Anastrozole';
+        case Ester.LET: return 'Letrozole';
+        case Ester.EXE: return 'Exemestane';
         case Ester.E2:
         case Ester.EB:
         case Ester.EV:

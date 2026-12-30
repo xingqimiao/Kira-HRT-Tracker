@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { CheckCircle2, AlertTriangle } from '../icons';
 import { Progress } from '../ui';
+import { XBrand, GoogleBrand } from '../icons/brand';
 
 import {
   coreAuth,
@@ -14,6 +15,7 @@ import { useCoreSession } from '../hooks/useCoreSession';
 import { useTranslation } from '../contexts/LanguageContext';
 import type { ViewKey } from '../hooks/useAppNavigation';
 import TurnstileWidget, { TURNSTILE_CONFIGURED } from '../components/TurnstileWidget';
+import BindCredentials from './BindCredentials';
 
 /**
  * Where the browser lands after an X or Google authorization.
@@ -45,7 +47,7 @@ interface OAuthLandingProps {
   onSignedIn?: () => void;
 }
 
-type Phase = 'working' | 'verify' | 'linked' | 'done' | 'failed';
+type Phase = 'working' | 'verify' | 'bind' | 'linked' | 'done' | 'failed';
 
 const OAuthLanding: React.FC<OAuthLandingProps> = ({
   provider,
@@ -144,10 +146,29 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
   if (phase === 'working') {
     return (
       <Page>
-        <p className="flex items-center gap-2.5 text-sm text-[var(--color-m3-on-surface-variant)]">
-          <Progress size={17} />
-          {t('core.oauth.working')}
-        </p>
+        <div className="flex flex-col items-center text-center py-4 gap-5">
+          <div
+            style={{
+              width: 72,
+              height: 72,
+              borderRadius: 24,
+              background: 'var(--pric)',
+              color: 'var(--onpric)',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            <Progress size={36} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: 'var(--on)' }}>
+              {PROVIDER_NAMES[provider]}
+            </h1>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--var)' }}>
+              {t('core.oauth.working')}
+            </p>
+          </div>
+        </div>
       </Page>
     );
   }
@@ -167,7 +188,9 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
         }
         await session.adoptSession(result.token, result.userId, result.username);
         onSignedIn?.();
-        navigate('home');
+        // Brand-new OAuth account has no fallback password yet: transition in place
+        // to BindCredentials (same centered MD3E card) instead of flashing Home -> 403.
+        setPhase('bind');
       } catch (error) {
         setTurnstileToken('');
         setTurnstileReset((v) => v + 1);
@@ -184,16 +207,33 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
 
     return (
       <Page>
-        <PageHeader title={t('core.create_account')} />
-        <div className="mt-4 flex flex-col gap-4">
-          <TurnstileWidget action="oauth" onToken={setTurnstileToken} resetSignal={turnstileReset} />
+        <div className="flex flex-col items-center text-center gap-4">
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 20,
+              background: 'var(--pric)',
+              color: 'var(--onpric)',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            {provider === 'x' ? <XBrand size={24} /> : <GoogleBrand size={26} />}
+          </div>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--on)' }}>
+            {t('core.create_account')}
+          </h1>
+          <div className="w-full flex justify-center">
+            <TurnstileWidget action="oauth" onToken={setTurnstileToken} resetSignal={turnstileReset} />
+          </div>
           {message && (
             <StatusLine
               icon={<Icon icon={AlertTriangle} size={18} className="text-[var(--color-m3-error)]" />}
               body={message}
             />
           )}
-          <div className="mt-2 grid grid-cols-2 gap-2.5">
+          <div className="mt-2 w-full grid grid-cols-2 gap-2.5">
             <button type="button" onClick={() => navigate('home')} disabled={submitting} className="btn t w-full">
               {t('core.oauth.back')}
             </button>
@@ -209,6 +249,10 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
         </div>
       </Page>
     );
+  }
+
+  if (phase === 'bind') {
+    return <BindCredentials session={session} onDone={() => navigate('home')} />;
   }
 
   if (phase === 'linked') {
@@ -290,11 +334,19 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
  * route renders before that shell exists.
  */
 const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="flex min-h-[100dvh] flex-col bg-[var(--color-m3-surface-dim)]">
-    <div className="flex-1 overflow-y-auto scrollbar-hide">
-      <div className="mx-auto w-full max-w-[32rem] px-6 pb-20 pt-8 md:px-8 md:pt-10">
-        {children}
-      </div>
+  <div
+    className="flex min-h-[100dvh] items-center justify-center p-6"
+    style={{ background: 'var(--bg)' }}
+  >
+    <div
+      className="m3e-rise w-full max-w-[400px]"
+      style={{
+        background: 'var(--sch)',
+        borderRadius: 28,
+        padding: '28px 24px',
+      }}
+    >
+      {children}
     </div>
   </div>
 );

@@ -69,16 +69,14 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
                 title={type === 'confirm' ? t('dialog.confirm_title') : t('dialog.alert_title')}
                 closeLabel={t('btn.cancel')}
                 footer={
-                    <div className="hrow" style={{ gap: 8, justifyContent: 'flex-end' }}>
-                        {type === 'confirm' && (
-                            <button type="button" onClick={() => setIsOpen(false)} className="btn x">
-                                {t('btn.cancel')}
-                            </button>
-                        )}
-                        <button type="button" onClick={handleConfirm} className="btn" style={{ minWidth: 104 }}>
-                            {t('btn.ok')}
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        onClick={handleConfirm}
+                        className="btn"
+                        style={{ width: '100%', height: 48, borderRadius: 24 }}
+                    >
+                        {t('btn.ok')}
+                    </button>
                 }
             >
                 <p style={{ margin: 0, fontSize: 14, lineHeight: 1.65, color: 'var(--var)', whiteSpace: 'pre-line' }}>

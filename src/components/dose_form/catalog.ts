@@ -101,6 +101,9 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
         // ——— 孕激素 / SERM ———
         { id: 'P4_MIC', cat: 'progest', route: Route.oral, ester: Ester.P4, nameKey: 'm3e.drug.P4', presets: [100, 200], step: 100, def: 100 },
         { id: 'RALOX', cat: 'progest', route: Route.oral, ester: Ester.RALOX, nameKey: 'm3e.drug.RALOX', abbr: 'SERM', presets: [60], step: 30, def: 60 },
+        { id: 'ANA', cat: 'progest', route: Route.oral, ester: Ester.ANA, nameKey: 'm3e.drug.ANA', abbr: 'AI', presets: [0.5, 1], step: 0.5, def: 1 },
+        { id: 'LET', cat: 'progest', route: Route.oral, ester: Ester.LET, nameKey: 'm3e.drug.LET', abbr: 'AI', presets: [1.25, 2.5], step: 1.25, def: 2.5 },
+        { id: 'EXE', cat: 'progest', route: Route.oral, ester: Ester.EXE, nameKey: 'm3e.drug.EXE', abbr: 'AI', presets: [12.5, 25], step: 12.5, def: 25 },
         // ——— 毛发 ———
         { id: 'FIN_MTF', cat: 'hair', route: Route.oral, ester: Ester.FIN, nameKey: 'm3e.drug.FIN', abbr: 'Finasteride', presets: [1, 5], step: 1, def: 1 },
         { id: 'DUT_MTF', cat: 'hair', route: Route.oral, ester: Ester.DUT, nameKey: 'm3e.drug.DUT', abbr: 'Dutasteride', presets: [0.5], step: 0.5, def: 0.5 },

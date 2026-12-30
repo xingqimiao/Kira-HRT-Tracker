@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import Icon from '../components/Icon';
-import { AlertTriangle } from '../icons';
+import { AlertTriangle, ShieldCheck } from '../icons';
 import { Progress } from '../ui';
 
 import { coreAuth, CoreAuthError } from '../services/coreAuth';
@@ -41,6 +41,7 @@ const BindCredentials: React.FC<BindCredentialsProps> = ({ session, onDone }) =>
   // about: a taken name is something to change, not a failure of the whole action.
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   const token = session.token;
   const ready = USERNAME.test(username) && password.length >= PASSWORD_MIN;
@@ -58,6 +59,8 @@ const BindCredentials: React.FC<BindCredentialsProps> = ({ session, onDone }) =>
       // rename that only happened server-side would be invisible until the next reload.
       if (session.user) await session.adoptSession(token, session.user.userId, bound.username);
       setPassword('');
+      setLeaving(true);
+      await new Promise((r) => setTimeout(r, 240));
       await onDone();
     } catch (err) {
       if (err instanceof CoreAuthError && err.kind === 'username_taken') {
@@ -75,86 +78,129 @@ const BindCredentials: React.FC<BindCredentialsProps> = ({ session, onDone }) =>
   }
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-[var(--color-m3-surface-dim)]">
-      <div className="flex-1 overflow-y-auto scrollbar-hide">
-        <div className="mx-auto w-full max-w-[32rem] px-6 pb-20 pt-8 md:px-8 md:pt-10">
-          <header className="mb-6">
-            <h1 className="text-m3-title-xl">{t('core.bind.title')}</h1>
-            {/* The real reason, in one line: not a formality, but the thing that keeps
-                the records reachable if the provider account is ever lost. */}
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-m3-on-surface-variant)]">
+    <div
+      className="pg flex min-h-[100dvh] items-center justify-center p-6"
+      style={{ background: 'var(--bg)' }}
+    >
+      <div
+        className="m3e-rise w-full max-w-[420px]"
+        style={{
+          background: 'var(--sch)',
+          borderRadius: 28,
+          padding: '28px 24px',
+          opacity: leaving ? 0 : 1,
+          transform: leaving ? 'translateY(-10px) scale(0.97)' : 'none',
+          transition: 'opacity 220ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)), transform 220ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1))',
+        }}
+      >
+        <header className="mb-6 flex flex-col items-center text-center gap-3">
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 20,
+              background: 'var(--pric)',
+              color: 'var(--onpric)',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            <Icon icon={ShieldCheck} size={26} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--on)' }}>
+              {t('core.bind.title')}
+            </h1>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--var)' }}>
               {t('core.bind.why')}
             </p>
-          </header>
+          </div>
+        </header>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-sm" htmlFor="bind-username">{t('core.username')}</label>
-              <input
-                id="bind-username"
-                className="input-base"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  setUsernameError(null);
-                }}
-                autoComplete="username"
-                autoCapitalize="none"
-                autoCorrect="off"
-                required
-                minLength={3}
-                maxLength={30}
-                autoFocus
-                aria-invalid={usernameError ? true : undefined}
-              />
-              {usernameError && (
-                <p className="text-xs flex items-start gap-1.5 text-[var(--color-m3-error)]" role="alert">
-                  <Icon icon={AlertTriangle} size={13} className="mt-0.5 shrink-0" />
-                  <span>{usernameError}</span>
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-sm" htmlFor="bind-password">{t('core.password')}</label>
-              <input
-                id="bind-password"
-                type="password"
-                className="input-base"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={PASSWORD_MIN}
-              />
-              <p className="text-xs text-[var(--color-m3-on-surface-variant)] ">
-                {t('core.pw.new_hint')}
-              </p>
-            </div>
-
-            {error && (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="bind-username"
+              style={{ fontSize: 13, fontWeight: 700, color: 'var(--var)', paddingLeft: 4 }}
+            >
+              {t('core.username')}
+            </label>
+            <input
+              id="bind-username"
+              className="input-base"
+              style={{ background: 'var(--bg)' }}
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                setUsernameError(null);
+              }}
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              required
+              minLength={3}
+              maxLength={30}
+              autoFocus
+              aria-invalid={usernameError ? true : undefined}
+            />
+            {usernameError && (
               <p className="text-xs flex items-start gap-1.5 text-[var(--color-m3-error)]" role="alert">
                 <Icon icon={AlertTriangle} size={13} className="mt-0.5 shrink-0" />
-                <span>{error}</span>
+                <span>{usernameError}</span>
               </p>
             )}
+          </div>
 
-            <button type="submit" disabled={busy || !ready} className="btn-primary w-full">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="bind-password"
+              style={{ fontSize: 13, fontWeight: 700, color: 'var(--var)', paddingLeft: 4 }}
+            >
+              {t('core.password')}
+            </label>
+            <input
+              id="bind-password"
+              type="password"
+              className="input-base"
+              style={{ background: 'var(--bg)' }}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              required
+              minLength={PASSWORD_MIN}
+            />
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--var)', paddingLeft: 4 }}>
+              {t('core.pw.new_hint')}
+            </p>
+          </div>
+
+          {error && (
+            <p className="text-xs flex items-start gap-1.5 text-[var(--color-m3-error)]" role="alert">
+              <Icon icon={AlertTriangle} size={13} className="mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </p>
+          )}
+
+          <div className="mt-2 flex flex-col gap-2.5">
+            <button
+              type="submit"
+              disabled={busy || !ready}
+              className="btn w-full"
+              style={{ height: 50, borderRadius: 25, opacity: busy || !ready ? 0.5 : 1 }}
+            >
               {busy && <Progress size={16} />}
               {t('core.bind.action')}
             </button>
-          </form>
-
-          {/* An escape hatch, and an honest one: someone who does not want a password
-              here has to leave rather than sit on a screen with no exit. */}
-          <button
-            type="button"
-            onClick={() => void session.signOut()}
-            className="mt-6 w-full text-xs py-2 text-[var(--color-m3-on-surface-variant)]  hover:underline"
-          >
-            {t('core.acct.sign_out')}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => void session.signOut()}
+              className="btn t w-full"
+              style={{ height: 46, borderRadius: 23 }}
+            >
+              {t('core.acct.sign_out')}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

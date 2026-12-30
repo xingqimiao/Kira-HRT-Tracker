@@ -48,7 +48,10 @@ export enum Ester {
     RALOX = "RALOX", // recorded, not modelled — raloxifene (SERM)
     FIN = "FIN",     // recorded, not modelled — finasteride
     DUT = "DUT",     // recorded, not modelled — dutasteride
-    GNRH = "GNRH"    // recorded, not modelled — GnRH analogue (injection)
+    GNRH = "GNRH",   // recorded, not modelled — GnRH analogue (injection)
+    ANA = "ANA",     // recorded, not modelled — anastrozole (aromatase inhibitor)
+    LET = "LET",     // recorded, not modelled — letrozole (aromatase inhibitor)
+    EXE = "EXE"      // recorded, not modelled — exemestane (aromatase inhibitor)
 }
 
 // Set of testosterone-based esters (used to route simulation into the T curve).
@@ -78,6 +81,7 @@ export const UNMODELLED_COMPOUNDS: ReadonlySet<Ester> = new Set<Ester>([
     // The dose panel's progestins, SERM, hair-loss drugs and GnRH analogues are
     // recorded but never simulated — see the dose panel's peak-bar rule.
     Ester.P4, Ester.MPA, Ester.NET, Ester.RALOX, Ester.FIN, Ester.DUT, Ester.GNRH,
+    Ester.ANA, Ester.LET, Ester.EXE,
 ]);
 
 export function isTestosteroneEster(e: Ester): boolean {

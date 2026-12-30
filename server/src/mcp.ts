@@ -152,7 +152,8 @@ const ESTER_DESCRIPTION =
   'Estradiol esters: EB/EV/EC/EN/EU; E2 = unesterified; anti-androgens: CPA = cyproterone ' +
   'acetate, SPIRO = spironolactone, BICAL = bicalutamide; T esters: TC/TE/TU; recorded-only ' +
   'compounds: P4 = progesterone, MPA = medroxyprogesterone acetate, NET = norethisterone, ' +
-  'RALOX = raloxifene, FIN = finasteride, DUT = dutasteride, GNRH = GnRH analogue. ' +
+  'RALOX = raloxifene, FIN = finasteride, DUT = dutasteride, GNRH = GnRH analogue, ' +
+  'ANA = anastrozole, LET = letrozole, EXE = exemestane. ' +
   'The recorded-only compounds are stored but not simulated.';
 
 /**
@@ -913,6 +914,9 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
             RALOX: 'raloxifene (recorded, not modelled)',
             FIN: 'finasteride (recorded, not modelled)',
             DUT: 'dutasteride (recorded, not modelled)',
+            ANA: 'anastrozole (recorded, not modelled)',
+            LET: 'letrozole (recorded, not modelled)',
+            EXE: 'exemestane (recorded, not modelled)',
           },
           gnrh: { GNRH: 'GnRH analogue (recorded, not modelled)' },
         },
