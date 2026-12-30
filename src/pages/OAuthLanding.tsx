@@ -186,14 +186,14 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
           icon={<Icon icon={AlertTriangle} size={18} className="text-[var(--color-m3-error)]" />}
           body={message}
         />
-        <div className="mt-6 flex gap-2">
-          <button type="button" onClick={() => navigate('home')} className="btn-secondary flex-1">
+        <div className="mt-6 grid grid-cols-2 gap-2.5">
+          <button type="button" onClick={() => navigate('home')} className="btn t w-full">
             {t('core.oauth.back')}
           </button>
           <button
             type="button"
             onClick={() => navigate('account')}
-            className="btn-primary flex-1"
+            className="btn w-full"
           >
             {t('core.oauth.retry')}
           </button>

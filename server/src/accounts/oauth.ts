@@ -260,9 +260,6 @@ export async function completeXCallback(query: {
     };
   }
 
-  if (!pending.allow_register && getConfig().turnstile) {
-    return { ok: false, error: 'registration requires human verification; start from sign up' };
-  }
   const created = await createAccountFromX(profile);
   if (!created.ok) return created;
   return {
@@ -412,9 +409,6 @@ export async function completeGoogleCallback(query: {
     };
   }
 
-  if (!pending.allow_register && getConfig().turnstile) {
-    return { ok: false, error: 'registration requires human verification; start from sign up' };
-  }
   const created = await createAccountFromOAuth('google', profile);
   if (!created.ok) return created;
   return {

@@ -115,12 +115,6 @@ function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
       const query = req.query;
       const link = query.purpose === 'link';
       const ctx = link ? await requireSessionCtx(req) : undefined;
-      let allowRegister = false;
-      if (!link && query.intent === 'register') {
-        const human = await verifyTurnstile(query.turnstile_token, ['oauth', 'register'], clientIp(req));
-        if (!human.ok) return fail(res, 403, human.error);
-        allowRegister = true;
-      }
       const clientChallenge = typeof query.client_challenge === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(query.client_challenge)
         ? query.client_challenge
         : undefined;
@@ -129,7 +123,7 @@ function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
         sessionToken: link ? bearer(req) : undefined,
         userId: ctx?.userId,
         returnUri: oauthReturnUri(query.return_uri),
-        allowRegister,
+        allowRegister: !link,
         clientChallenge,
       });
       if (!result.ok) return fail(res, 400, result.error);
