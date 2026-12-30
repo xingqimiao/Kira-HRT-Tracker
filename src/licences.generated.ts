@@ -44,7 +44,7 @@ export interface CalibrationReference {
     roleKey: string;
 }
 
-export const GENERATED_AT = "2026-12-12";
+export const GENERATED_AT = "2026-12-30";
 
 export const UPSTREAM_WORKS: UpstreamWork[] = [
     {
@@ -158,6 +158,10 @@ export const RUNTIME_LICENCES: RuntimeLicence[] = [
     {
         "name": "@choochmeque/tauri-plugin-notifications-api",
         "licence": "MIT"
+    },
+    {
+        "name": "@material/material-color-utilities",
+        "licence": "Apache-2.0"
     },
     {
         "name": "@tauri-apps/plugin-opener",

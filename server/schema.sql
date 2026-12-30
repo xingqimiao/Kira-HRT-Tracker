@@ -216,6 +216,29 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_model   text;
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_last_seen ON sessions(last_seen_at DESC);
 
+-- Operator broadcast announcements (targeted by version, platform, or language;
+-- e.g. privacy policy update notices, maintenance banners, or release notes).
+-- Publicly readable via GET /announcements; managed via `node dist/index.cjs announce`.
+CREATE TABLE IF NOT EXISTS announcements (
+    id            text PRIMARY KEY,
+    kind          text NOT NULL DEFAULT 'general',
+    title         text NOT NULL,
+    body          text NOT NULL,
+    action_label  text,
+    action_url    text,
+    min_version   text,
+    max_version   text,
+    platforms     text[],
+    langs         text[],
+    dismissible   boolean NOT NULL DEFAULT true,
+    priority      integer NOT NULL DEFAULT 0,
+    starts_at     timestamptz,
+    expires_at    timestamptz,
+    active        boolean NOT NULL DEFAULT true,
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(active, priority DESC, created_at DESC);
+
 -- Passkeys used to live here: `webauthn_credentials` (one row per registered
 -- credential, with its COSE public key and sign counter) and `webauthn_challenges`
 -- (single-use ceremony nonces). Both are gone with the feature.

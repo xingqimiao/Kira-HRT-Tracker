@@ -371,7 +371,7 @@ const PACK: LangPack = {
     "settings.gel_advanced.f3": "자외선 차단제·보습제 병용: 겹쳐 바를 때의 투과 촉진 효과 반영",
     "settings.gel_advanced.f4": "도포 후 세척 시간: 조기 세척 시 피부 표면에 남은 약물의 추가 흡수를 중단",
     "settings.gel_advanced.custom_title": "가져온 사용자 지정 젤 제품",
-    "licence.upstream_pk_model": "추가된 약동학 엔진: 다구획 모델, 2상 데포, 설하 티어, 개인 보정.",
+    "licence.upstream_pk_model": "백업 형식 호환 및 정밀 젤 파라미터 참조.",
     "licence.upstream_featherline": "약동학 매개변수 보정 참고.",
     "licence.upstream_paddleocr": "검사지 오프라인 문자 인식 및 방향 감지 모델(PP-OCRv6 / PP-LCNet).",
     "licence.reference_mtfwiki": "용량 범위 및 모니터링 지침 참고.",

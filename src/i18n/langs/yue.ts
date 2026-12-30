@@ -463,7 +463,7 @@ const PACK: LangPack = {
     "licence.upstream_algorithm": "藥代動力學模型設計參考。",
     "licence.upstream_original": "上游嘅網頁版實作，本專案嘅分支源頭。",
     "licence.upstream_fork": "呢個 app 直接 fork 自嘅專案。",
-    "licence.upstream_pk_model": "新增嘅藥代動力學引擎：多室模型、兩相 depot、舌下分層同個人校準。",
+    "licence.upstream_pk_model": "備份格式兼容同精細凝膠參數參考。",
     "licence.upstream_featherline": "藥代動力學參數校準參考。",
     "licence.upstream_paddleocr": "化驗單離線文字識別同方向偵測模型（PP-OCRv6 / PP-LCNet）。",
     "licence.reference_mtfwiki": "劑量範圍同監測建議參考。",

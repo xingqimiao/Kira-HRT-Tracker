@@ -20,6 +20,13 @@ import { buildServer } from './mcp.ts';
 import { AccountService } from './accounts.ts';
 import { verifyDeploymentKey } from './keyProvider.ts';
 import { clientStats, formatClientStatsReport } from './clientStats.ts';
+import {
+  deleteAnnouncement,
+  listAllAnnouncements,
+  setAnnouncementActive,
+  upsertAnnouncement,
+  type AnnouncementKind,
+} from './announcements.ts';
 
 const USAGE = `hrt-server — multi-user HRT record service
 
@@ -29,6 +36,9 @@ Usage:
   node dist/index.js migrate       Apply schema.sql and exit
   node dist/index.js stats         Print anonymous client version & device stats
                                    Options: --days <N> (default 30), --all, --json
+  node dist/index.js announce      Manage broadcast announcements:
+                                   list | create --id <id> --title <t> --body <b> [...]
+                                   | enable <id> | disable <id> | delete <id>
 
 Environment:
   DATABASE_URL      Postgres connection string (required)
@@ -118,6 +128,54 @@ async function main(): Promise<void> {
     getPool();
     const report = await clientStats({ days });
     process.stdout.write(asJson ? `${JSON.stringify(report, null, 2)}\n` : formatClientStatsReport(report));
+    await getPool().end();
+    return;
+  }
+
+  if (command === 'announce') {
+    const sub = process.argv[3] ?? 'list';
+    const args = process.argv.slice(4);
+    const flag = (name: string): string | undefined => {
+      const i = args.indexOf(name);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    getPool();
+    if (sub === 'list') {
+      const items = await listAllAnnouncements();
+      process.stdout.write(`${JSON.stringify(items, null, 2)}\n`);
+    } else if (sub === 'create') {
+      const kindRaw = flag('--kind');
+      const kind: AnnouncementKind =
+        kindRaw === 'privacy' || kindRaw === 'maintenance' ? kindRaw : 'general';
+      const item = await upsertAnnouncement({
+        id: flag('--id') ?? '',
+        kind,
+        title: flag('--title') ?? '',
+        body: (flag('--body') ?? '').replace(/\\n/g, '\n'),
+        actionLabel: flag('--action-label') ?? null,
+        actionUrl: flag('--action-url') ?? null,
+        minVersion: flag('--min-version') ?? null,
+        maxVersion: flag('--max-version') ?? null,
+        platforms: flag('--platforms')?.split(',').map((s) => s.trim()).filter(Boolean) ?? null,
+        langs: flag('--langs')?.split(',').map((s) => s.trim()).filter(Boolean) ?? null,
+        dismissible: !args.includes('--non-dismissible'),
+        priority: flag('--priority') ? Number.parseInt(flag('--priority')!, 10) || 0 : 0,
+        startsAt: flag('--starts-at') ? new Date(flag('--starts-at')!) : null,
+        expiresAt: flag('--expires-at') ? new Date(flag('--expires-at')!) : null,
+      });
+      process.stdout.write(`${JSON.stringify(item, null, 2)}\n`);
+    } else if (sub === 'enable' || sub === 'disable') {
+      const id = args[0] ?? '';
+      const ok = await setAnnouncementActive(id, sub === 'enable');
+      process.stdout.write(ok ? `${id}: ${sub}d\n` : `${id}: not found\n`);
+    } else if (sub === 'delete') {
+      const id = args[0] ?? '';
+      const ok = await deleteAnnouncement(id);
+      process.stdout.write(ok ? `${id}: deleted\n` : `${id}: not found\n`);
+    } else {
+      process.stderr.write(USAGE);
+      process.exitCode = 2;
+    }
     await getPool().end();
     return;
   }

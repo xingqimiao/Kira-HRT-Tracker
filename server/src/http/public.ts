@@ -7,6 +7,7 @@ import { MCP_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from '../mc
 import { AccountService } from '../accounts.ts';
 import { isGoogleConfigured } from '../oauth.ts';
 import { publicStats } from '../publicStats.ts';
+import { listActiveAnnouncements } from '../announcements.ts';
 import { send } from './response.ts';
 
 /**
@@ -158,6 +159,13 @@ export const publicRoutes: HttpPlugin = async (app) => {
       protocol: MCP_PROTOCOL_VERSION,
     });
     return;
+  });
+
+  // --- Public announcements --------------------------------------------
+  rejectOtherMethods(app, '/announcements', 'GET', 'method not allowed; GET on /announcements');
+  app.get('/announcements', { config: { ipLimit: 'stats' } }, async (_req, res) => {
+    res.header('Cache-Control', 'public, max-age=300');
+    return send(res, 200, { ok: true, announcements: await listActiveAnnouncements() });
   });
 
   // --- Public aggregate -------------------------------------------------

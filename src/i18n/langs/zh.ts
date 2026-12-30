@@ -285,7 +285,7 @@ const PACK: LangPack = {
     "settings.gel_advanced.f3": "共涂防晒 / 润肤露：模拟乳霜或防晒产品引起的促渗吸收增益",
     "settings.gel_advanced.f4": "涂后清洗时间：提前冲洗时截断皮肤表面残留药物的继续渗透",
     "settings.gel_advanced.custom_title": "已导入的自定义凝胶产品",
-    "licence.upstream_pk_model": "新增的药代动力学引擎：多室模型、两相 depot、舌下分层与个体校准。",
+    "licence.upstream_pk_model": "备份格式兼容与精细凝胶参数参考。",
     "licence.upstream_featherline": "药代动力学参数校准参考。",
     "licence.upstream_paddleocr": "化验单离线文字识别与方向检测模型（PP-OCRv6 / PP-LCNet）。",
     "licence.reference_mtfwiki": "剂量范围与监测建议参考。",

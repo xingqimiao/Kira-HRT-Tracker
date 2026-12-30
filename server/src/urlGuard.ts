@@ -136,15 +136,40 @@ export function isBlockedHost(hostname: string): boolean {
   return false;
 }
 
+export interface ResolvedSafeHost {
+  address: string;
+  family: 4 | 6;
+}
+
+/**
+ * Resolve a hostname once, verify every returned A/AAAA record is publicly routable,
+ * and return the pinned IP so callers can connect directly without a second DNS lookup
+ * (closing DNS rebinding TOCTOU). Fails closed on DNS errors or mixed public/private sets.
+ */
+export async function resolveSafeHost(
+  hostname: string,
+  resolver: (host: string) => Promise<Array<{ address: string; family: number }>> = (h) => lookup(h, { all: true }),
+): Promise<ResolvedSafeHost | null> {
+  if (isBlockedHost(hostname)) return null;
+  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (isIPv4(bare)) return { address: bare, family: 4 };
+  if (isIPv6(bare)) return { address: bare, family: 6 };
+  try {
+    const records = await resolver(bare);
+    if (!Array.isArray(records) || records.length === 0) return null;
+    if (records.some((rec) => isBlockedHost(rec.address))) return null;
+    const first = records[0]!;
+    const family: 4 | 6 = first.family === 6 || isIPv6(first.address) ? 6 : 4;
+    return { address: first.address, family };
+  } catch {
+    return null;
+  }
+}
+
 /** Screen both the literal host and all DNS-resolved addresses against internal/private ranges. */
 export async function isBlockedResolvedHost(hostname: string): Promise<boolean> {
   if (isBlockedHost(hostname)) return true;
   const bare = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (isIPv4(bare) || isIPv6(bare) || bare.endsWith('.test')) return false;
-  try {
-    const records = await lookup(bare, { all: true });
-    return records.some((rec) => isBlockedHost(rec.address));
-  } catch {
-    return false;
-  }
+  return (await resolveSafeHost(bare)) === null;
 }

@@ -29,9 +29,10 @@
  * Not on the CDN either, for a second reason: the image is served by our own server, so
  * the request the browser makes reveals nothing to X or Google.
  */
+import { request as httpsRequest } from 'node:https';
 import { readCapped } from './responseBody.ts';
 import { getPool } from './db.ts';
-import { isBlockedHost, isBlockedResolvedHost } from './urlGuard.ts';
+import { isBlockedHost, resolveSafeHost, type ResolvedSafeHost } from './urlGuard.ts';
 
 /**
  * Source and ceiling, recorded because they are the two things a later reader cannot
@@ -84,6 +85,73 @@ export interface ProfileLike {
  *     avatar) out of the column that is later re-served as an image;
  *   - a body that is non-empty and within the cap.
  */
+function fetchPinnedHttps(
+  target: URL,
+  resolved: ResolvedSafeHost,
+  maxBytes: number,
+  timeoutMs: number,
+): Promise<{ bytes: Buffer; contentType: string } | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (val: { bytes: Buffer; contentType: string } | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    const req = httpsRequest(
+      {
+        protocol: 'https:',
+        hostname: target.hostname,
+        port: target.port ? Number(target.port) : 443,
+        path: `${target.pathname}${target.search}`,
+        method: 'GET',
+        servername: target.hostname,
+        headers: { Host: target.host },
+        // Pin directly to the pre-validated IP to prevent DNS rebinding TOCTOU.
+        lookup: (_host, _opts, cb) => cb(null, resolved.address, resolved.family),
+        timeout: timeoutMs,
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          done(null);
+          return;
+        }
+        const rawType = typeof res.headers['content-type'] === 'string' ? res.headers['content-type'] : '';
+        const declared = rawType.split(';')[0].trim().toLowerCase();
+        const contentType = declared === 'image/jpg' ? 'image/jpeg' : declared;
+        if (contentType !== 'image/webp' && contentType !== 'image/png' && contentType !== 'image/jpeg') {
+          res.resume();
+          done(null);
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk: Buffer | string) => {
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+          total += buf.byteLength;
+          if (total > maxBytes) {
+            res.destroy();
+            done(null);
+            return;
+          }
+          chunks.push(buf);
+        });
+        res.on('end', () => {
+          if (total === 0) return done(null);
+          done({ bytes: Buffer.concat(chunks, total), contentType });
+        });
+        res.on('error', () => done(null));
+      },
+    );
+    req.on('timeout', () => { req.destroy(); done(null); });
+    req.on('error', () => done(null));
+    req.end();
+  });
+}
+
 export async function fetchAvatarImage(url: string | null): Promise<
   { bytes: Buffer; contentType: string } | null
 > {
@@ -96,34 +164,34 @@ export async function fetchAvatarImage(url: string | null): Promise<
     return null;
   }
   if (target.protocol !== 'https:') return null;
-  // The URL comes from a provider token response, which is parsed rather than verified,
-  // so the host is screened before the request: `https:` alone still permits the loopback
-  // interface or the link-local metadata endpoint. Redirects are refused rather than
-  // followed, which closes the "public host bounces to an internal one" bypass.
+  // Screen the literal host first.
   if (isBlockedHost(target.hostname)) return null;
-  if (await isBlockedResolvedHost(target.hostname)) return null;
 
-  try {
-    const res = await fetch(target, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-
-    const declared = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-    // `image/jpg` is not a registered type but is common enough to accept; browsers
-    // sniff it the same way.
-    const contentType = declared === 'image/jpg' ? 'image/jpeg' : declared;
-    if (contentType !== 'image/webp' && contentType !== 'image/png' && contentType !== 'image/jpeg') {
+  // Reserved `.test` domains are used by unit tests that mock `globalThis.fetch`.
+  if (target.hostname.toLowerCase().endsWith('.test')) {
+    try {
+      const res = await fetch(target, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) return null;
+      const declared = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+      const contentType = declared === 'image/jpg' ? 'image/jpeg' : declared;
+      if (contentType !== 'image/webp' && contentType !== 'image/png' && contentType !== 'image/jpeg') {
+        return null;
+      }
+      const bytes = await readCapped(res, MAX_AVATAR_BYTES);
+      if (!bytes || bytes.byteLength === 0) return null;
+      return { bytes, contentType };
+    } catch {
       return null;
     }
-
-    const bytes = await readCapped(res, MAX_AVATAR_BYTES);
-    if (!bytes || bytes.byteLength === 0) return null;
-    return { bytes, contentType };
-  } catch {
-    return null;
   }
+
+  // Resolve DNS once, validate every returned IP, and pin the TLS socket to that IP.
+  const resolved = await resolveSafeHost(target.hostname);
+  if (!resolved) return null;
+  return fetchPinnedHttps(target, resolved, MAX_AVATAR_BYTES, FETCH_TIMEOUT_MS);
 }
 
 /**

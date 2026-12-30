@@ -371,7 +371,7 @@ const PACK: LangPack = {
     "settings.gel_advanced.f3": "日焼け止め・保湿剤の併用：重ね塗りによる浸透促進効果を考慮",
     "settings.gel_advanced.f4": "塗布後の洗浄時間：早期洗浄時に皮膚表面の未吸収分の追加浸透を打ち切り",
     "settings.gel_advanced.custom_title": "インポート済みカスタムジェル製品",
-    "licence.upstream_pk_model": "追加した薬物動態エンジン：多コンパートメントモデル、二相デポ、舌下ティア、個人校正。",
+    "licence.upstream_pk_model": "バックアップ形式の互換および詳細ジェルパラメータ参照。",
     "licence.upstream_featherline": "薬物動態パラメータ調整の参考。",
     "licence.upstream_paddleocr": "検査結果のオフライン文字認識・向き検出モデル（PP-OCRv6 / PP-LCNet）。",
     "licence.reference_mtfwiki": "用量範囲とモニタリング指針の参考。",

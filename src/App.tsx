@@ -41,6 +41,7 @@ import Settings, { resetSettingsView } from './pages/Settings';
 import Account from './pages/Account';
 import CoreAccountSettings from './pages/CoreAccountSettings';
 import UpdateNotice from './components/UpdateNotice';
+import AnnouncementSheet from './components/AnnouncementSheet';
 import BindCredentials from './pages/BindCredentials';
 import OAuthLanding from './pages/OAuthLanding';
 import PKParamsPage from './pages/PKParams';
@@ -1360,6 +1361,7 @@ const App = () => {
                         so a running form cannot unmount it. It renders nothing until a
                         new build is actually waiting. */}
                     <UpdateNotice />
+                    <AnnouncementSheet />
                 </CoreSessionProvider>
             </HRTModeProvider>
         </LanguageProvider>

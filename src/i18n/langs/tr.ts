@@ -267,7 +267,7 @@ const PACK: LangPack = {
     "settings.gel_advanced.f3": "Güneş kremi / nemlendirici birlikteliği: birlikte uygulamada emilim artışını hesaba katar",
     "settings.gel_advanced.f4": "Erken yıkama süresi: erken yıkandığında yüzeyde kalan jelin ek emilimini keser",
     "settings.gel_advanced.custom_title": "İçe aktarılan özel jel ürünleri",
-    "licence.upstream_pk_model": "Eklenen farmakokinetik motoru: çok bölmeli modeller, iki fazlı depo, dil altı kademeleri ve kişisel kalibrasyon.",
+    "licence.upstream_pk_model": "Yedekleme biçimi uyumluluğu ve gelişmiş jel parametre referansı.",
     "licence.upstream_featherline": "Farmakokinetik parametre kalibrasyon referansı.",
     "licence.upstream_paddleocr": "Çevrimdışı tahlil raporu metin tanıma ve yön algılama modelleri (PP-OCRv6 / PP-LCNet).",
     "licence.reference_mtfwiki": "Doz aralıkları ve izleme rehberi referansı.",

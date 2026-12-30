@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { xorKeys, issueOneTimeCode, redeemOneTimeCode } from '../src/session.ts';
 import { wrapWithKms, unwrapWithKms, setKmsClientForTesting, KMS_SCHEME_V2 } from '../src/kms.ts';
 import { normalizeClientIp } from '../src/clientIp.ts';
-import { isBlockedHost } from '../src/urlGuard.ts';
+import { isBlockedHost, resolveSafeHost } from '../src/urlGuard.ts';
 import { afdianSignatureMatches } from '../src/supporters.ts';
 import { findHormoneValues } from '../../src/utils/ocr/ocrParse.ts';
 import { nextPlanOccurrences, type MedPlan } from '../../shared/medPlan.ts';
@@ -65,6 +65,22 @@ test('isBlockedHost blocks IPv6 transition and site-local ranges embedding priva
   assert.equal(isBlockedHost('[100::1]'), true);
   assert.equal(isBlockedHost('0:0:0:0:0:0:0:1'), true);
   assert.equal(isBlockedHost('[2606:4700:4700::1111]'), false);
+});
+
+test('resolveSafeHost pins public IPs and fails closed on DNS rebinding / mixed private answers', async () => {
+  const pub = await resolveSafeHost('cdn.example.com', async () => [{ address: '93.184.216.34', family: 4 }]);
+  assert.deepEqual(pub, { address: '93.184.216.34', family: 4 });
+
+  // Mixed public + loopback/metadata answer must be rejected outright.
+  const mixed = await resolveSafeHost('rebind.example.com', async () => [
+    { address: '93.184.216.34', family: 4 },
+    { address: '169.254.169.254', family: 4 },
+  ]);
+  assert.equal(mixed, null);
+
+  // DNS failure must fail closed (null), not open.
+  const failed = await resolveSafeHost('nx.example.com', async () => { throw new Error('ENOTFOUND'); });
+  assert.equal(failed, null);
 });
 
 test('OAuth one-time codes enforce provider and PKCE client_verifier binding', () => {

@@ -284,7 +284,7 @@ const PACK: LangPack = {
     "settings.gel_advanced.f3": "Sunscreen / moisturizer co-application: accounts for penetration enhancement when layered",
     "settings.gel_advanced.f4": "Early wash-off time: stops further uptake from unabsorbed surface gel when washed off early",
     "settings.gel_advanced.custom_title": "Imported custom gel products",
-    "licence.upstream_pk_model": "The added pharmacokinetic engine: multi-compartment models, two-part depot kinetics, sublingual tiers and personal calibration.",
+    "licence.upstream_pk_model": "Backup-format interoperability and advanced gel parameter reference.",
     "licence.upstream_featherline": "Pharmacokinetic parameter calibration reference.",
     "licence.upstream_paddleocr": "Offline lab-report text recognition and orientation models (PP-OCRv6 / PP-LCNet).",
     "licence.reference_mtfwiki": "Reference for dosing ranges and monitoring guidance.",
