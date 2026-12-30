@@ -180,7 +180,7 @@ const ResultList: React.FC<{
     const organizeButton = useRef<HTMLButtonElement>(null);
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [grouped, setGrouped] = useState(() => {
-        try { return secureGet('app-lab-view') === 'day'; } catch { return false; }
+        try { return secureGet('app-lab-view') !== 'list'; } catch { return true; }
     });
     const [viewMotion, setViewMotion] = useState('');
     const [collapsed, setCollapsed] = useState(() => new Map<string, Set<string>>());
@@ -246,17 +246,33 @@ const ResultList: React.FC<{
         if (!grouped) return content;
         return (
             <div style={{ paddingBottom: 12 }}>
-                <button type="button" className="li" aria-expanded={expanded}
-                    style={{ background: 'var(--pric)', color: 'var(--onpric)', minHeight: 44, width: '100%', borderRadius: expanded ? '26px 26px 8px 8px' : 26 }}
+                <button type="button" className="li" data-m aria-expanded={expanded}
+                    style={{
+                        background: 'var(--pric)',
+                        color: 'var(--onpric)',
+                        minHeight: 48,
+                        width: '100%',
+                        borderRadius: expanded ? '26px 26px 8px 8px' : 26,
+                        transition: 'border-radius 260ms var(--spring-settled)',
+                    }}
                     onClick={() => setCollapsed(prev => {
                         const next = new Map(prev);
                         if (expanded) next.set(key, new Set(items.map(row => row.key)));
                         else next.delete(key);
                         return next;
                     })}>
-                    <b style={{ flex: 1 }}>{dayLabel(new Date(recordInstant(items[0].res)))}</b>
-                    <span>{t('lab.item_count').replace('{n}', String(items.length))}</span>
-                    <SpriteIcon id={expanded ? 'down' : 'chev'} style={{ color: 'inherit' }} />
+                    <b style={{ flex: 1, textAlign: 'left' }}>{dayLabel(new Date(recordInstant(items[0].res)))}</b>
+                    <span className="tabular-nums" style={{ fontSize: 12.5, opacity: 0.85 }}>
+                        {t('lab.item_count').replace('{n}', String(items.length))}
+                    </span>
+                    <SpriteIcon
+                        id="down"
+                        style={{
+                            color: 'inherit',
+                            transform: expanded ? 'rotate(180deg)' : 'none',
+                            transition: 'transform 280ms var(--spring-settled)',
+                        }}
+                    />
                 </button>
                 <div className="disclosure" data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
                     <div className="disclosure-inner">
@@ -280,7 +296,7 @@ const ResultList: React.FC<{
             <AdaptiveSheet open={optionsOpen} onClose={closeOptions}
                 title={t('lab.view_title')} closeLabel={t('btn.close')}>
                 <SegmentedList label={t('lab.view_title')}>
-                    {[false, true].map(byDay => (
+                    {[true, false].map(byDay => (
                         <SegmentedListItem key={String(byDay)} type="button" sprite={byDay ? 'cal' : 'list'}
                             title={t(byDay ? 'lab.by_day' : 'lab.by_item')}
                             aria-pressed={grouped === byDay}
