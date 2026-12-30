@@ -401,6 +401,7 @@ const Lab: React.FC<LabProps> = ({
     // Which record the sheet is editing (null = the add form). The sheet is open
     // when either this or the App's FAB flag says so.
     const [editingLabId, setEditingLabId] = useState<string | null>(null);
+    const lastLabSheetRef = useRef<LabResult | null>(null);
     // Values the scanner read, handed to the manual form as prefill only.
     const [scanValues, setScanValues] = useState<{
         E2?: { value: number; unit: 'pg/ml' | 'pmol/l' };
@@ -688,29 +689,38 @@ const Lab: React.FC<LabProps> = ({
                 </div>
             )}
 
-            <AdaptiveSheet
-                open={labSheetOpen}
-                onClose={closeLabSheet}
-                title={editingLab ? t('lab.edit_title') : t('lab.add_title')}
-                closeLabel={t('btn.cancel')}
-                wide={!editingLab}
-                tall={!editingLab || Boolean(editingLab?.monitoringOnly)}
-            >
-                <LabResultForm
-                    key={editingLab ? editingLab.id : 'new'}
-                    resultToEdit={editingLab}
-                    initialValues={scanValues}
-                    onSave={(res) => {
-                        onSaveLabResult(res);
-                        closeLabSheet();
-                    }}
-                    onCancel={closeLabSheet}
-                    onDelete={(id) => {
-                        onDeleteLabResult(id);
-                        closeLabSheet();
-                    }}
-                />
-            </AdaptiveSheet>
+            {(() => {
+                // Freeze the displayed record while the sheet is playing its close
+                // animation so `tall`, `title`, and `LabResultForm` never flip from
+                // "edit" to "add new" mid-slide.
+                if (labSheetOpen) lastLabSheetRef.current = editingLab;
+                const sheetLab = labSheetOpen ? editingLab : lastLabSheetRef.current;
+                return (
+                    <AdaptiveSheet
+                        open={labSheetOpen}
+                        onClose={closeLabSheet}
+                        title={sheetLab ? t('lab.edit_title') : t('lab.add_title')}
+                        closeLabel={t('btn.cancel')}
+                        wide={!sheetLab}
+                        tall={!sheetLab || Boolean(sheetLab?.monitoringOnly)}
+                    >
+                        <LabResultForm
+                            key={sheetLab ? sheetLab.id : 'new'}
+                            resultToEdit={sheetLab}
+                            initialValues={scanValues}
+                            onSave={(res) => {
+                                onSaveLabResult(res);
+                                closeLabSheet();
+                            }}
+                            onCancel={closeLabSheet}
+                            onDelete={(id) => {
+                                onDeleteLabResult(id);
+                                closeLabSheet();
+                            }}
+                        />
+                    </AdaptiveSheet>
+                );
+            })()}
 
             {/* Scan and manual entry are siblings in the same bottom sheet: a scan
                 only prefills the form, so it never writes a record by itself. */}
