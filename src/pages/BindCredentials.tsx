@@ -56,7 +56,7 @@ const BindCredentials: React.FC<BindCredentialsProps> = ({ session, onDone }) =>
       // The name is free text and the server is the one that settles it, so the session
       // takes the answer: the account page reads its "signed in as" from there, and a
       // rename that only happened server-side would be invisible until the next reload.
-      if (session.user) session.adoptSession(token, session.user.userId, bound.username);
+      if (session.user) await session.adoptSession(token, session.user.userId, bound.username);
       setPassword('');
       await onDone();
     } catch (err) {

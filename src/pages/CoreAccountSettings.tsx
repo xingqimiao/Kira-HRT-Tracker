@@ -265,6 +265,7 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
   }
 
   async function handleLink(provider: 'x' | 'google') {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -275,6 +276,7 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
       await openExternalUrl(authorizeUrl);
     } catch (err) {
       setError(describe(err));
+    } finally {
       setBusy(false);
     }
   }

@@ -63,7 +63,7 @@ export interface CoreSession {
     password: string,
     opts?: { turnstileToken?: string; persistent?: boolean },
   ) => Promise<void>;
-  adoptSession: (token: string, userId: string, username: string) => void;
+  adoptSession: (token: string, userId: string, username: string) => Promise<void>;
   /** `clearLocal` also wipes this device's copy of the account's records. */
   signOut: (opts?: { clearLocal?: boolean }) => Promise<void>;
 }
@@ -213,10 +213,10 @@ function useCoreSessionState() {
 
   /** Adopt a session issued somewhere else — the X flow, or an X setup completion. */
   const adoptSession = useCallback(
-    (token: string, userId: string, username: string) => {
-      // Interface is void; the synchronous cache is set immediately and the
-      // ciphertext lands on the microtask queue.
-      void persist(token, { userId, username });
+    (token: string, userId: string, username: string): Promise<void> => {
+      // Return the flush promise so callers that reload immediately (OAuthLanding)
+      // wait for the encrypted token to land on disk before tearing down the page.
+      return persist(token, { userId, username });
     },
     [persist],
   );

@@ -297,9 +297,13 @@ const toOAuthLink = (raw: any): OAuthLink => ({
  */
 const KEEP_SIGNED_IN_KEY = 'hrt_core_keep';
 
-function rememberKeepSignedIn(): void {
+function rememberKeepSignedIn(keep: boolean): void {
   try {
-    secureSet(KEEP_SIGNED_IN_KEY, '1');
+    if (keep) {
+      secureSet(KEEP_SIGNED_IN_KEY, '1');
+    } else {
+      secureRemove(KEEP_SIGNED_IN_KEY);
+    }
   } catch {
     // Private mode or a full quota: the sign-in still works, it just takes the
     // ordinary session. Not worth failing a login over.
@@ -488,7 +492,7 @@ export const coreAuth = {
     purpose: 'login' | 'link',
     opts: { token?: string; turnstileToken?: string; intent?: 'register'; persistent?: boolean; returnUri?: string } = {},
   ): Promise<{ authorizeUrl: string; state: string }> {
-    if (opts.persistent) rememberKeepSignedIn();
+    if (purpose === 'login') rememberKeepSignedIn(Boolean(opts.persistent));
     const query = new URLSearchParams();
     if (purpose === 'link') query.set('purpose', 'link');
     if (opts.intent) query.set('intent', opts.intent);

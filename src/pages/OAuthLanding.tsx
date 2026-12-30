@@ -115,7 +115,7 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
           setMessage(t('core.err.generic'));
           return;
         }
-        session.adoptSession(result.token, result.userId, result.username);
+        await session.adoptSession(result.token, result.userId, result.username);
         onSignedIn?.();
         navigate('home');
       } catch (error) {
@@ -192,10 +192,7 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => {
-              // Drop the query string, so a reload cannot replay a spent code.
-              window.location.href = window.location.pathname;
-            }}
+            onClick={() => navigate('account')}
             className="btn-primary flex-1"
           >
             {t('core.oauth.retry')}
