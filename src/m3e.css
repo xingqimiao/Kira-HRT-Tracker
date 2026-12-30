@@ -445,7 +445,7 @@ body.desktop .li.active-nav .ic{background:rgba(255,255,255,.18);color:var(--onp
   font-size:14.5px;
   font-weight:700;
   cursor:pointer;
-  transition:all .25s var(--spring-settled);
+  transition:background .22s var(--spring-effects),color .22s var(--spring-effects),border-color .22s var(--spring-effects);
 }
 .mode-btn.on{
   background:var(--pri);
@@ -469,9 +469,9 @@ body.desktop .li.active-nav .ic{background:rgba(255,255,255,.18);color:var(--onp
 .cg button.on{background:var(--pric);color:var(--onpric);border-radius:20px}
 
 .sw{width:52px;height:30px;border-radius:15px;background:var(--sch);border:2px solid var(--out);position:relative;cursor:pointer;flex:none;transition: background .2s var(--spring-effects), border-color .2s var(--spring-effects)}
-.sw i{position:absolute;left:5px;top:5px;width:16px;height:16px;border-radius:50%;background:var(--out);transition:all .25s var(--spring-settled)}
+.sw i{position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--out);transform:translate3d(0,0,0) scale(.8);will-change:transform;transition:transform .25s var(--spring-settled),background .2s var(--spring-effects)}
 .sw.on{background:var(--pri);border-color:var(--pri)}
-.sw.on i{left:26px;top:3px;width:20px;height:20px;background:var(--onpri)}
+.sw.on i{transform:translate3d(23px,0,0) scale(1);background:var(--onpri)}
 
 .rad{display:flex;gap:12px;align-items:center;padding:11px 14px;border-radius:20px;cursor:pointer;background:var(--sch);transition: background .2s var(--spring-effects)}
 .rad.on{background:var(--pric);color:var(--onpric)}
@@ -610,8 +610,8 @@ body:not(.desktop) .nav .p{max-width:100%}
 /* Height follows the content up to a ceiling. A fixed 56% gave a one-paragraph
    disclaimer half a screen of empty surface; a long form still gets to scroll
    inside the same sheet. `.tall` is the user's / caller's explicit expansion. */
-.sheet{position:absolute;left:0;right:0;bottom:0;height:auto;max-height:88%;background:var(--sc);border-radius:32px 32px 0 0;transform:translateY(102%);transition:transform .42s cubic-bezier(.2,.9,.3,1),height .35s cubic-bezier(.2,.9,.3,1);z-index:11;padding:8px 18px calc(24px + max(env(safe-area-inset-bottom,0px),var(--app-safe-bottom,0px)));overflow:hidden}
-.sheet.on{transform:none}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:auto;max-height:88%;background:var(--sc);border-radius:32px 32px 0 0;transform:translate3d(0,102%,0);will-change:transform;contain:layout style;transition:transform .42s cubic-bezier(.2,.9,.3,1);z-index:11;padding:8px 18px calc(24px + max(env(safe-area-inset-bottom,0px),var(--app-safe-bottom,0px)));overflow:hidden}
+.sheet.on{transform:translate3d(0,0,0)}
 .sheet.tall{height:88%}
 body.desktop .sheet{
   left:50%;

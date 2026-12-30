@@ -15,7 +15,9 @@ export enum Route {
     patchApply = "patchApply",
     patchRemove = "patchRemove",
     gel = "gel",
-    oral = "oral"
+    oral = "oral",
+    nasal = "nasal",
+    pellet = "pellet"
 }
 
 export enum Ester {
@@ -1381,10 +1383,12 @@ export interface RouteCalibrationSummary {
 export function calibrationRouteKey(event: DoseEvent): CalibrationRouteKey | null {
     if (!isEstradiolEster(event.ester)) return null;
     switch (event.route) {
-        case Route.injection: return 'injection';
+        case Route.injection:
+        case Route.pellet: return 'injection';
         case Route.oral:
         case Route.sublingual: return 'oral';
         case Route.gel:
+        case Route.nasal:
         case Route.patchApply:
         case Route.patchRemove: return 'transdermal';
         default:
@@ -3252,6 +3256,12 @@ export function getBioavailabilityMultiplier(
             }
             case Route.patchApply:
                 return T_PatchPK.F * mwFactor;
+            case Route.nasal:
+                // Oyama t-nasal.ts: Natesto nasal testosterone gel (~8% bioavailability)
+                return 0.08 * mwFactor;
+            case Route.pellet:
+                // Subcutaneous pellet bypasses first-pass metabolism
+                return 1.0 * mwFactor;
             case Route.patchRemove:
             default:
                 return 0;
@@ -3289,10 +3299,28 @@ export function getBioavailabilityMultiplier(
         }
         case Route.patchApply:
             return 1.0 * mwFactor;
+        case Route.nasal:
+            // Aerodiol 17β-estradiol nasal spray (Devissaguet 1999; Kuhl 2005): ~25% bioavailability
+            return 0.25 * mwFactor;
+        case Route.pellet:
+            // Subcutaneous estradiol pellet (Stanczyk 1988; Kuhl 2005): 100% systemic release
+            return 1.0 * mwFactor;
         case Route.patchRemove:
         default:
             return 0;
     }
+}
+
+// --- Subcutaneous Pellet Dissolution Window ---
+// E2 pellets (Stanczyk 1988; Kuhl 2005): ~180 days (4320 h) near-zero-order dissolution.
+// T pellets (Handelsman 1990 / Oyama pellet.ts): 0.65%/day -> ~153.85 days (3692.3 h).
+const E2_PELLET_RELEASE_HOURS = 180 * 24;
+const T_PELLET_RELEASE_HOURS = (1 / 0.0065) * 24;
+
+function resolvePelletWearH(event: DoseEvent, isT: boolean): number {
+    const planned = event.extras?.[ExtraKey.patchWearH];
+    if (typeof planned === 'number' && Number.isFinite(planned) && planned > 0) return planned;
+    return isT ? T_PELLET_RELEASE_HOURS : E2_PELLET_RELEASE_HOURS;
 }
 
 // --- Math Models ---
@@ -3355,6 +3383,16 @@ function resolveParams(event: DoseEvent): PKParams {
                     return { Frac_fast: 1.0, k1_fast: 0, k1_slow: 0, k2: 0, k3: tK3, F, rateMGh, F_fast: F, F_slow: F };
                 }
                 return { Frac_fast: 1.0, k1_fast: T_PatchPK.k1, k1_slow: 0, k2: 0, k3: tK3, F, rateMGh: 0, F_fast: F, F_slow: F };
+            }
+            case Route.nasal: {
+                const F = getBioavailabilityMultiplier(Route.nasal, event.ester, extras);
+                return { Frac_fast: 1.0, k1_fast: 2.0, k1_slow: 0, k2: 0, k3: tK3, F, rateMGh: 0, F_fast: F, F_slow: F };
+            }
+            case Route.pellet: {
+                const F = getBioavailabilityMultiplier(Route.pellet, event.ester, extras);
+                const wearH = resolvePelletWearH(event, true);
+                const rateMGh = wearH > 0 ? (event.doseMG / wearH) * F : 0;
+                return { Frac_fast: 1.0, k1_fast: 0, k1_slow: 0, k2: 0, k3: tK3, F, rateMGh, F_fast: F, F_slow: F };
             }
             case Route.patchRemove:
                 return { Frac_fast: 0, k1_fast: 0, k1_slow: 0, k2: 0, k3: tK3, F: 0, rateMGh: 0, F_fast: 0, F_slow: 0 };
@@ -3427,6 +3465,20 @@ function resolveParams(event: DoseEvent): PKParams {
             }
             const k1 = _activePKParams.e2_patch_fallback_k1;
             return { Frac_fast: 1.0, k1_fast: k1, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh, F_fast: F, F_slow: F };
+        }
+
+        case Route.nasal: {
+            // Aerodiol estradiol nasal spray: rapid mucosal absorption (tmax ~15-20 min, ka = 3.0 /h)
+            const F = getBioavailabilityMultiplier(Route.nasal, event.ester, extras);
+            return { Frac_fast: 1.0, k1_fast: 3.0, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh: 0, F_fast: F, F_slow: F };
+        }
+
+        case Route.pellet: {
+            // Subcutaneous estradiol pellet: near-zero-order dissolution over ~180 days (4320 h)
+            const F = getBioavailabilityMultiplier(Route.pellet, event.ester, extras);
+            const wearH = resolvePelletWearH(event, false);
+            const rateMGh = wearH > 0 ? (event.doseMG / wearH) * F : 0;
+            return { Frac_fast: 1.0, k1_fast: 0, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh, F_fast: F, F_slow: F };
         }
 
         case Route.patchRemove:
@@ -3592,6 +3644,7 @@ class PrecomputedEventModel {
                 break;
             case Route.gel:
             case Route.oral:
+            case Route.nasal:
                 this.model = (timeH: number) => {
                     const tau = timeH - startTime;
                     if (tau < 0) return 0;
@@ -3627,6 +3680,15 @@ class PrecomputedEventModel {
                     return patchAmount(tau, dose, params.F, params.rateMGh, params.k1_fast, params.k3, wearH);
                 };
                 break;
+            case Route.pellet: {
+                const pelletWearH = resolvePelletWearH(event, isTestosteroneEster(event.ester));
+                this.model = (timeH: number) => {
+                    const tau = timeH - startTime;
+                    if (tau < 0) return 0;
+                    return patchAmount(tau, dose, params.F, params.rateMGh, 0, params.k3, pelletWearH);
+                };
+                break;
+            }
             default:
                 this.model = () => 0;
         }
@@ -3651,6 +3713,11 @@ function computeMaxLifetimeH(params: PKParams, event: DoseEvent, allEvents: Dose
     if (event.route === Route.patchApply) {
         const wearH = resolvePatchWearH(event, allEvents);
         if (wearH >= Number.MAX_VALUE) return Infinity; // Worn indefinitely, always contributes
+        const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
+        return wearH + decayH;
+    }
+    if (event.route === Route.pellet) {
+        const wearH = resolvePelletWearH(event, isTestosteroneEster(event.ester));
         const decayH = params.k3 > 0 ? Math.ceil(13.816 / params.k3) : 10000;
         return wearH + decayH;
     }

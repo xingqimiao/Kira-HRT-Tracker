@@ -47,6 +47,8 @@ const ROUTE_ICON_ID: Record<string, string> = {
     [Route.injection]: 'syr',
     [Route.patchApply]: 'patch',
     [Route.patchRemove]: 'peel',
+    [Route.nasal]: 'nasal',
+    [Route.pellet]: 'pellet',
 };
 
 const HistoryRow: React.FC<HistoryRowProps> = ({

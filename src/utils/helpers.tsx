@@ -114,6 +114,8 @@ export const getRouteIcon = (route: Route) => {
         case Route.gel: return <Icon icon={Droplet} className={iconMuted} />;
         case Route.patchApply: return <Icon icon={Sticker} className={iconMuted} />;
         case Route.patchRemove: return <Icon icon={X} className={iconMuted} />;
+        case Route.nasal: return <Icon icon={Droplet} className={iconMuted} />;
+        case Route.pellet: return <Icon icon={Syringe} className={iconMuted} />;
     }
 };
 

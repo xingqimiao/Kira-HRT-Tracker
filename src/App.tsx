@@ -11,7 +11,8 @@ import { useTranslation, LanguageProvider } from './contexts/LanguageContext';
 import { useDialog, DialogProvider } from './contexts/DialogContext';
 import { HRTModeProvider, useHRTMode } from './contexts/HRTModeContext';
 import ErrorBoundary from './components/ErrorBoundary';
-import { APP_VERSION, AppTheme, ChartStyle, KeyColor, normalizeChartStyle } from './constants';
+import { APP_VERSION, AppTheme, ChartStyle, KeyColor, normalizeChartStyle, normalizeKeyColor } from './constants';
+import { applyMaterialTheme } from './utils/materialTheme';
 import { DoseEvent } from '../logic';
 import type { Lang } from './i18n/types';
 import { useAppData } from './hooks/useAppData';
@@ -408,7 +409,7 @@ const AppContent = () => {
     });
 
     const [keyColor, setKeyColor] = useState<KeyColor>(() =>
-        localStorage.getItem('app-key-color') === 'blue' ? 'blue' : 'pink',
+        normalizeKeyColor(localStorage.getItem('app-key-color')),
     );
 
     // Personalization: how the chart draws the primary series. Same shape as theme
@@ -428,9 +429,6 @@ const AppContent = () => {
 
     useEffect(() => {
         localStorage.setItem('app-key-color', keyColor);
-        // A class rather than inline variables: the light/dark readings live in
-        // stylesheet blocks, and this only has to select which pair is in force.
-        window.document.documentElement.classList.toggle('key-blue', keyColor === 'blue');
     }, [keyColor]);
 
     useEffect(() => {
@@ -452,7 +450,7 @@ const AppContent = () => {
     useEffect(() => onAppSettingsApplied(() => {
         const savedTheme = localStorage.getItem('app-theme');
         if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') setTheme(savedTheme);
-        setKeyColor(localStorage.getItem('app-key-color') === 'blue' ? 'blue' : 'pink');
+        setKeyColor(normalizeKeyColor(localStorage.getItem('app-key-color')));
         setChartStyle(normalizeChartStyle(secureGet('app-chart-style')));
         setReadingDecimals(secureGet('app-reading-decimals') === 'true');
         setHideAA(secureGet('app-hide-aa') === 'true');
@@ -549,18 +547,35 @@ const AppContent = () => {
             // component styled from them, the snackbars among them — kept the dark
             // defaults in light mode.
             root.dataset.theme = isDark ? 'dark' : 'light';
+            applyMaterialTheme(keyColor, isDark);
         };
+
+        const resolveIsDark = () =>
+            theme === 'system'
+                ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                : theme === 'dark';
+
+        const handleDynamicColorChange = () => {
+            if (keyColor === 'dynamic') applyMaterialTheme(keyColor, resolveIsDark());
+        };
+        window.addEventListener('hrt-dynamic-color-change', handleDynamicColorChange);
 
         if (theme === 'system') {
             const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
             applyTheme(mediaQuery.matches);
             const handleChange = (e: MediaQueryListEvent) => applyTheme(e.matches);
             mediaQuery.addEventListener('change', handleChange);
-            return () => mediaQuery.removeEventListener('change', handleChange);
+            return () => {
+                mediaQuery.removeEventListener('change', handleChange);
+                window.removeEventListener('hrt-dynamic-color-change', handleDynamicColorChange);
+            };
         } else {
             applyTheme(theme === 'dark');
+            return () => {
+                window.removeEventListener('hrt-dynamic-color-change', handleDynamicColorChange);
+            };
         }
-    }, [theme]);
+    }, [theme, keyColor]);
 
     // Names in their own script, because a reader picking between 日本語 and 한국어
     // recognises the one they read. Typed as `Lang` so a language added to the

@@ -852,7 +852,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     };
 
     // ——— Derived display values ———
-    const heroClass = `dose-hero${cat === 'aa' || cat === 'cycle' ? ' aux-mode' : cat === 'progest' || cat === 'hair' ? ' progest-mode' : ''}`;
+    const heroClass = `dose-hero${cat === 'aa' || cat === 'cycle' ? ' aux-mode' : cat === 'progest' ? ' progest-mode' : cat === 'hair' ? ' hair-mode' : ''}`;
     const equivalent = drug.equiv === 't'
         ? dose * getToE2Factor(drug.ester)
         : drug.equiv === 'e2'
@@ -860,16 +860,6 @@ const DoseForm: React.FC<DoseFormProps> = ({
             : null;
     const equivalentDecimals = drug.equiv === 't' ? 1 : 2;
     const equivalentFactor = getToE2Factor(drug.ester);
-
-    const peak = useMemo(() => {
-        if (!drug.curve || cat !== 'hrt' || isNoDose) return null;
-        if (mode === 'ftm') return Math.round(dose * 3.8);
-        if (route === Route.patchApply) {
-            return Math.round(patchMode === 'rate' ? dose * 0.75 : dose * 30);
-        }
-        const perMG = route === Route.sublingual ? 82 : route === Route.injection ? 38 : 45;
-        return Math.round(dose * perMG);
-    }, [cat, dose, drug.curve, isNoDose, mode, patchMode, route]);
 
     const advisory = useMemo(() => getDoseAdvisory(events), [events]);
     const gelProductName = (id: number): string => {
@@ -1365,7 +1355,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                 </div>
             )}
 
-            {!hideTemplates && (
+            {!hideTemplates && modeTemplates.length > 0 && (
                 <div
                     className="tpl-strip"
                     id="tplStrip"
@@ -1376,9 +1366,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                     onPointerLeave={stopStripDrag}
                     onPointerCancel={stopStripDrag}
                 >
-                    {modeTemplates.length === 0 ? (
-                        <span className="tpl-empty">{t('m3e.tpl.empty')}</span>
-                    ) : modeTemplates.map((tpl, idx) => (
+                    {modeTemplates.map((tpl, idx) => (
                         <button
                             type="button"
                             key={tpl.id}
@@ -1436,20 +1424,22 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     </button>
                                 ))}
                             </div>
-                            <div className="drug-sub" id="drugPills" key={`drugs-${animTick}`}>
-                                {routeDrugs.map((d, idx) => (
-                                    <button
-                                        type="button"
-                                        key={d.id}
-                                        className={`drug-pill anim-in${drug.id === d.id ? ' on' : ''}`}
-                                        style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
-                                        data-m
-                                        onClick={() => selectDrug(d)}
-                                    >
-                                        {drugTitle(d, t)}
-                                    </button>
-                                ))}
-                            </div>
+                            {(categoryRoutes.length <= 1 || routeDrugs.length > 1) && (
+                                <div className="drug-sub" id="drugPills" key={`drugs-${animTick}`}>
+                                    {routeDrugs.map((d, idx) => (
+                                        <button
+                                            type="button"
+                                            key={d.id}
+                                            className={`drug-pill anim-in${drug.id === d.id ? ' on' : ''}`}
+                                            style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
+                                            data-m
+                                            onClick={() => selectDrug(d)}
+                                        >
+                                            {drugTitle(d, t)}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         {!isNoDose && (
@@ -1469,27 +1459,31 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                         onClick={() => stepDose(-1)}
                                         aria-label="-"
                                     >
-                                        −
+                                        <svg className="step-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg>
                                     </button>
                                     <div className="dh-val-wrap">
                                         <div className="dh-num-row">
-                                            <input
-                                                id="doseInput"
-                                                className="dh-input"
-                                                type="text"
-                                                inputMode="decimal"
-                                                enterKeyHint="done"
-                                                value={doseText}
-                                                aria-label={t('m3e.field.dose')}
-                                                onChange={e => handleDoseText(e.target.value)}
-                                                onBlur={handleDoseBlur}
-                                                onKeyDown={e => {
-                                                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                                        e.preventDefault();
-                                                        e.currentTarget.blur();
-                                                    }
-                                                }}
-                                            />
+                                            <span className="dh-input-wrap">
+                                                <span className="dh-input-sizer" aria-hidden="true">{doseText || '0'}</span>
+                                                <input
+                                                    id="doseInput"
+                                                    className="dh-input"
+                                                    type="text"
+                                                    size={1}
+                                                    inputMode="decimal"
+                                                    enterKeyHint="done"
+                                                    value={doseText}
+                                                    aria-label={t('m3e.field.dose')}
+                                                    onChange={e => handleDoseText(e.target.value)}
+                                                    onBlur={handleDoseBlur}
+                                                    onKeyDown={e => {
+                                                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                                            e.preventDefault();
+                                                            e.currentTarget.blur();
+                                                        }
+                                                    }}
+                                                />
+                                            </span>
                                             <span className="dh-unit" id="doseUnit">{currentUnit()}</span>
                                         </div>
                                     </div>
@@ -1501,7 +1495,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                         onClick={() => stepDose(1)}
                                         aria-label="+"
                                     >
-                                        +
+                                        <svg className="step-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>
                                     </button>
                                 </div>
                                 <div className="preset-row" id="presetRow" key={`presets-${animTick}-${patchMode}`}>
@@ -1519,6 +1513,11 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     ))}
                                     {quickPills}
                                 </div>
+                                {drug.noCurveReasonKey && (
+                                    <div className="hero-peak warn-only anim-in" id="peakBar">
+                                        <span>{t(drug.noCurveReasonKey)}</span>
+                                    </div>
+                                )}
                             </div>
                         )}
 
@@ -1529,18 +1528,6 @@ const DoseForm: React.FC<DoseFormProps> = ({
                                     <div className="t">{t('m3e.gnrh.title')}</div>
                                     <div className="s">{t('m3e.gnrh.desc')}</div>
                                 </div>
-                            </div>
-                        )}
-
-                        {drug.noCurveReasonKey && !isNoDose && (
-                            <div className="peak-bar warn-only anim-in" id="peakBar">
-                                <span>{t(drug.noCurveReasonKey)}</span>
-                            </div>
-                        )}
-                        {peak !== null && !drug.noCurveReasonKey && (
-                            <div className="peak-bar anim-in" id="peakBar">
-                                <span>{t('m3e.peak.label')}</span>
-                                <b>+{peak} {mode === 'ftm' ? 'ng/dL' : 'pg/mL'}</b>
                             </div>
                         )}
 

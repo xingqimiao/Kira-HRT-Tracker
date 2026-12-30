@@ -1,4 +1,5 @@
-import { AppTheme } from '../constants';
+import { AppTheme, normalizeKeyColor } from '../constants';
+import { applyMaterialTheme } from './materialTheme';
 
 /**
  * Put the saved theme and key colour on `<html>` immediately, without React.
@@ -49,7 +50,8 @@ export function applyStoredTheme(): void {
     // the M3E layer in its dark defaults until `AppContent` mounts.
     root.dataset.theme = isDark ? 'dark' : 'light';
 
-    root.classList.toggle('key-blue', read('app-key-color') === 'blue');
+    const keyColor = normalizeKeyColor(read('app-key-color'));
+    applyMaterialTheme(keyColor, isDark);
 
     const safeArea = (window as unknown as { HrtSafeArea?: { setTheme?: (t: string) => void } }).HrtSafeArea;
     safeArea?.setTheme?.(theme);

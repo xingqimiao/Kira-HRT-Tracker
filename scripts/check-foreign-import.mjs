@@ -473,7 +473,7 @@ check('Oyama mirrored root arrays do not double-count skipped doses and prototyp
     assert.equal(skipped.doses, 2, 'mirrored root event is not double-counted')
 })
 
-check('Oyama unsupported routes (nasal, pellet) are skipped with visible reasons', () => {
+check('Oyama nasal & pellet routes are preserved, unknown routes are skipped with visible reasons', () => {
     const input = {
         format: 'oyama-hrt-complete-backup',
         mode: 'transfem',
@@ -483,16 +483,18 @@ check('Oyama unsupported routes (nasal, pellet) are skipped with visible reasons
                     { id: '1', route: 'nasal', ester: 'E2', doseMG: 0.3, timeH: 499000 },
                     { id: '2', route: 'pellet', ester: 'E2', doseMG: 50, timeH: 499010 },
                     { id: '3', route: 'sc', ester: 'EV', doseMG: 4, timeH: 499020 },
+                    { id: '4', route: 'unknown_route', ester: 'E2', doseMG: 2, timeH: 499030 },
                 ],
             },
         },
     }
     const { payload, skipped } = convertForeignPayload(input, 'oyama')
-    assert.equal(payload.modes.transfem.events.length, 1)
-    assert.equal(payload.modes.transfem.events[0].route, 'injection')
-    assert.equal(skipped.doses, 2)
-    assert.ok(skipped.reasons.includes('unsupported route "nasal"'))
-    assert.ok(skipped.reasons.includes('unsupported route "pellet"'))
+    assert.equal(payload.modes.transfem.events.length, 3)
+    assert.equal(payload.modes.transfem.events[0].route, 'nasal')
+    assert.equal(payload.modes.transfem.events[1].route, 'pellet')
+    assert.equal(payload.modes.transfem.events[2].route, 'injection')
+    assert.equal(skipped.doses, 1)
+    assert.ok(skipped.reasons.includes('unsupported route "unknown_route"'))
 })
 
 console.log(`\n${pass} checks passed${process.exitCode ? ' (with failures)' : ''}`)

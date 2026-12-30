@@ -23,8 +23,36 @@ export const MCP_ENDPOINT = (() => {
 
 export type AppTheme = 'light' | 'dark' | 'system';
 
-/** M3 key colour. The palette is the same in both; only the primary/accent roles swap. */
-export type KeyColor = 'pink' | 'blue';
+export type KeyColorPreset = 'pink' | 'blue' | 'lavender' | 'mint' | 'amber' | 'coral';
+
+/**
+ * M3 / Material You key colour.
+ *   - Preset names ('pink', 'blue', 'lavender', 'mint', 'amber', 'coral')
+ *   - 'dynamic' (Android 12+ Material You wallpaper accent, opt-in / off by default)
+ *   - '#rrggbb' (arbitrary user-picked seed colour, available on all platforms)
+ */
+export type KeyColor = KeyColorPreset | 'dynamic' | `#${string}`;
+
+export const KEY_COLOR_PRESETS: readonly { id: KeyColorPreset; seed: `#${string}` }[] = [
+    { id: 'pink', seed: '#D85A83' },
+    { id: 'blue', seed: '#2B9BD4' },
+    { id: 'lavender', seed: '#7E57C2' },
+    { id: 'mint', seed: '#26947A' },
+    { id: 'amber', seed: '#C97A2B' },
+    { id: 'coral', seed: '#D95D52' },
+];
+
+const PRESET_SET: ReadonlySet<string> = new Set(KEY_COLOR_PRESETS.map(p => p.id));
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** Guard for a stored or synced key colour value. Defaults to 'pink' (Material You off). */
+export const normalizeKeyColor = (v: unknown): KeyColor => {
+    if (typeof v !== 'string') return 'pink';
+    const trimmed = v.trim();
+    if (trimmed === 'dynamic' || PRESET_SET.has(trimmed)) return trimmed as KeyColor;
+    if (HEX_COLOR_RE.test(trimmed)) return trimmed.toLowerCase() as `#${string}`;
+    return 'pink';
+};
 
 /**
  * How the overview chart draws the primary series.

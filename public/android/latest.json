@@ -1,11 +1,13 @@
 {
-  "version": "2.6.6",
-  "versionCode": 2006006,
-  "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.6-release.apk",
-  "sha256": "5FF0DF5599045A1BBD1C0A5B4E917A82023CBD42CC6C71E0330534C860544DCD",
+  "version": "2.6.5",
+  "versionCode": 2006005,
+  "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.5-release.apk",
+  "sha256": "00224CADD7BA53634436B515F8147E771F442CB01E54704B7277470CF6EFE66C",
   "notes": [
-    "新增仅记录不建模药物：阿那曲唑 (ANA)、来曲唑 (LET)、依西美坦 (EXE)，完整兼容 Oyama 备份导入与 7 种语言。",
-    "重做 OAuth 回调页与设置备用密码页为居中 MD3E 卡片并补齐过渡动效；未注册用户 OAuth 回调后先完成 Turnstile 人机验证再写入账号，Android 端同步支持 Turnstile。",
-    "统一全局弹窗与并排胶囊按钮高度，修复设置存储管理与禁用项视觉状态。"
-  ]
+    "全新「设置 → 数据管理 → 存储管理」界面（MD3E + ReIcon）：按未登录与不同登录账号分组显示本地记录条数与占用空间，支持点击条目通过底部抽屉独立清理，并整合本地 OCR 模型包管理。",
+    "普通登出与注销账号改为默认保留本地数据并按账户来源隔离，避免跨账号误合并；同步合并时自动清理已被新记录胜出的过期删除标记。",
+    "修复舌下给药在 Transmtf 校准/预测中的清除率一致性问题，增强内置引擎双贴片重叠配对与计划佩戴时长宽限窗，并实现自定义凝胶 ID 单调防复用。",
+    "完善 Oyama 停站导出包与未知路由（nasal / pellet）跳过提示及导入严格数值校验；全量加固后端认证、OAuth、Token、SSRF 与同步接口安全边界。"
+  ],
+  "size": 6299819
 }

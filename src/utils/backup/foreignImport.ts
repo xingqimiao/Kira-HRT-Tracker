@@ -208,7 +208,7 @@ const ESTER_ALIASES: Record<string, string> = {
 
 /** Kira's supported Route codes (mirrored as plain strings to keep this module decoupled from logic.ts). */
 const SUPPORTED_ROUTES = new Set<string>([
-    'sublingual', 'injection', 'patchApply', 'patchRemove', 'gel', 'oral',
+    'sublingual', 'injection', 'patchApply', 'patchRemove', 'gel', 'oral', 'nasal', 'pellet',
 ]);
 
 /** Known Oyama route aliases that map cleanly onto Kira's Route enum. */

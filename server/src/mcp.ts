@@ -143,7 +143,7 @@ function pagingCursor(
  * and `hrt_list_dose_templates` returns them; a second copy of either list is a
  * second thing to forget when an ester is added upstream.
  */
-const ROUTE_VALUES = ['injection', 'oral', 'sublingual', 'gel', 'patchApply', 'patchRemove'] as const;
+const ROUTE_VALUES = ['injection', 'oral', 'sublingual', 'gel', 'patchApply', 'patchRemove', 'nasal', 'pellet'] as const;
 // Derived from the engine's own enum rather than retyped. The hand-written list
 // was the second thing to forget when the app added P4/MPA/NET/RALOX/FIN/DUT/GNRH.
 const ESTER_VALUES = Object.values(Ester) as [string, ...string[]];

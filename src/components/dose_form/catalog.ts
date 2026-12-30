@@ -68,6 +68,8 @@ const ROUTE: Record<Route, RouteDef> = {
     [Route.injection]: { id: Route.injection, nameKey: 'pill.route.injection', icon: 'syr' },
     [Route.patchApply]: { id: Route.patchApply, nameKey: 'pill.route.patchApply', icon: 'patch' },
     [Route.patchRemove]: { id: Route.patchRemove, nameKey: 'pill.route.patchRemove', icon: 'peel' },
+    [Route.nasal]: { id: Route.nasal, nameKey: 'pill.route.nasal', icon: 'nasal' },
+    [Route.pellet]: { id: Route.pellet, nameKey: 'pill.route.pellet', icon: 'pellet' },
 };
 
 /** The route rail label is per category: FTM oral is a soft capsule, not a tablet. */
@@ -93,6 +95,8 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
         { id: 'EU', cat: 'hrt', route: Route.injection, ester: Ester.EU, nameKey: 'pill.ester.EU', abbr: 'EU', presets: [10, 40], step: 10, def: 40, curve: true },
         { id: 'E2_PATCH', cat: 'hrt', route: Route.patchApply, ester: Ester.E2, nameKey: 'm3e.drug.E2_PATCH', presets: [50, 100, 150, 200], step: 25, def: 100, curve: true },
         { id: 'E2_PEEL', cat: 'hrt', route: Route.patchRemove, ester: Ester.E2, nameKey: 'm3e.drug.E2_PEEL', presets: [], step: 0, def: 0, noDose: true },
+        { id: 'E2_NASAL', cat: 'hrt', route: Route.nasal, ester: Ester.E2, nameKey: 'm3e.drug.E2_NASAL', presets: [0.15, 0.3, 0.6], step: 0.15, def: 0.3, curve: true },
+        { id: 'E2_PELLET', cat: 'hrt', route: Route.pellet, ester: Ester.E2, nameKey: 'm3e.drug.E2_PELLET', presets: [25, 50, 100], step: 25, def: 50, curve: true },
         // ——— 抗雄 ———
         { id: 'CPA', cat: 'aa', route: Route.oral, ester: Ester.CPA, nameKey: 'm3e.drug.CPA', abbr: 'CPA', presets: [6.25, 12.5], step: 6.25, def: 12.5, max: 100 },
         { id: 'SPIRO', cat: 'aa', route: Route.oral, ester: Ester.SPIRO, nameKey: 'pill.ester.SPIRO', abbr: 'SPIRO', presets: [20, 100], step: 20, def: 100 },
@@ -131,7 +135,7 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
 
 export const CATEGORIES: Record<DoseMode, CategoryDef[]> = {
     mtf: [
-        { id: 'hrt', nameKey: 'm3e.cat.hrt_mtf', routes: [ROUTE.oral, ROUTE.sublingual, ROUTE.gel, ROUTE.injection, ROUTE.patchApply, ROUTE.patchRemove] },
+        { id: 'hrt', nameKey: 'm3e.cat.hrt_mtf', routes: [ROUTE.oral, ROUTE.sublingual, ROUTE.gel, ROUTE.injection, ROUTE.patchApply, ROUTE.patchRemove, ROUTE.nasal, ROUTE.pellet] },
         { id: 'aa', nameKey: 'm3e.cat.aa', routes: [ROUTE.oral] },
         { id: 'progest', nameKey: 'm3e.cat.progest', routes: [ROUTE.oral] },
         { id: 'hair', nameKey: 'm3e.cat.hair', routes: [ROUTE.oral] },

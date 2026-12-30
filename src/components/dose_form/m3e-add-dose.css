@@ -129,47 +129,72 @@ input[type=number] {
 
 /* Route + drug picker */
 .dose-panel .route-box {
-    background: var(--sc); border-radius: 26px; padding: 6px;
-    margin: 8px 0 10px;
+    background: transparent;
+    border-radius: 0;
+    padding: 0;
+    margin: 10px 0 12px;
 }
 .dose-panel .rg-strip {
     display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
-    gap: 3px; margin-bottom: 6px;
+    gap: 3px; margin-bottom: 8px;
+}
+.dose-panel .rg-strip:last-child { margin-bottom: 0; }
+/* 5+ routes (e.g. MtF estradiol's 8 routes) use a compact 4x2 icon-above-label grid so every language gets full cell width with breathing room. */
+.dose-panel .rg-strip:has(> :nth-child(5)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
 }
 .dose-panel .route-box.single .rg-strip { display: none; margin-bottom: 0; }
 .dose-panel .rt-item {
-    padding: 10px 2px 8px; background: var(--sch); color: var(--var);
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 4px 8px; background: var(--sch); color: var(--var);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
     font-size: 11.5px; font-weight: 700; border-radius: 8px;
+    white-space: nowrap;
     transition: border-radius .4s var(--spring-settled), background .25s, color .25s, transform .25s;
 }
 .dose-panel .rt-item:first-child { border-radius: 20px 8px 8px 20px; }
 .dose-panel .rt-item:last-child { border-radius: 8px 20px 20px 8px; }
 .dose-panel .rt-item:only-child { border-radius: 20px; }
+.dose-panel .rg-strip:has(> :nth-child(5)) .rt-item {
+    flex-direction: column;
+    min-width: 0;
+    padding: 7px 3px 6px;
+    gap: 3px;
+    font-size: 11px;
+    letter-spacing: -.01em;
+    border-radius: 10px;
+}
+.dose-panel .rg-strip:has(> :nth-child(5)) .rt-item .i { width: 17px; height: 17px; flex: none; }
+.dose-panel .rg-strip:has(> :nth-child(5)) .rt-item:nth-child(1) { border-radius: 20px 10px 10px 10px; }
+.dose-panel .rg-strip:has(> :nth-child(5)) .rt-item:nth-child(4) { border-radius: 10px 20px 10px 10px; }
+.dose-panel .rg-strip:has(> :nth-child(5)) .rt-item:nth-child(5) { border-radius: 10px 10px 10px 20px; }
+.dose-panel .rg-strip:has(> :nth-child(5)) .rt-item:last-child { border-radius: 10px 10px 20px 10px; }
 .dose-panel .rt-item .i { width: 20px; height: 20px; transition: transform .3s var(--spring-settled); }
 .dose-panel .rt-item.on { background: var(--pric); color: var(--onpric); border-radius: 20px !important; }
-.dose-panel .rt-item.on .i { transform: scale(1.12); }
+.dose-panel .rt-item.on .i { transform: scale(1.1); }
 
 .dose-panel .drug-sub {
-    padding: 2px 4px 4px;
+    padding: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
 }
 .dose-panel .drug-pill {
     width: 100%;
-    padding: 9px 12px; border-radius: 14px;
+    padding: 10px 12px; border-radius: 14px;
     background: var(--sch); color: var(--var);
     font-size: 12.5px; font-weight: 600;
     text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: border-radius .35s var(--spring-settled), background .22s, color .22s, transform .22s;
+    transition: border-radius .35s var(--spring-settled), background .22s var(--spring-effects), color .22s var(--spring-effects), box-shadow .22s var(--spring-effects), transform .22s var(--spring-settled);
 }
 .dose-panel .drug-pill.on {
-    background: var(--pri); color: var(--onpri);
-    border-radius: 20px; font-weight: 700; transform: scale(1.02);
+    background: var(--secc); color: var(--onsecc);
+    box-shadow: inset 0 0 0 1.5px var(--pri);
+    border-radius: 20px; font-weight: 700; transform: scale(1.01);
 }
 
 /* 4. Dose hero */
@@ -180,8 +205,14 @@ input[type=number] {
     transition: background .35s, color .35s, transform .35s var(--spring-settled);
     margin-bottom: 10px;
 }
-.dose-panel .dose-hero.aux-mode { background: var(--terc); color: var(--onterc); }
-.dose-panel .dose-hero.progest-mode { background: var(--secc); color: var(--onsecc); }
+/* Fixed semantic category tones: anti-androgens/cycle (amber), adjuncts (muted plum),
+   and hair (sage teal) stay visually distinct from each other and from the user's key colour. */
+.dose-panel .dose-hero.aux-mode { background: #4b3812; color: #ffdea8; }
+.dose-panel .dose-hero.progest-mode { background: #3b3347; color: #eae0f7; }
+.dose-panel .dose-hero.hair-mode { background: #1c3e3a; color: #c3f0e8; }
+:root:not(.dark) .dose-panel .dose-hero.aux-mode { background: #ffe4b5; color: #2b1b00; }
+:root:not(.dark) .dose-panel .dose-hero.progest-mode { background: #ebe2f6; color: #231932; }
+:root:not(.dark) .dose-panel .dose-hero.hair-mode { background: #d7f2ec; color: #082a26; }
 .dose-panel .hero-cookie {
     position: absolute; right: -36px; top: -42px;
     width: 136px; height: 136px; opacity: .13;
@@ -197,31 +228,65 @@ input[type=number] {
 .dose-panel .step-btn {
     width: 52px; height: 52px; border-radius: 20px;
     background: rgba(255, 255, 255, .18); color: currentColor;
-    display: grid; place-items: center; font-size: 24px; font-weight: 700;
+    display: grid; place-items: center;
     flex: none;
 }
+.dose-panel .step-btn .step-ic {
+    width: 20px; height: 20px; display: block;
+    fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round;
+}
 :root:not(.dark) .dose-panel .step-btn { background: rgba(0, 0, 0, .08); }
-.dose-panel .dh-val-wrap { text-align: center; flex: 1; min-width: 0; }
-.dose-panel .dh-num-row { display: inline-flex; align-items: baseline; justify-content: center; gap: 6px; }
+.dose-panel .dh-val-wrap { text-align: center; flex: 1; min-width: 0; display: flex; justify-content: center; }
+.dose-panel .dh-num-row {
+    display: inline-flex; align-items: baseline; justify-content: center; gap: 6px;
+    min-width: 112px;
+    padding: 8px 18px;
+    border-radius: 20px;
+    background: rgba(0, 0, 0, .14);
+    transition: background .2s var(--spring-effects);
+}
+:root:not(.dark) .dose-panel .dh-num-row { background: rgba(255, 255, 255, .42); }
+.dose-panel .dh-num-row:focus-within {
+    background: rgba(0, 0, 0, .22);
+    box-shadow: inset 0 0 0 1.5px currentColor;
+}
+:root:not(.dark) .dose-panel .dh-num-row:focus-within { background: rgba(255, 255, 255, .7); }
+.dose-panel .dh-input-wrap {
+    display: inline-grid;
+    align-items: center;
+    max-width: 150px;
+}
+.dose-panel .dh-input-sizer,
 .dose-panel .dh-input {
-    width: 136px; flex: 0 0 136px; min-width: 136px;
+    grid-area: 1 / 1;
+    font-size: 42px; font-weight: 800; letter-spacing: -1.5px; line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    padding: 0 3px;
+}
+.dose-panel .dh-input-sizer {
+    visibility: hidden;
+    white-space: pre;
+    pointer-events: none;
+    user-select: none;
+}
+.dose-panel .dh-input {
+    width: 100%; min-width: 0;
     text-align: center;
-    font-size: 44px; font-weight: 800; letter-spacing: -1.5px; line-height: 1;
     color: currentColor; background: transparent;
-    border-bottom: 2px dashed currentColor; padding-bottom: 2px;
-    outline: 0; font-variant-numeric: tabular-nums;
+    border: 0;
+    outline: 0;
     appearance: none;
 }
-.dose-panel .dh-unit { flex: none; font-size: 16px; font-weight: 800; opacity: .85; white-space: nowrap; }
+.dose-panel .dh-unit { flex: none; font-size: 16px; font-weight: 800; opacity: .82; white-space: nowrap; }
 
 /* The app-wide anti-zoom rule forces every mobile input to 16px with
    `!important`; the hero number is the one input that must stay at the
-   prototype's 44px. Everything else in the panel keeps the 16px rule. */
+   prototype's 42px. Everything else in the panel keeps the 16px rule. */
 @media screen and (max-width: 768px) {
-    .dose-panel .dh-input { font-size: 44px !important; }
+    .dose-panel .dh-input { font-size: 42px !important; }
     /* The app-wide rule's ten :not([type=…]) clauses out-specify any two-class
        selector, so the hero id is the one thing that can beat it. */
-    #doseInput { font-size: 44px !important; }
+    #doseInput { font-size: 42px !important; }
 }
 
 .dose-panel .preset-row { display: flex; flex-wrap: wrap; gap: 6px; position: relative; z-index: 1; }
@@ -232,20 +297,23 @@ input[type=number] {
     transition: border-radius .35s var(--spring-settled), background .2s, color .2s, transform .2s;
 }
 :root:not(.dark) .dose-panel .preset-pill { background: rgba(255, 255, 255, .55); color: var(--onpric); }
-:root:not(.dark) .dose-panel .dose-hero.aux-mode .preset-pill { color: var(--onterc); }
-:root:not(.dark) .dose-panel .dose-hero.progest-mode .preset-pill { color: var(--onsecc); }
+:root:not(.dark) .dose-panel .dose-hero.aux-mode .preset-pill { color: #2b1b00; }
+:root:not(.dark) .dose-panel .dose-hero.progest-mode .preset-pill { color: #231932; }
+:root:not(.dark) .dose-panel .dose-hero.hair-mode .preset-pill { color: #082a26; }
 .dose-panel .preset-pill.on {
     background: var(--onpric); color: var(--pric);
     border-radius: 99px; font-weight: 800; transform: scale(1.03);
 }
-.dose-panel .dose-hero.aux-mode .preset-pill.on { background: var(--onterc); color: var(--terc); }
-.dose-panel .dose-hero.progest-mode .preset-pill.on { background: var(--onsecc); color: var(--secc); }
+.dose-panel .dose-hero.aux-mode .preset-pill.on { background: #ffdea8; color: #4b3812; }
+.dose-panel .dose-hero.progest-mode .preset-pill.on { background: #eae0f7; color: #3b3347; }
+.dose-panel .dose-hero.hair-mode .preset-pill.on { background: #c3f0e8; color: #1c3e3a; }
 /* The light-mode colour overrides above are more specific than the base `.on`
    rule, so the selected fill needs an explicit light rule of its own — otherwise
    the label lands dark-on-dark in the amber and secondary heroes. */
 :root:not(.dark) .dose-panel .dose-hero .preset-pill.on { background: var(--onpric); color: var(--pric); }
-:root:not(.dark) .dose-panel .dose-hero.aux-mode .preset-pill.on { background: var(--onterc); color: var(--terc); }
-:root:not(.dark) .dose-panel .dose-hero.progest-mode .preset-pill.on { background: var(--onsecc); color: var(--secc); }
+:root:not(.dark) .dose-panel .dose-hero.aux-mode .preset-pill.on { background: #2b1b00; color: #ffe4b5; }
+:root:not(.dark) .dose-panel .dose-hero.progest-mode .preset-pill.on { background: #231932; color: #ebe2f6; }
+:root:not(.dark) .dose-panel .dose-hero.hair-mode .preset-pill.on { background: #082a26; color: #d7f2ec; }
 
 /* GnRH no-dose card */
 .dose-panel .gnrh-card {
@@ -261,7 +329,30 @@ input[type=number] {
 }
 :root:not(.dark) .dose-panel .gnrh-card .ic { background: rgba(0, 0, 0, .08); }
 
-/* 48 h peak */
+/* Embedded 48 h peak indicator inside the dose hero */
+.dose-panel .hero-peak {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 12px; padding: 9px 13px; border-radius: 16px;
+    background: rgba(0, 0, 0, .2); color: currentColor;
+    font-size: 12.5px; font-weight: 700;
+    position: relative; z-index: 1;
+}
+:root:not(.dark) .dose-panel .hero-peak { background: rgba(255, 255, 255, .48); }
+.dose-panel .hero-peak-lbl {
+    display: inline-flex; align-items: center; gap: 7px;
+    opacity: .88; min-width: 0;
+}
+.dose-panel .hero-peak-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: currentColor; opacity: .75; flex: none;
+}
+.dose-panel .hero-peak b {
+    font-weight: 800; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.dose-panel .hero-peak.warn-only { opacity: .9; font-weight: 600; }
+
+/* 48 h peak (kept for standalone contexts if any) */
 .dose-panel .peak-bar {
     display: flex; align-items: center; justify-content: space-between;
     gap: 10px; padding: 12px 16px; border-radius: 20px;

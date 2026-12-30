@@ -513,6 +513,8 @@ const MedPlanSettings: React.FC<{ muted: string; on: string; doseTemplates?: Dos
         [Route.injection]: 'syr',
         [Route.patchApply]: 'patch',
         [Route.patchRemove]: 'peel',
+        [Route.nasal]: 'nasal',
+        [Route.pellet]: 'pellet',
     };
 
     // A time row in the same `.li` vocabulary as the record panel: clock glyph,
@@ -811,21 +813,23 @@ const MedPlanSettings: React.FC<{ muted: string; on: string; doseTemplates?: Dos
                                             </button>
                                         ))}
                                     </div>
-                                    <div className="drug-sub" key={`drugs-${cat}-${route}`} role="group" aria-label={t('plan.add_drug')}>
-                                        {routeDrugs.map((drug, idx) => (
-                                            <button
-                                                type="button"
-                                                key={drug.id}
-                                                className={`drug-pill anim-in${ester === drug.ester ? ' on' : ''}`}
-                                                style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
-                                                data-m
-                                                aria-pressed={ester === drug.ester}
-                                                onClick={() => chooseDrug(drug)}
-                                            >
-                                                {drugTitle(drug, t)}
-                                            </button>
-                                        ))}
-                                    </div>
+                                    {(routeChoices.length <= 1 || routeDrugs.length > 1) && (
+                                        <div className="drug-sub" key={`drugs-${cat}-${route}`} role="group" aria-label={t('plan.add_drug')}>
+                                            {routeDrugs.map((drug, idx) => (
+                                                <button
+                                                    type="button"
+                                                    key={drug.id}
+                                                    className={`drug-pill anim-in${ester === drug.ester ? ' on' : ''}`}
+                                                    style={{ animationDelay: `${idx * 35}ms`, ['--mo' as string]: '10px' }}
+                                                    data-m
+                                                    aria-pressed={ester === drug.ester}
+                                                    onClick={() => chooseDrug(drug)}
+                                                >
+                                                    {drugTitle(drug, t)}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className={`dose-hero anim-in${heroTone}`}>

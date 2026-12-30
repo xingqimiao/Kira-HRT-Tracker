@@ -76,6 +76,11 @@ export function isCurveless(ester: Ester): boolean {
  * "no doses recorded". Curveless compounds are the exception: nothing is lost by
  * omitting them, so they are skipped instead of vetoing.
  */
-export function canRunVendor(events: readonly { ester: Ester }[]): boolean {
-    return events.every((event) => isModelledByVendor(event.ester) || isCurveless(event.ester));
+const VENDOR_UNSUPPORTED_ROUTES: ReadonlySet<string> = new Set(['nasal', 'pellet']);
+
+export function canRunVendor(events: readonly { ester: Ester; route?: string }[]): boolean {
+    return events.every((event) =>
+        (!event.route || !VENDOR_UNSUPPORTED_ROUTES.has(event.route)) &&
+        (isModelledByVendor(event.ester) || isCurveless(event.ester))
+    );
 }
