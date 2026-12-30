@@ -1006,28 +1006,16 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
     },
     async ({ password, expires_in_hours, live, limit }) => {
       const r = await withContext(async (ctx) => {
-        const { hrtMode } = await AccountService.getSettings(ctx);
-        const activeMode = hrtMode === 'transmasc' ? 'transmasc' : 'transfem';
         const cutoffMs = Date.now() - MCP_RECENT_DAYS * 24 * 3_600_000;
-        const events = await TimelineService.get(ctx, { limit: limit ?? 100 });
-        // Only recent doses from the active HRT mode (enforcing the 7-day MCP exposure cap).
-        const doses = events
-          .filter((e) => e.kind === 'dose' && e.id.startsWith(`dose:${activeMode}:`) && Date.parse(e.at) >= cutoffMs)
-          .map((e) => ({
-            id: e.id,
-            ester: (e as { event: { ester: unknown } }).event.ester,
-            route: (e as { event: { route: unknown } }).event.route,
-            doseMG: (e as { event: { doseMG: unknown } }).event.doseMG,
-            at: e.at,
-          }));
+        const { mode, events } = await MedicationService.recentForShare(ctx, cutoffMs, limit ?? 100);
 
         return await ShareService.create(ctx.userId, {
           snapshot: {
             version: 1,
-            mode: activeMode,
+            mode,
             timezone: 'UTC',
             createdAt: Date.now(),
-            events: doses,
+            events,
             simulation: null,
           },
           password,

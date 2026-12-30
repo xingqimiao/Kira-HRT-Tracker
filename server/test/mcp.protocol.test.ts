@@ -166,6 +166,63 @@ test('an MCP client can list and call tools', async () => {
   await client.close();
 });
 
+test('share limit counts only recent doses in the active mode', async () => {
+  const { token, userId } = await registerAccount(base, { password: 'mcp-share-password' });
+  const { client, transport } = connect(token);
+  await client.connect(transport);
+  try {
+    const now = Date.now();
+    for (const [id, ageHours] of [
+      ['dose:transfem:old', 192],
+      ['dose:transfem:recent', 3],
+      ['dose:transmasc:other', 2],
+      ['lab:transfem:latest', 1],
+      ['dose:transfem:stale', 1],
+    ] as const) {
+      const takenAt = now - ageHours * 3_600_000;
+      const [category, , localId] = id.split(':');
+      const eventTime = localId === 'stale' ? now - 192 * 3_600_000 : takenAt;
+      const data = { id: localId, timeH: eventTime / 3_600_000, route: 'injection', ester: 'EV', doseMG: 5 };
+      const written = await fetch(base + '/api/records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ id, category, takenAt, data }),
+      });
+      assert.ok(written.ok, await written.text());
+    }
+
+    async function checkShare(limit: number) {
+      const share = await client.callTool({ name: 'hrt_create_share', arguments: { limit } });
+      assert.ok(!share.isError, JSON.stringify(share.content));
+      assert.ok(Array.isArray(share.content));
+      const [result] = share.content;
+      assert.equal(result.type, 'text');
+      const { url } = JSON.parse(result.text);
+      const opened = await fetch(base + '/api/shares/access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: url.split('/').pop() }),
+      });
+      assert.ok(opened.ok);
+      const { snapshot } = await opened.json();
+      assert.deepEqual(snapshot.events.map((event: { id: string }) => event.id), ['dose:transfem:recent']);
+    }
+    await checkShare(1);
+    await checkShare(10);
+
+    // An unreadable row can fill an entire SQL page when limit is one.
+    const { getPool } = await import('../src/db.ts');
+    await getPool().query(
+      `INSERT INTO records (user_id, taken_at, category, payload_encrypted, id)
+       VALUES ($1, now(), 'dose', 'unreadable', 'dose:transfem:unreadable')`,
+      [userId],
+    );
+    await checkShare(1);
+  } finally {
+    await client.close();
+  }
+});
+
 test('an agent can journal, save a template, page them, and delete them', async () => {
   const account = await registerAccount(base, { password: 'mcp-password-3' });
 
