@@ -451,9 +451,10 @@ const DoseForm: React.FC<DoseFormProps> = ({
         setPopKey(k => k + 1);
     }, [mode]);
 
-    // First render already holds the right values; this catches a different row
-    // being opened while the History page keeps the form mounted.
-    const hydratedFor = useRef<string | null>(null);
+    // First render already holds the right values; initialize the ref to the
+    // initial key so mount never triggers a redundant 25-setState hydrate() +
+    // animTick/popKey DOM remount during ContainerTransform's opening frames.
+    const hydratedFor = useRef<string | null>(`${mode}:${eventToEdit?.id ?? 'new'}:${addMode ? 'copy' : 'edit'}`);
     useEffect(() => {
         const key = `${mode}:${eventToEdit?.id ?? 'new'}:${addMode ? 'copy' : 'edit'}`;
         if (hydratedFor.current === key) return;

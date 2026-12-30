@@ -92,4 +92,4 @@ const DoseFormModal: React.FC<DoseFormModalProps> = ({
     );
 };
 
-export default DoseFormModal;
+export default React.memo(DoseFormModal);

@@ -630,10 +630,23 @@ const AppContent = () => {
     // --- Modal Logic Wrappers ---
 
     useEffect(() => {
-        const shouldLock = isPasswordInputOpen || isWeightModalOpen || isFormOpen || isDisclaimerOpen;
-        document.body.style.overflow = shouldLock ? 'hidden' : '';
-        return () => { document.body.style.overflow = ''; };
-    }, [isPasswordInputOpen, isWeightModalOpen, isFormOpen, isDisclaimerOpen]);
+        // `isFormOpen` is handled by `ContainerTransform` itself (which skips
+        // mutating `body.style.overflow` on mobile when `.phone` already clips
+        // scrolling, avoiding a full-document style recalc on open/close).
+        const shouldLock = isPasswordInputOpen || isWeightModalOpen || isDisclaimerOpen;
+        if (!shouldLock) return;
+        if (getComputedStyle(document.body).overflow === 'hidden') return;
+        const previous = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => { document.body.style.overflow = previous; };
+    }, [isPasswordInputOpen, isWeightModalOpen, isDisclaimerOpen]);
+
+    const handleCloseDoseForm = useCallback(() => setIsFormOpen(false), []);
+    const handleReopenDoseForm = useCallback(() => setIsFormOpen(true), []);
+    const handleSaveDoseForm = useCallback((e: DoseEvent) => {
+        if (events.some(p => p.id === e.id)) updateEvent(e);
+        else addEvent(e);
+    }, [events, updateEvent, addEvent]);
 
     // Android system back closes the topmost overlay. Only the surfaces that are
     // *not* built on a modal primitive register here: `AdaptiveSheet` and
@@ -1198,13 +1211,10 @@ const AppContent = () => {
 
             <DoseFormModal
                 isOpen={isFormOpen}
-                onClose={() => setIsFormOpen(false)}
-                onReopen={() => setIsFormOpen(true)}
+                onClose={handleCloseDoseForm}
+                onReopen={handleReopenDoseForm}
                 eventToEdit={editingEvent}
-                onSave={(e: DoseEvent) => {
-                    if (events.find(p => p.id === e.id)) updateEvent(e);
-                    else addEvent(e);
-                }}
+                onSave={handleSaveDoseForm}
                 onDelete={deleteEvent}
                 templates={doseTemplates}
                 onSaveTemplate={addTemplate}
