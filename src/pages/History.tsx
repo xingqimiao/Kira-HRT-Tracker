@@ -1,11 +1,13 @@
 import { useDeviceTimeZone } from '../hooks/useDeviceTimeZone';
-import { recordInstant } from '../../shared/timezone';
+import { addCalendarDays, doseDayKeyIn, isDoseDayNextCalendarDay, recordInstant } from '../../shared/timezone';
 import React, { useState, useEffect } from 'react';
 import { GroupedVirtuoso } from 'react-virtuoso';
 import Icon from '../components/Icon';
 import { Check, Trash2, ListChecks } from '../icons';
 import { DoseEvent, Route, Ester, ExtraKey, getToE2Factor, isTestosteroneEster, isAntiandrogen, isUnmodelledCompound, type PkEngineId } from '../../logic';
 import { formatTime } from '../utils/helpers';
+import { toYmd, fromYmd } from '../utils/hrtStart';
+import { TimePage } from '../components/TimePage';
 import { useDialog } from '../contexts/DialogContext';
 import DoseForm from '../components/DoseForm';
 import { categoryForEster, modeOf } from '../components/dose_form/catalog';
@@ -26,6 +28,9 @@ import { isNativeApp } from '../utils/native/platform';
 const formatWearDays = (days: number): string =>
     (Math.round(days * 100) / 100).toString();
 
+/** Which span of days the list shows: a preset, or the two date rows. */
+type RangePreset = 'all' | '7d' | '30d' | 'custom';
+
 /** Which records the list shows, in the active HRT mode's own vocabulary. */
 type RecordFilter = 'all' | 'e2' | 'aa' | 't' | 'cycle';
 
@@ -34,6 +39,8 @@ interface HistoryRowProps {
     zone: string;
     isSelected: boolean;
     isFuture: boolean;
+    /** Minutes past midnight a dose-day starts; `0` files everything on its own day. */
+    doseDayCutoff: number;
     selectMode: boolean;
     radius: string;
     t: (key: string) => string;
@@ -52,7 +59,7 @@ const ROUTE_ICON_ID: Record<string, string> = {
 };
 
 const HistoryRow: React.FC<HistoryRowProps> = ({
-    ev, zone, isSelected, isFuture, selectMode, radius, t, onToggle,
+    ev, zone, isSelected, isFuture, doseDayCutoff, selectMode, radius, t, onToggle,
 }) => {
     const { isTransmasc } = useHRTMode();
     const rowCategory = categoryForEster(modeOf(isTransmasc), ev.ester);
@@ -79,6 +86,11 @@ const HistoryRow: React.FC<HistoryRowProps> = ({
     if (ev.route === Route.patchApply && typeof ev.extras?.[ExtraKey.patchWearH] === 'number' && ev.extras[ExtraKey.patchWearH]! > 0) {
         detail.push(`${formatWearDays(ev.extras[ExtraKey.patchWearH]! / 24)} ${t('unit.day_short')}`);
     }
+
+    // Filed under the day before because the clock had already turned over when it
+    // was taken. The marker names the day the dose actually happened on, so a late
+    // dose stays distinguishable from one taken the following evening.
+    const isNextDay = doseDayCutoff > 0 && isDoseDayNextCalendarDay(zone, recordInstant(ev), doseDayCutoff);
 
     return (
         <div style={{ paddingBottom: 3 }}>
@@ -122,6 +134,7 @@ const HistoryRow: React.FC<HistoryRowProps> = ({
                     <b>
                         {title}
                         {isFuture ? <span className="chip" style={{ background: 'var(--secc)', color: 'var(--onsecc)', padding: '3px 8px' }}>{t('timeline.future')}</span> : null}
+                        {isNextDay ? <span className="chip soft" style={{ padding: '3px 8px' }}>{t('timeline.next_day')}</span> : null}
                     </b>
                     <span className="s">{detail.join(' · ')}</span>
                 </div>
@@ -166,6 +179,8 @@ interface HistoryProps {
     onSaveTemplate: (t: DoseTemplate) => void;
     onDeleteTemplate: (id: string) => void;
     groupedEvents: DoseDayGroup[];
+    /** Minutes past midnight a dose-day starts; `0` files every record on its own day. */
+    doseDayCutoff: number;
     /** The engine in use, so the dose form can hide the gel fields it does not read. */
     activeEngine?: PkEngineId;
     isSignedIn?: boolean;
@@ -186,6 +201,7 @@ const History: React.FC<HistoryProps> = ({
     onSaveTemplate,
     onDeleteTemplate,
     groupedEvents,
+    doseDayCutoff,
     activeEngine = 'builtin',
     isSignedIn = false,
     onToolbarChange,
@@ -203,6 +219,15 @@ const History: React.FC<HistoryProps> = ({
         setFilter('all');
     }, [isTransmasc]);
 
+    // The list's own time span. A preset resolves to a concrete pair of
+    // `YYYY-MM-DD` bounds; "custom" leaves them to the two date rows. Both
+    // bounds are inclusive and compare against the day groups' own keys, so
+    // the dose-day cutoff is inherited from the grouping rather than being
+    // redone here — a record filed under the 29th stays with the 29th.
+    const [rangePreset, setRangePreset] = useState<RangePreset>('all');
+    const [rangeFrom, setRangeFrom] = useState<string | null>(null);
+    const [rangeTo, setRangeTo] = useState<string | null>(null);
+    const [rangeEditor, setRangeEditor] = useState<'from' | 'to' | null>(null);
     const [selectMode, setSelectMode] = useState(false);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [backupBannerDismissed, setBackupBannerDismissed] = useState(backupBannerDismissedInSession);
@@ -225,12 +250,19 @@ const History: React.FC<HistoryProps> = ({
         };
         animId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(animId);
-    }, [isQuickAddOpen, filter, showBackupBanner, scrollParent]);
+    }, [isQuickAddOpen, filter, rangeFrom, rangeTo, showBackupBanner, scrollParent]);
+
+    const timeFiltered = React.useMemo(() => {
+        if (!rangeFrom && !rangeTo) return groupedEvents;
+        return groupedEvents.filter(g => g.key !== 'invalid-date'
+            && (!rangeFrom || g.key >= rangeFrom)
+            && (!rangeTo || g.key <= rangeTo));
+    }, [groupedEvents, rangeFrom, rangeTo]);
 
     const groups = React.useMemo(() => {
-        if (filter === 'all') return groupedEvents;
+        if (filter === 'all') return timeFiltered;
         const band = modeOf(isTransmasc);
-        return groupedEvents
+        return timeFiltered
             .map(g => ({
                 ...g,
                 events: g.events.filter(ev => {
@@ -241,9 +273,44 @@ const History: React.FC<HistoryProps> = ({
                 }),
             }))
             .filter(g => g.events.length > 0);
-    }, [groupedEvents, filter, isTransmasc]);
+    }, [timeFiltered, filter, isTransmasc]);
 
     const allEvents = React.useMemo(() => groups.flatMap(g => g.events), [groups]);
+    /** How the active span reads, or null when nothing is filtered. */
+    const rangeLabel = React.useMemo(() => {
+        if (!rangeFrom && !rangeTo) return null;
+        if (rangeFrom && rangeTo) return `${rangeFrom} – ${rangeTo}`;
+        return rangeFrom ? `≥ ${rangeFrom}` : `≤ ${rangeTo}`;
+    }, [rangeFrom, rangeTo]);
+
+    /** A preset resolves to a concrete span; "custom" keeps whatever the rows hold. */
+    const applyRangePreset = (preset: RangePreset): void => {
+        setRangePreset(preset);
+        if (preset === 'all') { setRangeFrom(null); setRangeTo(null); return; }
+        if (preset === 'custom') return;
+        const days = preset === '7d' ? 7 : 30;
+        // Calendar arithmetic rather than milliseconds: subtracting
+        // 7*86400000 across a DST fall-back lands an hour earlier on the wall
+        // clock.
+        //
+        // The bounds are dose-day keys because that is what `groups` is keyed
+        // by; plain calendar dates let the cutoff drop an early-morning record
+        // off the far edge. From `zone`, so the edges match the keys they are
+        // matched against.
+        //
+        // -(days - 1), not -days: "last 7 days" counts today.
+        const now = Date.now();
+        const today = doseDayKeyIn(zone, now, doseDayCutoff);
+        setRangeFrom(addCalendarDays(today, -(days - 1)));
+        setRangeTo(today);
+    };
+
+    const presetLabel = (id: RangePreset): string => {
+        if (id === 'all') return t('chart.range_all');
+        if (id === 'custom') return t('timeline.filter_custom');
+        if (id === '7d') return t('timeline.filter_7d');
+        return t('timeline.filter_30d');
+    };
     const editingEvent = React.useMemo(
         () => (editingId ? allEvents.find(e => e.id === editingId) ?? null : null),
         [allEvents, editingId],
@@ -320,13 +387,14 @@ const History: React.FC<HistoryProps> = ({
 
     const toggleSelectAll = () => {
         setSelectedIds(prev =>
-            prev.size === totalRecords ? new Set() : new Set(allEvents.map(e => e.id)),
+            prev.size === allEvents.length ? new Set() : new Set(allEvents.map(e => e.id)),
         );
     };
 
     const handleDeleteSelected = () => {
         if (!selectedIds.size) return;
-        const msg = t('timeline.batch_delete_confirm').replace('{n}', String(selectedIds.size));
+        const msg = t('timeline.batch_delete_confirm').replace('{n}', String(selectedIds.size))
+            + (rangeLabel ? ' ' + t('timeline.batch_delete_scope').replace('{range}', rangeLabel) : '');
         showDialog('confirm', msg, () => {
             onDeleteEvents([...selectedIds]);
             exitSelectMode();
@@ -408,6 +476,18 @@ const History: React.FC<HistoryProps> = ({
                 ) : null}
             </div>
 
+            <TimePage
+                open={rangeEditor !== null}
+                mode="date"
+                initialDate={fromYmd((rangeEditor === 'to' ? rangeTo : rangeFrom) ?? '') ?? new Date()}
+                onClose={() => setRangeEditor(null)}
+                onConfirm={picked => {
+                    const day = toYmd(picked);
+                    if (rangeEditor === 'to') setRangeTo(day); else setRangeFrom(day);
+                    setRangeEditor(null);
+                }}
+            />
+
             <div className="d-grid records-grid">
                 <div className="d-col">
                     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -452,6 +532,40 @@ const History: React.FC<HistoryProps> = ({
                                 </button>
                             ))}
                         </div>
+                    </div>
+                    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div className="sub" style={{ margin: 0 }}>{t('timeline.filter_title')}</div>
+                        <div className="cg" style={{ marginTop: 0 }}>
+                            {(['all', '7d', '30d', 'custom'] as RangePreset[]).map(id => (
+                                <button
+                                    type="button"
+                                    key={id}
+                                    className={rangePreset === id ? 'on' : ''}
+                                    onClick={() => applyRangePreset(id)}
+                                >
+                                    {presetLabel(id)}
+                                </button>
+                            ))}
+                        </div>
+                        {rangePreset === 'custom' ? (
+                            <div className="cg" style={{ marginTop: 0 }}>
+                                {(['from', 'to'] as const).map(end => (
+                                    <button
+                                        type="button"
+                                        key={end}
+                                        onClick={() => setRangeEditor(end)}
+                                    >
+                                        {(end === 'from' ? rangeFrom : rangeTo)
+                                            ?? (end === 'from' ? t('timeline.filter_from') : t('timeline.filter_to'))}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : null}
+                        {rangeLabel ? (
+                            <div className="sub" style={{ margin: 0 }}>
+                                {t('timeline.filter_count').replace('{n}', String(allEvents.length))}
+                            </div>
+                        ) : null}
                     </div>
                     {showBackupBanner ? (
                         <div
@@ -531,6 +645,7 @@ const History: React.FC<HistoryProps> = ({
                                         zone={zone}
                                         isSelected={selectedIds.has(ev.id)}
                                         isFuture={ev.timeH > nowH}
+                                        doseDayCutoff={doseDayCutoff}
                                         selectMode={selectMode}
                                         radius={radius}
                                         t={t}

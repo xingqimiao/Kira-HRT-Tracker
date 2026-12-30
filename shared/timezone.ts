@@ -110,6 +110,51 @@ export function calendarDateIn(zone: string, instant: number): string {
     return [String(year).padStart(4, '0'), String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
 }
 
+/**
+ * Minutes past midnight at which a dose-day starts.
+ *
+ * A dose taken at 00:15 belongs to the day the person was already living,
+ * not the calendar day the clock just turned over — anyone dosing after
+ * midnight would otherwise see one evening split across two sections for
+ * a reason that is purely an artefact of the clock.
+ */
+export const DOSE_DAY_DEFAULT_CUTOFF_MINUTES = 4 * 60;
+
+/** `0` means the shift is off: every instant keeps the calendar day it falls on. */
+export function normalizeDoseDayCutoff(value: unknown): number {
+    if (value === null || value === undefined || value === '') return DOSE_DAY_DEFAULT_CUTOFF_MINUTES;
+    const minutes = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(minutes)) return DOSE_DAY_DEFAULT_CUTOFF_MINUTES;
+    return Math.min(24 * 60 - 1, Math.max(0, Math.round(minutes)));
+}
+
+/**
+ * The dose day `instant` belongs to, as `YYYY-MM-DD`, given a cutoff in
+ * minutes past midnight: before it on the local wall clock, the previous
+ * calendar day; at or after it, its own.
+ *
+ * Deliberately narrower than {@link calendarDateIn}: this groups records a
+ * person took, and never touches plan arithmetic, whose anchor dates are
+ * wall-clock facts and must not shift.
+ */
+export function doseDayKeyIn(zone: string, instant: number, cutoffMinutes: number): string {
+    const date = calendarDateIn(zone, instant);
+    if (!(cutoffMinutes > 0)) return date;
+    const { hour, minute } = wallClockIn(zone, instant);
+    return hour * 60 + minute < cutoffMinutes ? addCalendarDays(date, -1) : date;
+}
+
+/**
+ * Whether an instant's own calendar day differs from its dose day — it fell
+ * before the cutoff and is filed under the day before. Drives the record
+ * row's marker, which has to name the day the dose actually happened on.
+ */
+export function isDoseDayNextCalendarDay(zone: string, instant: number, cutoffMinutes: number): boolean {
+    if (!(cutoffMinutes > 0)) return false;
+    const { hour, minute } = wallClockIn(zone, instant);
+    return hour * 60 + minute < cutoffMinutes;
+}
+
 export function parseCalendarDate(value: unknown): [number, number, number] | null {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
     const date = new Date(value + 'T00:00:00Z');
@@ -152,6 +197,20 @@ export function zonedTimeToEpoch(zone: string, year: number, month: number, day:
         .sort((a, b) => a.displacement - b.displacement || a.instant - b.instant)[0]?.instant ?? NaN;
 }
 
+/**
+ * The instant to render a `YYYY-MM-DD` heading from, or `null` when the key
+ * is not a real day.
+ *
+ * Resolved through `zone` rather than parsed as a bare string, or the same
+ * key headed to a different instant on different machines. Anchored at noon:
+ * a DST transition can skip midnight, which would format as the day either side.
+ */
+export function dayKeyToDate(key: string, zone: string): Date | null {
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+    if (!parts || !parseCalendarDate(key)) return null;
+    const instant = zonedTimeToEpoch(zone, Number(parts[1]), Number(parts[2]), Number(parts[3]), 12, 0);
+    return Number.isFinite(instant) ? new Date(instant) : null;
+}
 
 export function parseLocalInstant(zone: string, value: string): number | null {
     const match = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/.exec(value);

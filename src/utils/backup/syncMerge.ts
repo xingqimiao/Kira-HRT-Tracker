@@ -103,6 +103,12 @@ export interface AppSettings {
     /** How the Home card's anti-androgen column reads — see antiandrogenReading. */
     aaChartMode?: string;
     /**
+     * Minutes past midnight at which a dose-day starts, as a string; `0` is off and
+     * an absent key is the 04:00 default. See `doseDayKeyIn` in shared/timezone.ts —
+     * it moves which section a record is filed under, never the record's own time.
+     */
+    doseDayCutoff?: string;
+    /**
      * `YYYY-MM-DD` the user's HRT began, or absent when they never said. Only the
      * account line "HRT started N days ago" reads it — see hrtStart.ts.
      */

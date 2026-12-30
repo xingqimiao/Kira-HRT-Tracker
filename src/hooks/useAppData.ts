@@ -1,6 +1,6 @@
 import { useDeviceTimeZone } from './useDeviceTimeZone';
 import { syncTimestamp } from '../utils/syncClock';
-import { calendarDateIn, deviceTimeZone, recordInstant, withUtcTime } from '../../shared/timezone';
+import { dayKeyToDate, doseDayKeyIn, deviceTimeZone, normalizeDoseDayCutoff, recordInstant, withUtcTime } from '../../shared/timezone';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { DoseEvent, Route, Ester, SimulationResult, runSimulation, interpolateConcentration_E2, interpolateConcentration_T, LabResult, computeCalibration, CalibrationMethod, CalibrationHistoryMode, normalizeCalibrationMethod, AntiandrogenChartMode, normalizeAntiandrogenChartMode, isTestosteroneEster, isEstradiolEster, isAntiandrogen, isTestosteroneLab, isEstradiolLab, PKCustomParams, applyPKOverrides, sanitizePKParams, isPlausibleBodyWeightKG,
@@ -204,6 +204,21 @@ export const useAppData = (
     const setAaChartMode = (m: AntiandrogenChartMode) => {
         setAaChartModeState(m);
         secureSet(sharedKey('aa-chart'), m);
+        touchAppSettings();
+    };
+    /**
+     * Minutes past midnight at which a dose-day starts; `0` is off. Someone
+     * whose regimen says 23:30 but who doses at 00:15 took yesterday's dose,
+     * and filing that under the day the clock just turned over splits one
+     * evening for no reason but the clock.
+     */
+    const [doseDayCutoff, setDoseDayCutoffState] = useState<number>(() =>
+        normalizeDoseDayCutoff(secureGet(sharedKey('dose-day-cutoff')))
+    );
+    const setDoseDayCutoff = (minutes: number) => {
+        const normalized = normalizeDoseDayCutoff(minutes);
+        setDoseDayCutoffState(normalized);
+        try { secureSet(sharedKey('dose-day-cutoff'), String(normalized)); } catch { /* private mode */ }
         touchAppSettings();
     };
     // The day the user's HRT began, as `YYYY-MM-DD`. A plain string setting like
@@ -564,12 +579,17 @@ export const useAppData = (
         currentTime,
     });
 
-    // One section per local calendar day, newest first.
+    // One section per dose day, newest first.
     //
     // #69: this used to accumulate into an object keyed by the day's *display*
     // label, which carries no year, so a dose on 2025-08-27 and one on 2026-08-27
     // hashed to the same bucket and rendered under a single "8月27日" heading.
     // Key and heading are two separate values now.
+    //
+    // A dose day rather than a calendar day, because a dose taken at 00:15
+    // against a 23:30 regimen is that day's dose, taken late. The record's
+    // own timestamp is never touched — see `doseDayKeyIn` in shared/timezone.ts
+    // for where the line is drawn.
     //
     // An array rather than a Record, because `sorted` is already newest-first and
     // run-length grouping keeps that order structurally. Object key enumeration
@@ -583,13 +603,19 @@ export const useAppData = (
         for (const e of sorted) {
             const utc = recordInstant(e);
             const at = new Date(utc);
-            const key = Number.isFinite(at.getTime()) ? calendarDateIn(zone, utc) : 'invalid-date';
+            const valid = Number.isFinite(at.getTime());
+            const key = valid ? doseDayKeyIn(zone, utc, doseDayCutoff) : 'invalid-date';
             const last = groups[groups.length - 1];
             if (last && last.key === key) last.events.push(e);
-            else groups.push({ key, label: formatLabel(at), events: [e] });
+            else {
+                // Headed by the key the record was filed under, not its own
+                // date, or a section headed the 29th would hold rows stamped
+                // the 30th. Noon-anchored: midnight can be skipped by DST.
+                groups.push({ key, label: formatLabel(dayKeyToDate(key, zone) ?? at), events: [e] });
+            }
         }
         return groups;
-    }, [events, lang, zone]);
+    }, [events, lang, zone, doseDayCutoff]);
 
     // Pharmacological active duration for injected esters (hours):
     // EB: ~5d, EV: ~12d, EC/EN/TC/TE: ~21d, EU: ~60d, TU (Nebido): ~84d.
@@ -1762,6 +1788,10 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     // never-answered devices that have never touched settings still
                     // defer to a stamped remote date via `appSettingsUpdatedAt`.
                     hrtStartDate: hrtStartDate || '',
+                    // Always present, like the re-check intervals above: a cutoff put
+                    // back to the default has to propagate as 240 rather than vanish,
+                    // or the other device keeps the customized value it adopted.
+                    doseDayCutoff: String(doseDayCutoff),
                 },
                 // The stamp lives inside the blob because `appState` is the only
                 // part the Core stores verbatim — a sibling top-level field would
@@ -1858,7 +1888,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         // contexts that own them have to be told, or the theme on screen stays
         // the one this device booted with until the next reload.
         if (state.appSettings) {
-            const { calMethod, calHistoryMode, calRouteIsolation, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, last_known_timezone, pkEngine: syncedPkEngine, ...global } = state.appSettings;
+            const { calMethod, calHistoryMode, calRouteIsolation, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, last_known_timezone, pkEngine: syncedPkEngine, doseDayCutoff: syncedDoseDayCutoff, ...global } = state.appSettings;
             // The merge's stamp is handed to `applyAppSettings` so this device
             // records the account's settings as *adopted*, not as an edit of its
             // own — otherwise it would immediately look newer and push the same
@@ -1883,6 +1913,14 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 const normalized = normalizeAntiandrogenChartMode(aaChartMode);
                 setAaChartModeState(normalized);
                 secureSet(sharedKey('aa-chart'), normalized);
+            }
+            // On the raw setter, not `setDoseDayCutoff`, for the same reason the
+            // re-check intervals below are: adopting the account's value must not
+            // stamp it as an edit made on this device.
+            if (syncedDoseDayCutoff !== undefined) {
+                const normalized = normalizeDoseDayCutoff(syncedDoseDayCutoff);
+                setDoseDayCutoffState(normalized);
+                secureSet(sharedKey('dose-day-cutoff'), String(normalized));
             }
             // Set on the raw setter, not `setRecheckIntervals`: adopting the
             // account's value must not stamp it as this device's edit.
@@ -1967,6 +2005,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         calibrationHistoryMode, setCalibrationHistoryMode,
         calibrationRouteIsolation, setCalibrationRouteIsolation,
         aaChartMode, setAaChartMode,
+        doseDayCutoff, setDoseDayCutoff,
         hrtStartDate, setHrtStartDate,
         recheckIntervals, setRecheckIntervals,
         ocrModelTier, setOcrModelTier,

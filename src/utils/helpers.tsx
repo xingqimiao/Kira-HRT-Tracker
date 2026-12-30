@@ -57,6 +57,13 @@ export const toDayKey = (date: Date): string =>
     `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 /**
+ * `HH:MM` for a cutoff in minutes past midnight, shared by the settings row
+ * that sets it and the intro step that introduces it.
+ */
+export const formatDoseDayCutoff = (minutes: number): string =>
+    `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/**
  * "3h ago", in the reader's language.
  *
  * Three pages grew their own copy of this and two of them hardcoded English,
