@@ -308,6 +308,7 @@ export const ShareService = {
       stored = { sealed: sealed.value, mode: shareMode(input.mode) };
     } else {
       const projected = projectShareable(input.snapshot);
+      if (!projected) return { ok: false, error: 'snapshot or sealed is required' };
       const shareable = assertShareable(projected);
       if (!shareable.ok) return shareable;
       stored = projected;
@@ -489,7 +490,7 @@ export const ShareService = {
       if (!sealed.ok) return sealed;
       // The column is a uuid, so a malformed id would reach Postgres and surface as a
       // 500 rather than a refusal. The revoke route's path regex is the same shape.
-      if (typeof input.shareId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.shareId)) {
+      if (typeof input.shareId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.shareId)) {
         return { ok: false, error: 'shareId is required for a sealed update' };
       }
       // `live` and the expiry are re-checked here rather than trusted from the client:
@@ -503,6 +504,7 @@ export const ShareService = {
     }
 
     const projected = projectShareable(input.snapshot);
+    if (!projected) return { ok: false, error: 'snapshot or sealed is required' };
     const shareable = assertShareable(projected);
     if (!shareable.ok) return shareable;
 

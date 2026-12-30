@@ -219,13 +219,16 @@ async function lookup(
     modeHint: Mode,
     client?: PoolClient,
 ): Promise<{ record: StoredRecord; mode: Mode } | null> {
+    const spec = KIND_SPEC[kind];
     const direct = await RecordService.get(ctx, id, client);
-    if (direct) return { record: direct, mode: modeOfKey(direct.id) ?? modeHint };
+    if (direct && direct.category === spec.category && direct.id.startsWith(`${spec.prefix}:`)) {
+        return { record: direct, mode: modeOfKey(direct.id) ?? modeHint };
+    }
 
     const bare = innerIdOfKey(id);
     for (const mode of [modeHint, ...MODES.filter((m) => m !== modeHint)]) {
         const found = await RecordService.get(ctx, recordKey(kind, mode, bare), client);
-        if (found) return { record: found, mode };
+        if (found && found.category === spec.category) return { record: found, mode };
     }
     return null;
 }
@@ -954,30 +957,34 @@ export const PKSimulationService = {
         const toH = Math.min(requestedToH, simEndH);
 
         let from = sim.timeH.findIndex((t) => t >= fromH);
-        // Written as an explicit reverse scan rather than `findLastIndex`: the app's
-        // tsconfig targets ES2022, where that method does not exist in the lib types,
-        // and this file is compiled by that config.
         let to = -1;
         for (let i = sim.timeH.length - 1; i >= 0; i--) {
             if (sim.timeH[i] <= toH) { to = i; break; }
         }
-        if (from < 0) from = 0;
-        if (to < 0) to = sim.timeH.length - 1;
+        // Handle degenerate windows: requested window ends before first grid sample
+        // (e.g. only future doses exist with `to_days: 0`) or falls strictly between
+        // two adjacent grid samples (`from > to`).
+        let windowedTimeH: number[];
+        let windowedValues: number[];
+        if (to < 0 || from < 0 || from > to) {
+            if (requestedToH < simStartH) {
+                windowedTimeH = [];
+                windowedValues = [];
+            } else {
+                const nearest = nearestIndex(sim.timeH, (fromH + toH) / 2);
+                windowedTimeH = sim.timeH.length ? [sim.timeH[nearest]] : [];
+                windowedValues = series.length ? [series[nearest]] : [];
+            }
+        } else {
+            windowedTimeH = sim.timeH.slice(from, to + 1);
+            windowedValues = series.slice(from, to + 1);
+        }
 
-        const windowed: SimulationResult = { ...sim, timeH: sim.timeH.slice(from, to + 1) };
-        const windowedValues = series.slice(from, to + 1);
+        const windowed: SimulationResult = { ...sim, timeH: windowedTimeH };
         const { points, downsampled } = subsample(windowed, windowedValues, opts.points ?? DEFAULT_POINT_BUDGET);
 
-        // What the response actually covers, and whether either end was cut short. Both
-        // are derived from the samples returned, not from the request, so a caller can
-        // tell "the model ends here" from "you asked for more than the model has".
-        const windowStartH = sim.timeH[from] ?? fromH;
-        const windowEndH = sim.timeH[to] ?? toH;
-        // `startTruncated` is the ordinary case: the grid begins at the first logged
-        // dose, so asking for more history than exists is not a defect. `endTruncated`
-        // is the one that matters — it means the forecast stops short of `to_days`
-        // because the grid does not reach there, which a caller comparing two curves
-        // has to know. Kept separate so the harmless one cannot mask the real one.
+        const windowStartH = windowedTimeH[0] ?? fromH;
+        const windowEndH = windowedTimeH[windowedTimeH.length - 1] ?? toH;
         const windowInfo = {
           start: timeHToIso(windowStartH),
           end: timeHToIso(windowEndH),
@@ -997,9 +1004,9 @@ export const PKSimulationService = {
                 engine,
                 points,
                 stats: {
-                    peak: boundedMax(windowedValues),
-                    trough: boundedMin(windowedValues),
-                    latest: series[nowIdx] ?? series[series.length - 1],
+                    peak: windowedValues.length ? boundedMax(windowedValues) : 0,
+                    trough: windowedValues.length ? boundedMin(windowedValues) : 0,
+                    latest: series[nowIdx] ?? series[series.length - 1] ?? 0,
                 },
                 downsampled,
                 totalPoints: windowedValues.length,

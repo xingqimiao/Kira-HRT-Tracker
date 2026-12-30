@@ -152,6 +152,8 @@ export interface CoreSyncState {
    * offering a button that can only come back 403.
    */
   restoreAvailable: boolean;
+  /** True once the current account has completed its initial cloud reconcile. */
+  bootstrapped: boolean;
 }
 
 interface Options {
@@ -163,7 +165,7 @@ interface Options {
   ready: boolean;
   /** Builds the payload to upload; called at fire time, never captured. */
   buildPayload: () => any;
-  applyRemote: (state: SyncState) => void;
+  applyRemote: (state: SyncState, opts?: { replace?: boolean }) => void;
   /** Local data. Changes schedule a push; the values themselves are unused. */
   events: unknown;
   labResults: unknown;
@@ -187,6 +189,7 @@ interface Options {
   /** Account-scoped settings, same contract as the data above. */
   calibrationMethod: unknown;
   calibrationHistoryMode: unknown;
+  calibrationRouteIsolation?: unknown;
   aaChartMode: unknown;
   /** The HRT start date, `YYYY-MM-DD` or '' — see useAppData. */
   hrtStartDate: unknown;
@@ -196,6 +199,13 @@ interface Options {
   ocrModelTier: unknown;
   /** The chosen PK engine — included so a change schedules a sync. */
   pkEngine: unknown;
+  /** Global UI preferences tracked directly so sync triggers without waiting for post-render storage effects. */
+  theme?: unknown;
+  keyColor?: unknown;
+  chartStyle?: unknown;
+  readingDecimals?: unknown;
+  hideAA?: unknown;
+  mode?: unknown;
 }
 
 /** Absorb a burst of edits into one push, kept fast (1s) so quick records sync promptly. */
@@ -222,11 +232,18 @@ export const useCoreSync = ({
   inactiveImportRevision,
   calibrationMethod,
   calibrationHistoryMode,
+  calibrationRouteIsolation,
   aaChartMode,
   hrtStartDate,
   recheckIntervals,
   ocrModelTier,
   pkEngine,
+  theme,
+  keyColor,
+  chartStyle,
+  readingDecimals,
+  hideAA,
+  mode,
 }: Options): CoreSyncState => {
   const [status, setStatus] = useState<CoreSyncStatus>('off');
   const [remoteRevision, setRemoteRevision] = useState(0);
@@ -247,6 +264,7 @@ export const useCoreSync = ({
   // credential is what takes the gate down rather than a second server round trip.
   const [accountIncomplete, setAccountIncomplete] = useState(false);
   const [restoreAvailable, setRestoreAvailable] = useState(false);
+  const [bootstrappedUserId, setBootstrappedUserId] = useState<string | null>(null);
 
   // Read at fire time rather than captured: a sync armed before a render must not
   // upload a payload built from state that render has since replaced.
@@ -270,6 +288,7 @@ export const useCoreSync = ({
    */
   const restoringRef = useRef(false);
   const rerunRef = useRef(false);
+  const rerunForceRef = useRef(false);
   /**
    * Who is waiting on the coalesced rerun, so `syncNow` can await a real sync.
    *
@@ -348,7 +367,13 @@ export const useCoreSync = ({
     generationRef.current += 1;
     lastSeenRef.current = null;
     bootstrappedForRef.current = null;
+    setBootstrappedUserId(null);
     retryCountRef.current = 0;
+    rerunRef.current = false;
+    rerunForceRef.current = false;
+    const waiters = rerunWaitersRef.current;
+    rerunWaitersRef.current = [];
+    for (const release of waiters) release();
     // A capability belongs to the account that reported it, not the one before it.
     setRestoreAvailable(false);
     clearRetry();
@@ -372,6 +397,7 @@ export const useCoreSync = ({
       // that settles only when *a* sync finishes after this point, so "syncNow
       // resolved" really means "a sync completed", not "someone else's was running".
       rerunRef.current = true;
+      if (force) rerunForceRef.current = true;
       await new Promise<void>((resolve) => rerunWaitersRef.current.push(resolve));
       return;
     }
@@ -431,7 +457,7 @@ export const useCoreSync = ({
       if (cursor && (cursor.restoreGeneration ?? '0') !== read.restoreGeneration) {
         if (!stillMine()) return;
         const adopted = normalizeSyncState(remoteState);
-        applyRemoteRef.current(adopted);
+        applyRemoteRef.current(adopted, { replace: true });
         setRemoteRevision((n) => n + 1);
         writeSyncCursor(cursorKey, {
           version: read.syncVersion,
@@ -441,6 +467,7 @@ export const useCoreSync = ({
         });
         lastSeenRef.current = fingerprintState(adopted);
         bootstrappedForRef.current = account;
+        setBootstrappedUserId(account);
         markSynced();
         setAccountIncomplete(false);
         setStatus('synced');
@@ -523,6 +550,7 @@ export const useCoreSync = ({
           restoreGeneration: read.restoreGeneration,
         });
         bootstrappedForRef.current = account;
+        setBootstrappedUserId(account);
         markSynced();
         setAccountIncomplete(false);
         setStatus('synced');
@@ -583,6 +611,7 @@ export const useCoreSync = ({
         restoreGeneration: read.restoreGeneration,
       });
       bootstrappedForRef.current = account;
+      setBootstrappedUserId(account);
       markSynced();
       setAccountIncomplete(false);
       setStatus('synced');
@@ -601,7 +630,7 @@ export const useCoreSync = ({
           const read = await readCoreState(authToken);
           if (!stillMine()) return;
           const adopted = normalizeSyncState(read.payload);
-          applyRemoteRef.current(adopted);
+          applyRemoteRef.current(adopted, { replace: true });
           setRemoteRevision((n) => n + 1);
           writeSyncCursor(cursorKey, {
             version: read.syncVersion,
@@ -611,6 +640,7 @@ export const useCoreSync = ({
           });
           lastSeenRef.current = fingerprintState(adopted);
           bootstrappedForRef.current = account;
+          setBootstrappedUserId(account);
           markSynced();
           setAccountIncomplete(false);
           setStatus('synced');
@@ -638,9 +668,11 @@ export const useCoreSync = ({
       // Reruns are driven by a loop rather than by a recursive call, so a caller that
       // arrives *during* a rerun joins the same release point instead of nesting a
       // third level of finally blocks that each try to settle the waiter list.
-      while (rerunRef.current) {
+      while (rerunRef.current && stillMine()) {
+        const nextForce = force || rerunForceRef.current;
         rerunRef.current = false;
-        await run(force);
+        rerunForceRef.current = false;
+        await run(nextForce);
       }
       // Released once no rerun is outstanding: a caller that arrived mid-sync now sees
       // the outcome of a sync that actually happened, rather than of the one it missed.
@@ -688,7 +720,9 @@ export const useCoreSync = ({
   // actually changes, which is what makes it a usable dependency.
   const localFingerprint = JSON.stringify([
     events, labResults, doseTemplates, journal, quickDoses, weight, pkParams, medPlan, inactiveImportRevision,
-    readAppSettings(), calibrationMethod, calibrationHistoryMode, aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, pkEngine,
+    readAppSettings(), calibrationMethod, calibrationHistoryMode, calibrationRouteIsolation,
+    aaChartMode, hrtStartDate, recheckIntervals, ocrModelTier, pkEngine,
+    theme, keyColor, chartStyle, readingDecimals, hideAA, mode,
   ]);
   useEffect(() => {
     if (!activeRef.current) return;
@@ -799,7 +833,7 @@ export const useCoreSync = ({
 
       // The server has the snapshot; only now may this device replace what it shows, so a
       // failed restore leaves the local data exactly as it was.
-      applyRemoteRef.current(next);
+      applyRemoteRef.current(next, { replace: true });
       writeSyncCursor(`hrt-sync-cursor-${account}`, {
         version: restored.syncVersion,
         identities: identitiesOf(payload),
@@ -808,6 +842,7 @@ export const useCoreSync = ({
       });
       lastSeenRef.current = fingerprintState(next);
       bootstrappedForRef.current = account;
+      setBootstrappedUserId(account);
       markSynced();
       setAccountIncomplete(false);
       setStatus('synced');
@@ -825,7 +860,7 @@ export const useCoreSync = ({
           const fresh = await readCoreState(authToken);
           if (!stillMine()) return { ok: false, reason: 'error' };
           const adopted = normalizeSyncState(fresh.payload);
-          applyRemoteRef.current(adopted);
+          applyRemoteRef.current(adopted, { replace: true });
           setRemoteRevision((n) => n + 1);
           writeSyncCursor(cursorKey, {
             version: fresh.syncVersion,
@@ -880,5 +915,15 @@ export const useCoreSync = ({
     await run(true);
   }, [clearRetry, run]);
 
-  return { status, lastSyncedAt, remoteRevision, syncNow, accountIncomplete, restoreAvailable, restoreToCloud, previewRestore };
+  return {
+    status,
+    lastSyncedAt,
+    remoteRevision,
+    syncNow,
+    accountIncomplete,
+    restoreAvailable,
+    bootstrapped: !!userId && bootstrappedUserId === userId,
+    restoreToCloud,
+    previewRestore,
+  };
 };

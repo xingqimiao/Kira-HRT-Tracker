@@ -340,7 +340,8 @@ export function detectRegions(
     prob: Float32Array,
     width: number,
     height: number,
-    scale: number,
+    scaleX: number,
+    scaleY: number = scaleX,
 ): Region[] {
     const seen = new Uint8Array(width * height)
     const regions: Region[] = []
@@ -402,10 +403,10 @@ export function detectRegions(
         const grow = (w * h * DET_UNCLIP_RATIO) / (2 * (w + h))
         const growY = grow * 0.75
         regions.push({
-            x0: Math.max(0, (x0 - grow) / scale),
-            y0: Math.max(0, (y0 - growY) / scale),
-            x1: (x1 + 1 + grow) / scale,
-            y1: (y1 + 1 + growY) / scale,
+            x0: Math.max(0, (x0 - grow) / scaleX),
+            y0: Math.max(0, (y0 - growY) / scaleY),
+            x1: (x1 + 1 + grow) / scaleX,
+            y1: (y1 + 1 + growY) / scaleY,
             score,
         })
     }
@@ -764,8 +765,8 @@ export async function recognizePage(
 
     progress(0.35)
 
-    // The map is in detector-input space; rescale the boxes into original pixels.
-    const regions = detectRegions(map.data as Float32Array, mapW, mapH, mapW / width)
+    // The map is in detector-input space; rescale X and Y independently into original pixels.
+    const regions = detectRegions(map.data as Float32Array, mapW, mapH, mapW / width, mapH / height)
     const rows = rowsFromBoxes(regions)
 
     const out: OcrRow[] = []

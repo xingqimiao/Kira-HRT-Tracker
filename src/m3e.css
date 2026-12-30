@@ -354,17 +354,18 @@ body.desktop .rail-logo.on{display:grid}
 
 /* M3E Segmented List */
 .list{display:grid;gap:3px}
-.li{display:flex;align-items:center;gap:14px;background:var(--sch);padding:12px 16px;border-radius:8px;cursor:pointer;min-height:64px;transition:background .18s,border-radius .25s var(--spring-settled),transform .3s var(--spring-settled)}
+.li{display:flex;align-items:center;gap:14px;background:var(--sch);padding:12px 16px;border-radius:8px;cursor:pointer;min-height:64px;transition:background .18s,border-radius .25s var(--spring-settled),transform .3s var(--spring-settled),opacity .18s}
+.li:disabled{opacity:.42;cursor:not-allowed}
 .li.no-hover:active{background:var(--sch)}
 @media (hover: hover) and (pointer: fine) {
-  .li:hover{background:var(--sch-h)}
+  .li:hover:not(:disabled){background:var(--sch-h)}
   .li.no-hover:hover{background:var(--sch)}
   .li.no-hover .btn.x:hover{background:var(--errc)}
 }
 .li:first-child{border-radius:26px 26px 8px 8px}
 .li:last-child{border-radius:8px 8px 26px 26px}
 .li:only-child{border-radius:26px}
-.li:active{background:var(--secc)}
+.li:active:not(:disabled){background:var(--secc)}
 /* 持久选中态只在桌面端双栏主从布局中出现 */
 body.desktop .li.active-nav{background:var(--pric);color:var(--onpric)}
 body.desktop .li.active-nav .s,body.desktop .li.active-nav>svg.i:last-child{color:var(--onpric);opacity:.85}

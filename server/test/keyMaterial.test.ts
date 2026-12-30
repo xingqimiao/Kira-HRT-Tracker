@@ -80,7 +80,7 @@ test('every account stores a server wrapper, and the deployment key opens the sa
   assert.ok(metadata.wrappers.password, 'a password wrapper always exists');
   assert.ok(metadata.wrappers.server, 'so does the server wrapper');
   assert.equal(metadata.version, 2, 'the document is versioned explicitly');
-  assert.equal(metadata.wrappers.server.scheme, 'server-kms-v1');
+  assert.equal(metadata.wrappers.server.scheme, 'server-kms-v2');
 
   const dek = await unwrapWithServer(metadata, account.userId);
   assert.ok(dek, 'the deployment key opens it');

@@ -307,7 +307,11 @@ export async function scanMissedDoses(nowMs: number = Date.now()): Promise<ScanR
             const outcome = await sendMessage(fcm, token, data, platform).catch((): SendResult => ({ ok: false, unregistered: false }));
             if (outcome.ok) delivered.add(JSON.stringify([instance.planId, instance.dueAt]));
             else await PushStore.releasePush(userId, claim, instance.dueAt);
-            if (outcome.unregistered) { await PushStore.unregister(userId, token); break; }
+            if (outcome.unregistered) {
+              await PushStore.unregister(userId, token);
+              await AccountService.forgetDeviceTimezone(ctx, pushTimezoneKey(token));
+              break;
+            }
           }
         }
         result.pushed += delivered.size;
@@ -316,6 +320,8 @@ export async function scanMissedDoses(nowMs: number = Date.now()): Promise<ScanR
       }
     }
     if (result.failedAccounts) process.stderr.write(`hrt-server: push scan skipped ${result.failedAccounts} failed account(s)\n`);
+    // Prune stale push_log dedup rows older than 30 days so the table stays bounded.
+    await getPool().query(`DELETE FROM push_log WHERE sent_at < now() - interval '30 days'`).catch(() => undefined);
     return result;
   } finally {
     scanning = false;

@@ -383,7 +383,7 @@ const VENDOR_ROUTE_ORDER: readonly CalibrationRouteKey[] = [
 
 function vendorRouteKey(ev: DoseEvent): CalibrationRouteKey | null {
     const ester = String(ev.ester);
-    if (ester === 'CPA' || ester === 'SPIRO' || ester === 'BICAL' || ester === 'T' || ester === 'TC' || ester === 'TE' || ester === 'TU') {
+    if (isCurveless(ev.ester) || ester === 'CPA' || ester === 'BICAL' || ester === 'T' || ester === 'TC' || ester === 'TE' || ester === 'TU') {
         return null;
     }
     const route = String(ev.route);
@@ -426,7 +426,37 @@ export function computeCalibration(
         n: points.length, nBaseline: 0, nUnknown, fitErrPct: null, points,
         baselinePGmL: 0, baselineOnly: false, routes: [], uncalibratedRoutes: [],
     };
-    if (method === 'off' || !baselineSim || events.length === 0 || points.length === 0) return identity;
+    if (method === 'off') return identity;
+
+    const baselineLabs: VLabResult[] = results
+        .filter(r => isE2Lab(r) && Number.isFinite(r.concValue) && r.concValue > 0)
+        .filter(r => !events.some(ev =>
+            String(ev.route) !== 'patchRemove'
+            && !isCurveless(ev.ester)
+            && !['CPA', 'BICAL'].includes(String(ev.ester))
+            && ev.timeH <= r.timeH))
+        .map(r => ({
+            id: r.id,
+            timeH: r.timeH,
+            concValue: toPgMl(r.concValue, r.unit),
+            unit: 'pg/ml' as const,
+        }));
+
+    if (!baselineSim || events.length === 0 || points.length === 0) {
+        if (baselineLabs.length > 0) {
+            const baselinePGmL = baselineLabs.reduce((s, l) => s + l.concValue, 0) / baselineLabs.length;
+            if (Number.isFinite(baselinePGmL) && baselinePGmL > 0) {
+                return {
+                    ...identity,
+                    offsetFn: () => baselinePGmL,
+                    baselinePGmL,
+                    nBaseline: baselineLabs.length,
+                    baselineOnly: true,
+                };
+            }
+        }
+        return identity;
+    }
 
     const adapted = adaptEvents(events, bodyWeightKG);
     if (adapted === null) return identity;
@@ -438,23 +468,6 @@ export function computeCalibration(
     const endTimeH = simulationEndTimeH();
     const vendorSim = vendorRunSimulation(adapted, { endTimeH });
     if (!vendorSim) return identity;
-    // Pre-dose draws are the only input that may set the endogenous baseline.
-    // They must reach the EKF so it subtracts the baseline from post-dose
-    // observations; adding a baseline to the output afterwards without that
-    // subtraction would count it twice. The vendor's `hasDoseBeforeLab` routes
-    // these observations to the baseline branch and leaves theta untouched.
-    const baselineLabs: VLabResult[] = results
-        .filter(r => isE2Lab(r) && Number.isFinite(r.concValue) && r.concValue > 0)
-        .filter(r => !events.some(ev =>
-            String(ev.route) !== 'patchRemove'
-            && !['CPA', 'SPIRO', 'BICAL'].includes(String(ev.ester))
-            && ev.timeH <= r.timeH))
-        .map(r => ({
-            id: r.id,
-            timeH: r.timeH,
-            concValue: toPgMl(r.concValue, r.unit),
-            unit: 'pg/ml' as const,
-        }));
 
     // Post-dose observations are exactly the reported points: same filter, so
     // `n` and the observations that drive theta cannot drift apart.

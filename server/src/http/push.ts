@@ -14,7 +14,7 @@ export const pushRoutes: HttpPlugin = async (app) => {
   // FCM delivers to, so it is scoped to the account and removed on sign-out (or
   // when FCM reports it dead during a scan). The account gate allows push
   // registration before a signed-in user binds fallback credentials.
-  app.post('/api/push/register', { config: { access: 'account' }, ...pushRegistrationInput }, async (req, res) => {
+  app.post('/api/push/register', { config: { access: 'account', ipLimit: 'pushRegister' }, ...pushRegistrationInput }, async (req, res) => {
     const ctx = authorized(req);
     const body = req.body;
     const token = body.token.trim();
@@ -34,6 +34,7 @@ export const pushRoutes: HttpPlugin = async (app) => {
     const token = body.token.trim();
     if (token === '') return fail(res, 400, 'a device token is required');
     await PushStore.unregister(ctx.userId, token);
+    await AccountService.forgetDeviceTimezone(ctx, pushTimezoneKey(token));
     return send(res, 200, { ok: true });
   });
 };

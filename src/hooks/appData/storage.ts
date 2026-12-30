@@ -1,5 +1,5 @@
 import { DoseEvent, Ester, Route } from '../../../logic';
-import { get as secureGet, set as secureSet, remove as secureRemove } from '../../utils/security/secureStore';
+import { get as secureGet, set as secureSet, remove as secureRemove, LOCAL_OWNER_KEY } from '../../utils/security/secureStore';
 
 /** Namespace used while signed out. Its keys are the original, un-prefixed ones. */
 export const LOCAL_OWNER = 'local';
@@ -12,22 +12,29 @@ export const modeKeyFor = (owner: string, mode: 'transfem' | 'transmasc', suffix
 
 export const MODE_SUFFIXES = ['events', 'lab-results', 'dose-templates', 'quick-doses', 'journal', 'deletions'] as const;
 export const SHARED_SUFFIXES = [
-    'weight', 'pk-params', 'cal-method', 'cal-history-mode', 'aa-chart', 'hrt-start',
+    'weight', 'pk-params', 'cal-method', 'cal-history-mode', 'cal-route-isolation', 'aa-chart', 'hrt-start',
     'recheck-intervals', 'ocr-model-tier', 'pk-engine',
     'weight-at', 'pk-params-at',
-    'med-plan', 'med-plan-at',
+    'med-plan', 'med-plan-at', 'med-plan-cleared-at',
     'hrt-milestone',
     'recheck-dismissed',
+    'last-known-timezone',
+    'analyte-backfill',
 ] as const;
 
 /**
  * First sign-in on this device adopts whatever was recorded while signed out.
  *
- * The entries are *moved*, not copied: leaving a copy behind under the
- * signed-out names would leak them to the next person using the device.
+ * Only genuine anonymous local data (`hrt-local-owner` absent) or data
+ * preserved from the *same* account (`hrt-local-owner === owner`) may be
+ * adopted. Data preserved when a different account signed out is never adopted,
+ * preventing cross-account medical record leakage and cloud contamination.
  */
 export function adoptSignedOutData(owner: string): void {
     if (owner === LOCAL_OWNER) return;
+    const localOwner = secureGet(LOCAL_OWNER_KEY);
+    if (localOwner && localOwner !== owner) return;
+
     const moves: [string, string][] = [];
     for (const m of ['transfem', 'transmasc'] as const) {
         for (const s of MODE_SUFFIXES) {
@@ -47,6 +54,9 @@ export function adoptSignedOutData(owner: string): void {
             secureSet(to, value);
             secureRemove(from);
         }
+    }
+    if (localOwner === owner) {
+        secureRemove(LOCAL_OWNER_KEY);
     }
 }
 

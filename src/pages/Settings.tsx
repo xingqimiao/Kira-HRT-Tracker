@@ -16,6 +16,7 @@ import {
     Download,
     Gauge,
     Globe,
+    HardDrive,
     Info,
     LockKeyhole,
     Monitor,
@@ -31,6 +32,7 @@ import {
     Trash2,
     TriangleWarning,
     Upload,
+    UserCircle,
 } from '../icons';
 import type { IconComponent } from '../icons';
 import type { Lang } from '../i18n/types';
@@ -80,7 +82,16 @@ import {
     setBackgroundLock,
     type LockStatus,
 } from '../utils/security/appLock';
-import { readDataKeyBase64, removeDataKeyBase64, writeDataKeyBase64 } from '../utils/security/secureStore';
+import {
+    clearLocalCache,
+    clearOwnerLocalData,
+    getLocalStorageSummary,
+    readDataKeyBase64,
+    removeDataKeyBase64,
+    writeDataKeyBase64,
+    type LocalStorageOwnerSummary,
+    type LocalStorageSummary,
+} from '../utils/security/secureStore';
 import {
     cancelOcrModelDownload,
     deleteOcrModels,
@@ -114,6 +125,8 @@ interface SettingsProps {
     onExport: (encrypt: boolean, password?: string, legacy?: boolean) => Promise<string | null>;
     onQuickExport: (legacy?: boolean) => void;
     onClearAllEvents: () => void;
+    onWipeDeviceData?: () => Promise<void>;
+    currentUser?: { userId: string; username: string } | null;
     events: DoseEvent[];
     showDialog: (type: 'alert' | 'confirm', message: string, onConfirm?: () => void) => void;
     setIsDisclaimerOpen: (isOpen: boolean) => void;
@@ -173,7 +186,7 @@ interface SettingsProps {
 type SettingsCat = 'general' | 'algo' | 'plans' | 'reminders' | 'data' | 'about';
 type MobileView = 'list' | SettingsCat;
 /** The choices that drill one level further inside the detail pane. */
-type SubPanel = 'aa' | 'pk' | 'calib' | 'ocr';
+type SubPanel = 'aa' | 'pk' | 'calib' | 'ocr' | 'storage';
 
 /** The master-detail breakpoint, the same one the M3E pages use for desktop. */
 const DESKTOP_QUERY = '(min-width: 760px)';
@@ -239,7 +252,7 @@ function RecheckIntervalRow({ label, value, onCommit }: {
  * width. Everything else is a real route and keeps its `onNavigateTo*` callback.
  */
 const Settings: React.FC<SettingsProps> = ({
-    t, lang, theme, languageOptions, onClearAllEvents, events,
+    t, lang, theme, languageOptions, onClearAllEvents, onWipeDeviceData, currentUser, events,
     showDialog, setIsDisclaimerOpen, onShowIntro,
     onOpenLicences,
     onOpenDonate,
@@ -351,6 +364,21 @@ const Settings: React.FC<SettingsProps> = ({
     const [ocrStatus, setOcrStatus] = useState<OcrModelStatus>(() => getOcrModelStatus());
     const [ocrDl, setOcrDl] = useState<OcrDownloadEvent | null>(null);
     const [ocrError, setOcrError] = useState<string | null>(null);
+    const activeStorageOwner = currentUser?.userId ?? 'local';
+    const [storageSummary, setStorageSummary] = useState<LocalStorageSummary>(() => getLocalStorageSummary(activeStorageOwner));
+    const [storageBusy, setStorageBusy] = useState(false);
+    const [pendingClearOwner, setPendingClearOwner] = useState<LocalStorageOwnerSummary | null>(null);
+    const [storageConfirmKind, setStorageConfirmKind] = useState<'cache' | 'wipe' | null>(null);
+
+    useEffect(() => {
+        if (sub === 'storage') setStorageSummary(getLocalStorageSummary(activeStorageOwner));
+    }, [sub, activeStorageOwner, events.length, labResults.length]);
+
+    const formatStorageSize = (bytes: number): string => {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    };
 
     useEffect(() => {
         const onProgress = (event: Event) => {
@@ -500,7 +528,7 @@ const Settings: React.FC<SettingsProps> = ({
     };
 
     const openSub = (next: SubPanel) => morphTo(() => setSub(next));
-    const closeSub = () => morphTo(() => setSub(null));
+    const closeSub = () => morphTo(() => setSub(prev => (prev === 'ocr' ? 'storage' : null)));
 
     // On mobile the category screen is an internal state below the `settings`
     // view, so system back must exit it before the view-level handler pops to
@@ -525,7 +553,7 @@ const Settings: React.FC<SettingsProps> = ({
         { id: 'algo', label: t('settings.group.algorithm'), icon: Gauge, hint: [t('cal.settings'), t('settings.pk_engine')].join(' · ') },
         { id: 'plans', label: t('plan.title'), icon: Clock3, hint: t('plan.hint') },
         { id: 'reminders', label: t('settings.group.reminders'), icon: CalendarDays, hint: [t('settings.reminders.liver'), t('settings.reminders.estradiol')].join(' · ') },
-        { id: 'data', label: t('settings.group.data'), icon: Database, hint: [t('export.title'), t('import.title')].join(' · ') },
+        { id: 'data', label: t('settings.group.data'), icon: Database, hint: [t('export.title'), t('import.title'), t('settings.storage.title')].join(' · ') },
         { id: 'about', label: t('settings.group.about'), icon: Info, hint: selfHostUpdate && !selfHostUpdateDismissed ? `${selfHostUpdate.version} → ${selfHostUpdate.latest}` : [t('drawer.algorithm_credits'), t('licence.title')].join(' · ') },
     ];
 
@@ -606,21 +634,6 @@ const Settings: React.FC<SettingsProps> = ({
                         </div>
                     )}
                 </>
-            )}
-
-            {ocrStatus.supported && (
-                <SegmentedListItem
-                    icon={Scan}
-                    title={t('settings.ocr.title')}
-                    subtitle={ocrStatus.installed
-                        ? `${t('settings.ocr.installed')} · ${formatBytesMb(ocrStatus.installedBytes)}`
-                        : t('settings.ocr.not_installed')}
-                    trailing={chevron}
-                    onClick={() => {
-                        setOcrStatus(getOcrModelStatus());
-                        openSub('ocr');
-                    }}
-                />
             )}
         </SegmentedList>
 
@@ -1223,6 +1236,242 @@ const Settings: React.FC<SettingsProps> = ({
         );
     };
 
+    // ── Storage Management ────────────────────────────────────────────────────
+    const renderStoragePanel = (): React.ReactNode => {
+        const ownerDisplayName = (entry: LocalStorageOwnerSummary): string => {
+            if (currentUser && entry.owner === currentUser.userId) {
+                return t('settings.storage.current_account').replace('{name}', currentUser.username);
+            }
+            if (entry.owner === 'local') {
+                return t('settings.storage.guest_local');
+            }
+            return t('settings.storage.other_account').replace('{id}', entry.owner.slice(0, 8));
+        };
+
+        const confirmClearOwner = () => {
+            if (!pendingClearOwner || storageBusy) return;
+            const target = pendingClearOwner;
+            setStorageBusy(true);
+            void clearOwnerLocalData(target.owner)
+                .finally(() => {
+                    setPendingClearOwner(null);
+                    setStorageSummary(getLocalStorageSummary(activeStorageOwner));
+                    setStorageBusy(false);
+                    if (target.owner === activeStorageOwner && typeof window !== 'undefined') {
+                        window.location.reload();
+                    }
+                });
+        };
+
+        const confirmClearCache = () => {
+            if (storageBusy) return;
+            setStorageBusy(true);
+            void clearLocalCache()
+                .finally(() => {
+                    setStorageConfirmKind(null);
+                    setStorageSummary(getLocalStorageSummary(activeStorageOwner));
+                    setStorageBusy(false);
+                });
+        };
+
+        const confirmWipeDevice = () => {
+            if (!onWipeDeviceData || storageBusy) return;
+            setStorageBusy(true);
+            void onWipeDeviceData()
+                .finally(() => {
+                    setStorageConfirmKind(null);
+                    setStorageSummary(getLocalStorageSummary(activeStorageOwner));
+                    setStorageBusy(false);
+                });
+        };
+
+        return (
+            <div className="flex flex-col gap-6">
+                <SegmentedList label={t('settings.storage.overview')}>
+                    {storageSummary.owners.map(entry => {
+                        const isActive = entry.owner === activeStorageOwner;
+                        const hasData = entry.keyCount > 0 || entry.doseCount > 0 || entry.labCount > 0;
+                        return (
+                            <SegmentedListItem
+                                key={entry.owner}
+                                icon={entry.owner === 'local' ? Database : UserCircle}
+                                leadingTone={isActive ? 'primary' : 'default'}
+                                title={ownerDisplayName(entry)}
+                                subtitle={t('settings.storage.records_desc')
+                                    .replace('{doses}', String(entry.doseCount))
+                                    .replace('{labs}', String(entry.labCount))}
+                                trailing={<span className="tabular-nums">{formatStorageSize(entry.bytes)}</span>}
+                                disabled={storageBusy || !hasData}
+                                onClick={() => setPendingClearOwner(entry)}
+                            />
+                        );
+                    })}
+                    <div className="li" style={{ cursor: 'default' }}>
+                        <span className="ic"><Icon icon={HardDrive} size={20} /></span>
+                        <div className="t">
+                            <b>{t('settings.storage.cache')}</b>
+                            <span className="s">{t('settings.storage.cache_desc')}</span>
+                        </div>
+                        <span className="r tabular-nums">{formatStorageSize(storageSummary.cacheBytes)}</span>
+                    </div>
+                    {ocrStatus.supported && (
+                        <SegmentedListItem
+                            icon={Scan}
+                            title={t('settings.ocr.title')}
+                            subtitle={ocrStatus.installed
+                                ? `${t('settings.ocr.installed')} · ${formatBytesMb(ocrStatus.installedBytes)}`
+                                : t('settings.ocr.not_installed')}
+                            trailing={chevron}
+                            onClick={() => {
+                                setOcrStatus(getOcrModelStatus());
+                                openSub('ocr');
+                            }}
+                        />
+                    )}
+                </SegmentedList>
+
+                <AdaptiveSheet
+                    open={pendingClearOwner !== null}
+                    onClose={() => { if (!storageBusy) setPendingClearOwner(null); }}
+                    title={pendingClearOwner ? ownerDisplayName(pendingClearOwner) : ''}
+                    closeLabel={t('btn.cancel')}
+                    footer={
+                        <button
+                            type="button"
+                            className="btn"
+                            disabled={storageBusy}
+                            onClick={confirmClearOwner}
+                            style={{
+                                width: '100%',
+                                height: 48,
+                                borderRadius: 24,
+                                background: 'var(--errc)',
+                                color: 'var(--err)',
+                                opacity: storageBusy ? 0.55 : 1,
+                            }}
+                        >
+                            <Icon icon={Trash2} size={18} />
+                            {t('btn.delete')}
+                        </button>
+                    }
+                >
+                    {pendingClearOwner && (
+                        <div className="flex flex-col gap-4">
+                            <SegmentedList label={ownerDisplayName(pendingClearOwner)}>
+                                <div className="li" style={{ cursor: 'default' }}>
+                                    <span className={`ic${pendingClearOwner.owner === activeStorageOwner ? ' p' : ''}`}>
+                                        <Icon icon={pendingClearOwner.owner === 'local' ? Database : UserCircle} size={20} />
+                                    </span>
+                                    <div className="t">
+                                        <b>{ownerDisplayName(pendingClearOwner)}</b>
+                                        <span className="s">
+                                            {t('settings.storage.records_desc')
+                                                .replace('{doses}', String(pendingClearOwner.doseCount))
+                                                .replace('{labs}', String(pendingClearOwner.labCount))}
+                                        </span>
+                                    </div>
+                                    <span className="r tabular-nums">{formatStorageSize(pendingClearOwner.bytes)}</span>
+                                </div>
+                            </SegmentedList>
+                            <p className="text-sm leading-relaxed" style={{ margin: 0, color: 'var(--var)' }}>
+                                {t('settings.storage.clear_owner_confirm').replace('{name}', ownerDisplayName(pendingClearOwner))}
+                            </p>
+                        </div>
+                    )}
+                </AdaptiveSheet>
+
+                <SegmentedList label={t('settings.storage.actions')}>
+                    <SegmentedListItem
+                        icon={RefreshCw}
+                        title={t('settings.storage.clear_cache')}
+                        subtitle={t('settings.storage.clear_cache_desc')}
+                        disabled={storageBusy || storageSummary.cacheKeyCount === 0}
+                        onClick={() => setStorageConfirmKind('cache')}
+                    />
+                    <SegmentedListItem
+                        icon={Trash2}
+                        title={t('drawer.clear')}
+                        subtitle={t('settings.storage.clear_events_desc')}
+                        disabled={storageBusy || !events.length}
+                        onClick={onClearAllEvents}
+                    />
+                </SegmentedList>
+
+                {onWipeDeviceData && (
+                    <button
+                        type="button"
+                        onClick={() => setStorageConfirmKind('wipe')}
+                        disabled={storageBusy || storageSummary.totalBytes === 0}
+                        className="btn danger-wide"
+                        style={{ opacity: !storageBusy && storageSummary.totalBytes > 0 ? 1 : .45 }}
+                    >
+                        <Icon icon={Trash2} size={20} />
+                        {t('settings.storage.wipe_device')}
+                    </button>
+                )}
+
+                <AdaptiveSheet
+                    open={storageConfirmKind !== null}
+                    onClose={() => { if (!storageBusy) setStorageConfirmKind(null); }}
+                    title={storageConfirmKind === 'wipe' ? t('settings.storage.wipe_device') : t('settings.storage.clear_cache')}
+                    closeLabel={t('btn.cancel')}
+                    footer={
+                        storageConfirmKind === 'wipe' ? (
+                            <button
+                                type="button"
+                                className="btn"
+                                disabled={storageBusy}
+                                onClick={confirmWipeDevice}
+                                style={{
+                                    width: '100%',
+                                    height: 48,
+                                    borderRadius: 24,
+                                    background: 'var(--errc)',
+                                    color: 'var(--err)',
+                                    opacity: storageBusy ? 0.55 : 1,
+                                }}
+                            >
+                                <Icon icon={Trash2} size={18} />
+                                {t('settings.storage.wipe_device')}
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                className="btn"
+                                disabled={storageBusy}
+                                onClick={confirmClearCache}
+                                style={{
+                                    width: '100%',
+                                    height: 48,
+                                    borderRadius: 24,
+                                    opacity: storageBusy ? 0.55 : 1,
+                                }}
+                            >
+                                <Icon icon={RefreshCw} size={18} />
+                                {t('settings.storage.clear_cache')}
+                            </button>
+                        )
+                    }
+                >
+                    {storageConfirmKind === 'wipe' ? (
+                        <div className="flex flex-col gap-3">
+                            <p className="text-sm leading-relaxed" style={{ margin: 0, color: 'var(--var)' }}>
+                                {t('settings.storage.wipe_device_confirm')}
+                            </p>
+                            <p className="text-sm leading-relaxed" style={{ margin: 0, color: 'var(--err)' }}>
+                                {t('settings.storage.wipe_device_confirm_2')}
+                            </p>
+                        </div>
+                    ) : storageConfirmKind === 'cache' ? (
+                        <p className="text-sm leading-relaxed" style={{ margin: 0, color: 'var(--var)' }}>
+                            {t('settings.storage.clear_cache_confirm')}
+                        </p>
+                    ) : null}
+                </AdaptiveSheet>
+            </div>
+        );
+    };
+
     // ── Data ──────────────────────────────────────────────────────────────────
     const renderData = (): React.ReactNode => (
         <div className="flex flex-col gap-6">
@@ -1239,20 +1488,13 @@ const Settings: React.FC<SettingsProps> = ({
                     trailing={chevron}
                     onClick={() => navTo(onNavigateToImport, 'data')}
                 />
+                <SegmentedListItem
+                    icon={HardDrive}
+                    title={t('settings.storage.title')}
+                    trailing={chevron}
+                    onClick={() => openSub('storage')}
+                />
             </SegmentedList>
-
-            {/* onClearAllEvents already asks for confirmation — the button must
-                not add a second dialog, and it stays disabled with nothing to clear. */}
-            <button
-                type="button"
-                onClick={onClearAllEvents}
-                disabled={!events.length}
-                className="btn danger-wide"
-                style={{ opacity: events.length ? 1 : .45 }}
-            >
-                <Icon icon={Trash2} size={20} />
-                {t('drawer.clear')}
-            </button>
         </div>
     );
 
@@ -1412,7 +1654,9 @@ const Settings: React.FC<SettingsProps> = ({
                 ? t('cal.settings')
                 : sub === 'ocr'
                     ? t('settings.ocr.title')
-                    : cats.find(c => c.id === cat)?.label ?? t('nav.settings');
+                    : sub === 'storage'
+                        ? t('settings.storage.title')
+                        : cats.find(c => c.id === cat)?.label ?? t('nav.settings');
 
     const paneBody: React.ReactNode = aaPane
         ? renderAaPanel()
@@ -1422,7 +1666,9 @@ const Settings: React.FC<SettingsProps> = ({
                 ? renderCalibPanel()
                 : sub === 'ocr'
                     ? renderOcrPanel()
-                    : cat === 'general'
+                    : sub === 'storage'
+                        ? renderStoragePanel()
+                        : cat === 'general'
                 ? renderGeneral()
                 : cat === 'algo'
                 ? renderAlgo()

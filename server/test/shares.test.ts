@@ -342,7 +342,7 @@ test('the access route is rate-limited, because guessing tokens is the threat', 
   resetRateLimits();
 
   const attempts = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 65; i++) {
     attempts.push(await call(base, '/api/shares/access', json({ token: `guess-${i}` })));
   }
   assert.ok(

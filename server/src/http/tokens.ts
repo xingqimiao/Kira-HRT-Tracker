@@ -17,6 +17,9 @@ export const tokensRoutes: HttpPlugin = async (app) => {
   });
   app.post('/api/tokens', { config: { access: 'session' }, ...tokenCreationInput }, async (req, res) => {
     const ctx = authorized(req);
+    if (!await AccountService.hasBoundCredentials(ctx.userId)) {
+      return fail(res, 403, 'account requires bound credentials before creating API tokens', { code: 'ACCOUNT_INCOMPLETE' });
+    }
     const body = req.body;
     const name = (body.name && body.name.length <= 64 && body.name.trim()) || 'agent';
     const token = await AccountService.mintApiToken(ctx.userId, name);

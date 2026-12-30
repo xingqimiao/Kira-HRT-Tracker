@@ -373,11 +373,11 @@ export function pruneTombstones(t: Tombstones, now: number): Tombstones {
 }
 
 function mergeTombstoneMaps(a: TombstoneMap, b: TombstoneMap): TombstoneMap {
-    const out: TombstoneMap = { ...a };
+    const out: TombstoneMap = Object.assign(Object.create(null), a);
     for (const [id, at] of Object.entries(b)) {
-        if (!(id in out) || at > out[id]) out[id] = at;
+        if (!Object.hasOwn(out, id) || at > out[id]) out[id] = at;
     }
-    return out;
+    return { ...out };
 }
 
 // --- Payload normalisation --------------------------------------------------
@@ -574,7 +574,7 @@ function mergeKind(
     for (const record of local) {
         const id = recordId(record);
         if (!id) continue;
-        const deletedAt = tombstones[id];
+        const deletedAt = Object.hasOwn(tombstones, id) ? tombstones[id] : undefined;
         if (deletedAt !== undefined && tombstoneSuppresses(deletedAt, record)) {
             // Deleted on another device, and this copy does not postdate the delete.
             if (!dropped.has(id)) {
@@ -589,7 +589,7 @@ function mergeKind(
     for (const record of remote) {
         const id = recordId(record);
         if (!id) continue;
-        const deletedAt = tombstones[id];
+        const deletedAt = Object.hasOwn(tombstones, id) ? tombstones[id] : undefined;
         if (deletedAt !== undefined && tombstoneSuppresses(deletedAt, record)) continue;
 
         const mine = out.get(id);
@@ -621,6 +621,12 @@ function mergeKind(
             out.set(id, record);
             stats.updated++;
         }
+    }
+
+    // Prune stale tombstones that were beaten by a newer surviving record so
+    // they do not linger in synced state after the revival has converged.
+    for (const id of out.keys()) {
+        if (Object.hasOwn(tombstones, id)) delete tombstones[id];
     }
 
     return [...out.values()];
@@ -807,7 +813,10 @@ export function mergeSyncStates(local: SyncState, remote: SyncState | null): Mer
         remote.appSettings, remote.appSettingsUpdatedAt,
     );
     let resolvedSettings = appSettings.value;
-    if (resolvedSettings && !resolvedSettings.hrtStartDate) {
+    // Only backfill `hrtStartDate` when the winning bag omitted the key entirely
+    // (e.g. a legacy/fresh device that never wrote it), never when the winning
+    // bag explicitly cleared it to `''`.
+    if (resolvedSettings && resolvedSettings.hrtStartDate === undefined) {
         const fallbackDate = local.appSettings?.hrtStartDate || remote.appSettings?.hrtStartDate;
         if (fallbackDate) {
             resolvedSettings = { ...resolvedSettings, hrtStartDate: fallbackDate };

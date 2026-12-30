@@ -67,6 +67,7 @@ export const AccountService = {
   // Shared audit & settings
   recordAuthEvent,
   observeDeviceTimezone: accountSettings.observeDeviceTimezone,
+  forgetDeviceTimezone: accountSettings.forgetDeviceTimezone,
   getSettings: accountSettings.getSettings,
   updateSettings: accountSettings.updateSettings,
 };

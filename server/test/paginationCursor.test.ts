@@ -117,9 +117,14 @@ test('complete export reads beyond a full page of identical timestamps', async (
   const account = await registerAccount(base);
   const ctx = await AccountService.resolveApiContext(account.token);
   assert.ok(ctx && 'recordKey' in ctx);
-  assert.ok((await RecordService.put(ctx, { id: 'seed', category: 'dose', takenAt: Date.now(), data: {} })).ok);
-  await getPool().query(`INSERT INTO records (user_id,id,taken_at,category,payload_encrypted)
-    SELECT user_id,'copy-' || n,taken_at,category,payload_encrypted FROM records CROSS JOIN generate_series(1,1000) n
-    WHERE user_id = $1 AND id = 'seed'`, [ctx.userId]);
+  const now = Date.now();
+  const batch = Array.from({ length: 1001 }, (_, n) => ({
+    id: n === 0 ? 'seed' : `copy-${n}`,
+    category: 'dose',
+    takenAt: now,
+    data: {},
+  }));
+  const wrote = await RecordService.putMany(ctx, batch);
+  assert.ok(wrote.ok);
   assert.equal((await RecordService.all(ctx, 'dose')).records.length, 1001);
 });

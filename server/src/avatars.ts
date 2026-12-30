@@ -31,7 +31,7 @@
  */
 import { readCapped } from './responseBody.ts';
 import { getPool } from './db.ts';
-import { isBlockedHost } from './urlGuard.ts';
+import { isBlockedHost, isBlockedResolvedHost } from './urlGuard.ts';
 
 /**
  * Source and ceiling, recorded because they are the two things a later reader cannot
@@ -101,6 +101,7 @@ export async function fetchAvatarImage(url: string | null): Promise<
   // interface or the link-local metadata endpoint. Redirects are refused rather than
   // followed, which closes the "public host bounces to an internal one" bypass.
   if (isBlockedHost(target.hostname)) return null;
+  if (await isBlockedResolvedHost(target.hostname)) return null;
 
   try {
     const res = await fetch(target, {

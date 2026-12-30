@@ -115,15 +115,22 @@ function oauthStart(start: typeof AccountService.startGoogleAuthorization) {
       const query = req.query;
       const link = query.purpose === 'link';
       const ctx = link ? await requireSessionCtx(req) : undefined;
+      let allowRegister = false;
       if (!link && query.intent === 'register') {
         const human = await verifyTurnstile(query.turnstile_token, ['oauth', 'register'], clientIp(req));
         if (!human.ok) return fail(res, 403, human.error);
+        allowRegister = true;
       }
+      const clientChallenge = typeof query.client_challenge === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(query.client_challenge)
+        ? query.client_challenge
+        : undefined;
       const result = await start({
         purpose: link ? 'link' : 'login',
         sessionToken: link ? bearer(req) : undefined,
         userId: ctx?.userId,
         returnUri: oauthReturnUri(query.return_uri),
+        allowRegister,
+        clientChallenge,
       });
       if (!result.ok) return fail(res, 400, result.error);
       return send(res, 200, { authorize_url: result.value.authorizeUrl });
@@ -200,7 +207,7 @@ export const authRoutes: HttpPlugin = async (app) => {
   // the old key that a compromised server might have leaked from memory. It
   // verifies a password, which puts it on the credential-guessing surface — so it
   // rides the login rate bucket, not an unbounded one.
-  app.post('/auth/keys/rotate', { config: { ipLimit: 'rotate', access: 'identity' }, ...rotationInput }, async (req, res) => {
+  app.post('/auth/keys/rotate', { config: { ipLimit: 'rotate', access: 'session' }, ...rotationInput }, async (req, res) => {
     const ctx = authorized(req);
     const { password } = req.body;
     checkAccountLimit('rotate-account', ctx.userId);
@@ -250,6 +257,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     const body = req.body;
     const result = await AccountService.completeProviderSignIn('google', body.code, {
       persistent: body.persistent === true,
+      clientVerifier: body.client_verifier ?? null,
     });
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, {
@@ -297,6 +305,7 @@ export const authRoutes: HttpPlugin = async (app) => {
     const body = req.body;
     const result = await AccountService.completeProviderSignIn('x', body.code, {
       persistent: body.persistent === true,
+      clientVerifier: body.client_verifier ?? null,
     });
     if (!result.ok) return fail(res, 400, result.error);
     return send(res, 200, {

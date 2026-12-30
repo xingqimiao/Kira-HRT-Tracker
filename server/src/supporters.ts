@@ -253,8 +253,21 @@ export async function approve(id: string): Promise<boolean> {
   return (rowCount ?? 0) > 0;
 }
 
-/** Used by the maintainer for both rejection and removing a meme transfer. */
+/** Used by the maintainer for both rejection and removing a meme transfer.
+ *  Afdian/BMC rows are soft-revoked so periodic polls never re-insert them. */
 export async function remove(id: string): Promise<boolean> {
+  const { rows } = await getPool().query<{ source: string }>(
+    'SELECT source FROM supporters WHERE id = $1',
+    [id],
+  );
+  if (!rows.length) return false;
+  if (rows[0]!.source === 'afdian' || rows[0]!.source === 'bmc') {
+    const { rowCount } = await getPool().query(
+      `UPDATE supporters SET status = 'revoked', display_name = '', approved_at = NULL WHERE id = $1`,
+      [id],
+    );
+    return (rowCount ?? 0) > 0;
+  }
   const { rowCount } = await getPool().query('DELETE FROM supporters WHERE id = $1', [id]);
   return (rowCount ?? 0) > 0;
 }
@@ -361,17 +374,71 @@ MQIDAQAB
  * base64. The concatenation order is theirs, not ours; reordering it is the one
  * way to make every genuine delivery fail.
  */
+const AFDIAN_ORDER_NO_RE = /^[A-Za-z0-9_-]{6,64}$/;
+const AFDIAN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const AFDIAN_AMOUNT_RE = /^\d+(?:\.\d{1,2})?$/;
+
 export function afdianSignatureMatches(
   fields: { outTradeNo: string; userId: string; planId: string; totalAmount: string },
   sign: string,
   publicKey = AFDIAN_PUBLIC_KEY,
 ): boolean {
   if (!sign) return false;
+  // Strict per-field format checks prevent boundary-shifting replay across the
+  // undelimited concatenation `outTradeNo + userId + planId + totalAmount`.
+  if (!AFDIAN_ORDER_NO_RE.test(fields.outTradeNo)) return false;
+  if (!AFDIAN_ID_RE.test(fields.userId)) return false;
+  if (fields.planId !== '' && !AFDIAN_ID_RE.test(fields.planId)) return false;
+  if (!AFDIAN_AMOUNT_RE.test(fields.totalAmount)) return false;
   const message = `${fields.outTradeNo}${fields.userId}${fields.planId}${fields.totalAmount}`;
   try {
     return verify('RSA-SHA256', Buffer.from(message), publicKey, Buffer.from(sign, 'base64'));
   } catch {
     return false;
+  }
+}
+
+/** Verify via Afdian's Open API that `outTradeNo` is a paid order belonging to this creator. */
+export async function verifyAfdianOrderOwnership(outTradeNo: string, expectedUserId: string): Promise<boolean> {
+  const credentials = getConfig().afdian;
+  if (!credentials || !outTradeNo) return false;
+
+  const params = JSON.stringify({ out_trade_no: outTradeNo });
+  const ts = Math.floor(Date.now() / 1000).toString();
+  const sign = createHash('md5')
+    .update(`${credentials.token}params${params}ts${ts}user_id${credentials.userId}`)
+    .digest('hex');
+  const body = new URLSearchParams({
+    user_id: credentials.userId,
+    params,
+    ts,
+    sign,
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch('https://ifdian.net/api/open/query-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    const json = (await response.json()) as {
+      ec?: number;
+      data?: { list?: Array<{ out_trade_no?: string; user_id?: string; status?: number }> };
+    };
+    if (json.ec !== 200) return false;
+    return (json.data?.list ?? []).some(
+      (order) => order?.out_trade_no === outTradeNo
+        && Number(order?.status) === 2
+        && (!expectedUserId || order?.user_id === expectedUserId),
+    );
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

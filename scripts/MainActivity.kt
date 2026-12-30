@@ -456,6 +456,7 @@ class MainActivity : TauriActivity() {
             type = mime.ifBlank { "application/octet-stream" }
             putExtra(Intent.EXTRA_TITLE, name)
           }
+          lockBridge?.markExternalFlow()
           @Suppress("DEPRECATION")
           startActivityForResult(intent, REQUEST_SAVE_FILE)
         } catch (e: Exception) {

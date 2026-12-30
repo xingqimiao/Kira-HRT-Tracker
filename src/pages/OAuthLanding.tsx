@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { CheckCircle2, AlertTriangle } from '../icons';
 import { Progress } from '../ui';
@@ -68,11 +68,11 @@ const OAuthLanding: React.FC<OAuthLandingProps> = ({
   // Exchange the one-time code exactly once. It is single-use server-side, so a
   // second invocation (StrictMode, a re-render) would fail and report an error for a
   // sign-in that in fact succeeded.
-  const [started, setStarted] = useState(false);
+  const startedRef = useRef(false);
 
   useEffect(() => {
-    if (started) return;
-    setStarted(true);
+    if (startedRef.current) return;
+    startedRef.current = true;
 
     if (params.error) {
       setPhase('failed');

@@ -7,6 +7,12 @@ import { isNativeApp } from '../utils/native/platform';
 
 export type ViewKey = 'home' | 'share' | 'history' | 'lab' | 'lab-calibration' | 'settings' | 'account' | 'pk-params' | 'settings-language' | 'settings-appearance' | 'settings-weight' | 'settings-export' | 'settings-import' | 'settings-security' | 'settings-mcp' | 'settings-licences' | 'settings-donate' | 'settings-donate-supporters';
 
+export const VIEW_ORDER: readonly ViewKey[] = ['home', 'share', 'history', 'lab', 'lab-calibration', 'settings', 'account', 'pk-params', 'settings-language', 'settings-appearance', 'settings-weight', 'settings-export', 'settings-import', 'settings-security', 'settings-mcp', 'settings-licences', 'settings-donate', 'settings-donate-supporters'];
+
+export function isViewKey(value: unknown): value is ViewKey {
+    return typeof value === 'string' && (VIEW_ORDER as readonly string[]).includes(value);
+}
+
 /** Where system back lands from each view. Sub-pages return to their parent
  *  tab; a tab returns home; home returns false so the gesture falls through to
  *  the system (predictive back-to-home). */
@@ -46,12 +52,13 @@ type HrtHistoryState = { hrtView?: ViewKey; hrtDepth?: number };
 export const useAppNavigation = (initialView: ViewKey = 'home') => {
     const { t } = useTranslation();
 
+    const safeInitialView: ViewKey = isViewKey(initialView) ? initialView : 'home';
     // --- State ---
-    const [currentView, setCurrentView] = useState<ViewKey>(initialView);
+    const [currentView, setCurrentView] = useState<ViewKey>(safeInitialView);
     const [transitionDirection, setTransitionDirection] = useState<'forward' | 'backward'>('forward');
     const mainScrollRef = useRef<HTMLDivElement>(null);
 
-    const viewOrder: ViewKey[] = ['home', 'share', 'history', 'lab', 'lab-calibration', 'settings', 'account', 'pk-params', 'settings-language', 'settings-appearance', 'settings-weight', 'settings-export', 'settings-import', 'settings-security', 'settings-mcp', 'settings-licences', 'settings-donate', 'settings-donate-supporters'];
+    const viewOrder: readonly ViewKey[] = VIEW_ORDER;
 
     // --- Browser history ---
     //
@@ -122,7 +129,7 @@ export const useAppNavigation = (initialView: ViewKey = 'home') => {
     // The APK has no history of its own: its back is Kotlin's `hrt-back`, which
     // never produces a popstate.
     useEffect(() => {
-        writeEntry(initialView, 0, true);
+        writeEntry(safeInitialView, 0, true);
         if (isNativeApp()) return;
         const onPopState = (event: PopStateEvent) => {
             const state = event.state as HrtHistoryState | null;

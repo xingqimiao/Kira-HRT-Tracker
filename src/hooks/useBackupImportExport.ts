@@ -25,6 +25,7 @@ interface UseBackupImportExportParams {
     buildExportPayload: () => any;
     countInvalidImport: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean }) => number;
     countRepairableImport: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean }) => number;
+    sanitizeImportForOverwrite: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean }) => unknown;
     mergeImportedData: (payload: unknown, opts?: { legacyAnalyteFromUnit?: boolean; mode?: ImportMode; updateExisting?: boolean }) => boolean;
     restoreToCloud: (state: SyncState) => Promise<RestoreOutcome>;
     previewRestore: (state: SyncState, mode: 'transfem' | 'transmasc') => Promise<RestorePreview | null>;
@@ -45,6 +46,7 @@ export function useBackupImportExport({
     buildExportPayload,
     countInvalidImport,
     countRepairableImport,
+    sanitizeImportForOverwrite,
     mergeImportedData,
     restoreToCloud,
     previewRestore,
@@ -60,7 +62,7 @@ export function useBackupImportExport({
     ): Promise<boolean> => {
         const { payload, gelProducts, skipped } = convertForeignPayload(parsed, source ?? 'kira');
         const versioned = payload as { version?: unknown; meta?: { version?: unknown } } | null;
-        if (Number(versioned?.version) > 1 || Number(versioned?.meta?.version) > 3) {
+        if (Number(versioned?.version) > 3 || Number(versioned?.meta?.version) > 3) {
             showDialog('alert', t('account.merge_failed'));
             return false;
         }
@@ -75,17 +77,6 @@ export function useBackupImportExport({
             return false;
         }
         const existingProducts = readGelProducts();
-        if (newGelProducts.length) {
-            try {
-                await writeGelProductsDurably([...existingProducts, ...newGelProducts]);
-                if (JSON.stringify(readGelProducts()) !== JSON.stringify([...existingProducts, ...newGelProducts])) {
-                    throw new Error('gel catalog changed during import');
-                }
-            } catch {
-                showDialog('alert', t('account.merge_failed'));
-                return false;
-            }
-        }
         const notifySkipped = () => {
             const count = (skipped.doses ?? 0) + (skipped.labs ?? 0);
             if (count > 0 && skipped.reasons && skipped.reasons.length > 0) {
@@ -95,9 +86,26 @@ export function useBackupImportExport({
             }
         };
         if (opts?.mode === 'overwrite') {
-            const whole = opts.legacyAnalyteFromUnit ? applyLegacyAnalyteToPayload(payload) : payload;
-            const outcome = await restoreToCloud(normalizeSyncState(whole));
+            const legacyApplied = opts.legacyAnalyteFromUnit ? applyLegacyAnalyteToPayload(payload) : payload;
+            const sanitized = sanitizeImportForOverwrite(legacyApplied, opts);
+            const mergedGelProducts = newGelProducts.length ? [...existingProducts, ...newGelProducts] : existingProducts;
+            const withGel = (sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized) && newGelProducts.length)
+                ? {
+                    ...(sanitized as Record<string, any>),
+                    appState: {
+                        ...((sanitized as Record<string, any>).appState ?? {}),
+                        settings: {
+                            ...(((sanitized as Record<string, any>).appState?.settings) ?? {}),
+                            gelProducts: mergedGelProducts,
+                        },
+                    },
+                }
+                : sanitized;
+            const outcome = await restoreToCloud(normalizeSyncState(withGel));
             if (outcome.ok) {
+                if (newGelProducts.length) {
+                    await writeGelProductsDurably(mergedGelProducts).catch(() => undefined);
+                }
                 showDialog('alert', t('import.overwrite_success'));
                 notifySkipped();
                 return true;
@@ -108,6 +116,17 @@ export function useBackupImportExport({
                         : 'import.overwrite_failed',
             ));
             return false;
+        }
+        if (newGelProducts.length) {
+            try {
+                await writeGelProductsDurably([...existingProducts, ...newGelProducts]);
+                if (JSON.stringify(readGelProducts()) !== JSON.stringify([...existingProducts, ...newGelProducts])) {
+                    throw new Error('gel catalog changed during import');
+                }
+            } catch {
+                showDialog('alert', t('account.merge_failed'));
+                return false;
+            }
         }
         const ok = mergeImportedData(payload, opts);
         if (!ok && newGelProducts.length) {

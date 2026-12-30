@@ -51,7 +51,7 @@ async function contextFor(req: FastifyRequest): Promise<AuthContext | null> {
   // Where a live unlock is last seen. The session store cannot see requests, and this is
   // the single point every authenticated REST call passes through; a durable `hrt_` agent
   // token is not a session, and `touchSession` ignores it for exactly that reason.
-  if (token.startsWith('ks_')) await touchSession(token, requestDevice(req));
+  if (token.startsWith('ks_')) await touchSession(token, requestDevice(req)).catch(() => undefined);
   return { ...ctx, restoreGeneration: restoreGeneration(req) };
 }
 

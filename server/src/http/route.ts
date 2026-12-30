@@ -11,8 +11,9 @@ interface HttpTypes extends FastifyTypeProvider {
 export type HttpPlugin = FastifyPluginAsync<Record<never, never>, RawServerDefault, HttpTypes>;
 
 // Preserve the existing 404 on path mismatch before authentication.
-export const uuidParam = ':id(^[0-9a-f-]{36}$)';
-export const uuidParams = Type.Object({ id: Type.String({ pattern: '^[0-9a-f-]{36}$' }) });
+const UUID_RE = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+export const uuidParam = `:id(${UUID_RE})`;
+export const uuidParams = Type.Object({ id: Type.String({ pattern: UUID_RE }) });
 export const recordParams = Type.Object({ id: Type.String({ minLength: 1, maxLength: 200 }) });
 export const providerParams = Type.Object({ provider: Type.Union([Type.Literal('google'), Type.Literal('x')]) });
 

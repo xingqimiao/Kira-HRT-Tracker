@@ -182,6 +182,9 @@ function readContainer(bytes: Uint8Array): Container {
         throw new FeatherlineError(`unsupported container version ${version}`);
     }
 
+    const fixed = version === 3 ? HEADER_FIXED_V3 : HEADER_FIXED_V2;
+    if (bytes.length <= fixed) throw new FeatherlineError('truncated container');
+
     if (version === 3) {
         // int64 big-endian. Read as two 32-bit halves: BigInt-free and safe here
         // because the writer caps the value far below 2^53.
@@ -208,7 +211,6 @@ function readContainer(bytes: Uint8Array): Container {
     const nonceLength = bytes[at++];
     if (saltLength < 1 || nonceLength < 1) throw new FeatherlineError('invalid salt or nonce length');
 
-    const fixed = version === 3 ? HEADER_FIXED_V3 : HEADER_FIXED_V2;
     const headerLength = fixed + saltLength + nonceLength;
     if (bytes.length <= headerLength) throw new FeatherlineError('truncated container');
 
@@ -289,6 +291,7 @@ export async function decryptFeatherline(bytes: Uint8Array, password: string): P
         const recoverySlots = slots.filter((s: any) =>
             s && typeof s === 'object' && s.type === 'recovery' && typeof s.wrapped === 'string');
         if (recoverySlots.length === 0) throw new FeatherlineError('v4 backup has no recovery slot');
+        if (recoverySlots.length > 8) throw new FeatherlineError('v4 backup has too many recovery slots');
         let mkBytes: Uint8Array | null = null;
         let lastErr: unknown = null;
         for (const slot of recoverySlots) {

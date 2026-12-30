@@ -54,8 +54,9 @@ test('JSON validation preserves authentication order and public error envelopes'
     }
 });
 
-test('HTTP ingress enforces identity boundaries and consistently reports oversized bodies', async () => {
+test('HTTP ingress enforces identity boundaries and consistently reports oversized bodies', async t => {
     configureIngress();
+    t.mock.method(AccountService, 'resolveApiContext', async () => null);
     const app = await startServer(0, '127.0.0.1');
     const server = app.server;
     const address = server.address();
@@ -91,7 +92,7 @@ test('HTTP ingress enforces identity boundaries and consistently reports oversiz
         for (const status of [401, 401, 429]) {
             const response = await fetch(base + '/auth/keys/rotate', {
                 method: 'POST',
-                headers: { authorization: `Bearer invalid-${status}-${Math.random()}` },
+                headers: { authorization: `Bearer ks_invalid-${status}-${Math.random()}` },
             });
             assert.equal(response.status, status);
             await response.text();
@@ -126,7 +127,7 @@ test('session-only routes refuse agent credentials before resolving a key or rea
     const app = createApp();
     t.after(() => app.close());
     const resolve = t.mock.method(AccountService, 'resolveApiContext', async () => null);
-    for (const url of ['/auth/password', '/auth/account/delete', '/auth/sessions/revoke',
+    for (const url of ['/auth/password', '/auth/keys/rotate', '/auth/account/delete', '/auth/sessions/revoke',
         '/api/settings/device-timezone', '/api/tokens', '/auth/oauth/google/unlink']) {
         const response = await app.inject({
             method: 'POST', url, headers: { authorization: 'Bearer hrt_test' }, payload: '{',
@@ -191,7 +192,7 @@ test('rotation charges IP before authentication and account after body validatio
     }));
     const attempt = (ip: string, payload = '{"password":"invalid-test"}') => app.inject({
         method: 'POST', url: '/auth/keys/rotate', remoteAddress: ip,
-        headers: { authorization: 'Bearer hrt_example' }, payload,
+        headers: { authorization: 'Bearer ks_example' }, payload,
     });
     assert.equal((await attempt('192.0.2.1', '{')).statusCode, 400);
     assert.equal((await attempt('192.0.2.1')).statusCode, 400);
@@ -264,7 +265,7 @@ test('IP budget stops credential lookup before parsing a rotation body', async t
     for (const status of [401, 401, 429]) {
         const response = await app.inject({
             method: 'POST', url: '/auth/keys/rotate', payload: '{',
-            headers: { authorization: 'Bearer hrt_test' },
+            headers: { authorization: 'Bearer ks_test' },
         });
         assert.equal(response.statusCode, status);
     }
@@ -306,7 +307,7 @@ test('every registered route declares access control or belongs to the audited p
         'GET /auth/x/start',
         'GET /auth/x/callback',
         'POST /auth/x/exchange',
-        'GET /auth/avatar/:id(^[0-9a-f-]{36}$)',
+        'GET /auth/avatar/:id(^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)',
         'POST /api/shares/access',
         'GET /api/supporters',
         'POST /api/supporters/apply',

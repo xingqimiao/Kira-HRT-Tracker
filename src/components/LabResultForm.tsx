@@ -258,9 +258,9 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
 
     const canSave = resultToEdit
         ? (resultToEdit.monitoringOnly
-            ? (!!prlValue || !!altValue || !!astValue || !!kValue)
+            ? (!!lhValue || !!fshValue || !!prlValue || !!altValue || !!astValue || !!kValue)
             : !!editValue)
-        : (!!e2Value || !!tValue || !!prlValue || !!altValue || !!astValue || !!kValue);
+        : (!!e2Value || !!tValue || !!lhValue || !!fshValue || !!prlValue || !!altValue || !!astValue || !!kValue);
     // Editing a record whose type was never established: the unit is the only
     // evidence there is, and saving the form without it would quietly rewrite a
     // testosterone reading (ng/dl) as E2. An explicit E2 still wins.

@@ -114,7 +114,8 @@ test('mounted plugins distinguish unsupported methods and unmatched identifiers'
     ['GET', '/auth/avatar/bad-id', 404],
     ['DELETE', '/api/tokens/bad-id', 404],
     ['DELETE', '/api/shares/bad-id', 404],
-    ['DELETE', '/api/shares/' + 'a'.repeat(36), 401],
+    ['DELETE', '/api/shares/' + 'a'.repeat(36), 404],
+    ['DELETE', '/api/shares/00000000-0000-0000-0000-000000000000', 401],
     ['GET', '/api/shares/live', 404],
     ['PUT', '/api/shares/live', 401],
   ] as const) {

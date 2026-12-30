@@ -20,6 +20,7 @@ import { get as secureGet, set as secureSet, remove as secureRemove } from './se
  */
 import type { AppSettings } from './backup/syncMerge';
 import { readGelProducts, writeGelProducts } from './gelProducts';
+import { syncTimestamp } from './syncClock';
 
 /** Fired after `apply` so each owner can adopt its own key. */
 export const APP_SETTINGS_EVENT = 'app-settings-applied';
@@ -114,7 +115,7 @@ export function appSettingsStamp(): number {
  * quietly revert the edit.
  */
 export function touchAppSettings(): void {
-    secureSet(STAMP_KEY, String(Date.now()));
+    secureSet(STAMP_KEY, String(syncTimestamp()));
 }
 
 /** Collect the values currently on this device. Missing keys are simply absent. */
@@ -138,7 +139,7 @@ export function readAppSettings(): AppSettings {
     if (lastKnown === null) lastKnown = bag;
     else if (!sameBag(bag, lastKnown)) {
         lastKnown = bag;
-        secureSet(STAMP_KEY, String(Date.now()));
+        secureSet(STAMP_KEY, String(syncTimestamp()));
     }
     return bag;
 }

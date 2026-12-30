@@ -54,56 +54,38 @@ function serialise(payload: unknown): Buffer {
  * the value, not a convention to be remembered.
  */
 export const DEK_SEALED_PREFIX = 'v2:';
+export const DEK_SEALED_PREFIX_V3 = 'v3:';
 
-/**
- * Seal one account's payload under its DEK.
- *
- * The tag marks the row as the account's own, which is what `openPayload` requires.
- */
-export function sealPayload(payload: unknown, dekKey: Buffer): string {
+export function recordPayloadAad(meta: { userId: string; id: string; category: string; takenAt: number }): Buffer {
+    return Buffer.from(JSON.stringify([DEK_SEALED_PREFIX_V3, meta.userId, meta.id, meta.category, Math.trunc(meta.takenAt)]), 'utf8');
+}
+
+export function sealPayload(payload: unknown, dekKey: Buffer, aad?: Buffer): string {
+    if (aad) return DEK_SEALED_PREFIX_V3 + encryptPayload(payload, dekKey, aad);
     return DEK_SEALED_PREFIX + encryptPayload(payload, dekKey);
 }
 
-/**
- * Open one account's payload.
- *
- * The row must carry the `v2:` tag and open under the DEK the caller resolved for that
- * account, so it is useless to anyone holding a *different* account's key. A row with
- * no tag is refused rather than guessed at: the only untagged rows this service ever
- * wrote were sealed under the retired deployment-wide key, which no longer exists, so
- * reading one as if it were DEK-sealed would produce an authentication failure at best
- * and a mis-attributed record at worst.
- */
-export function openPayload(sealed: string, dekKey: Buffer): unknown {
+export function openPayload(sealed: string, dekKey: Buffer, aad?: Buffer): unknown {
+    if (sealed.startsWith(DEK_SEALED_PREFIX_V3)) {
+        if (!aad) throw new Error('v3 sealed payload requires AAD metadata');
+        return decryptPayload(sealed.slice(DEK_SEALED_PREFIX_V3.length), dekKey, aad);
+    }
     if (!sealed.startsWith(DEK_SEALED_PREFIX)) {
         throw new Error('row has no per-account seal tag; it predates per-account keys and cannot be read');
     }
     return decryptPayload(sealed.slice(DEK_SEALED_PREFIX.length), dekKey);
 }
 
-/**
- * Seal one record's payload.
- *
- * A fresh random IV per call, never derived and never reused: reusing a nonce under
- * one key breaks GCM's confidentiality *and* its authentication, and it would also
- * make two identical records visibly identical in the column.
- */
-export function encryptPayload(payload: unknown, key: Buffer): string {
+export function encryptPayload(payload: unknown, key: Buffer, aad?: Buffer): string {
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
+    if (aad) cipher.setAAD(aad);
     const ciphertext = Buffer.concat([cipher.update(serialise(payload)), cipher.final()]);
     const tag = cipher.getAuthTag();
     return `${iv.toString('base64')}:${tag.toString('base64')}:${ciphertext.toString('base64')}`;
 }
 
-/**
- * Open one record's payload.
- *
- * Throws if the tag does not verify or the key is wrong. Callers must treat a throw as
- * "this row is unreadable", not as "this row is empty" — the two need different
- * answers, and only one of them is safe to show a user.
- */
-export function decryptPayload(sealed: string, key: Buffer): unknown {
+export function decryptPayload(sealed: string, key: Buffer, aad?: Buffer): unknown {
     if (typeof sealed !== 'string') {
         throw new Error('sealed payload must be a string');
     }
@@ -129,21 +111,21 @@ export function decryptPayload(sealed: string, key: Buffer): unknown {
     }
 
     const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    if (aad) decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return JSON.parse(plain.toString('utf8'));
 }
 
-/**
- * Whether a string looks like a sealed payload, without attempting to open it.
- *
- * Lengths are checked, not just the three-part shape: a truncated or hand-edited value
- * should be reported as malformed by whatever is diagnosing the row, rather than being
- * handed to `decryptPayload` and surfacing as a generic authentication failure.
- */
 export function isEncryptedPayload(value: unknown): value is string {
-    if (typeof value !== 'string' || !value.startsWith(DEK_SEALED_PREFIX)) return false;
-    const body = value.slice(DEK_SEALED_PREFIX.length);
+    if (typeof value !== 'string') return false;
+    const prefix = value.startsWith(DEK_SEALED_PREFIX_V3)
+        ? DEK_SEALED_PREFIX_V3
+        : value.startsWith(DEK_SEALED_PREFIX)
+            ? DEK_SEALED_PREFIX
+            : null;
+    if (!prefix) return false;
+    const body = value.slice(prefix.length);
     const parts = body.split(':');
     if (parts.length !== 3) return false;
     return Buffer.from(parts[0], 'base64').length === IV_BYTES

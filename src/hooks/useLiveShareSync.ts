@@ -5,6 +5,7 @@ import { LIVE_SHARES_CHANGED_EVENT, ShareApiError, sharingService } from '../ser
 
 interface LiveShareSyncOptions {
     authToken: string | null;
+    ready?: boolean;
     mode: HRTMode;
     events: DoseEvent[];
     simulation: SimulationResult | null;
@@ -22,6 +23,7 @@ interface LiveShareSyncOptions {
  */
 export const useLiveShareSync = ({
     authToken,
+    ready = true,
     mode,
     events,
     simulation,
@@ -32,7 +34,7 @@ export const useLiveShareSync = ({
     const [refreshTick, setRefreshTick] = useState(0);
     const baselineSnapshotRef = useRef<ReturnType<typeof buildSharedDosageSnapshot> | null>(null);
     const pendingSnapshotRef = useRef<ReturnType<typeof buildSharedDosageSnapshot> | null>(null);
-    const dataReady = events.length === 0 || simulation !== null;
+    const dataReady = ready && (events.length === 0 || simulation !== null);
 
     const snapshot = useMemo(
         () => buildSharedDosageSnapshot({ mode, events, simulation, calibrationFn, offsetFn: calibrationOffsetFn }),

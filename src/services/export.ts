@@ -49,8 +49,20 @@ interface ExportData {
     t: (key: string) => string;
 }
 
+const formatExportTimestamp = (timeH: number): string => {
+    const d = new Date(timeH * 3600000);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const csvEscape = (cell: unknown): string => {
+    const str = String(cell ?? '');
+    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+};
+
 export const exportToCSV = (data: ExportData): string => {
-    const { events, labResults, lang, t } = data;
+    const { events, labResults, t } = data;
     const rows = [];
 
     // Header
@@ -65,7 +77,7 @@ export const exportToCSV = (data: ExportData): string => {
 
     // Events
     events.forEach(e => {
-        const date = formatDate(new Date(e.timeH * 3600000), lang);
+        const date = formatExportTimestamp(e.timeH);
         rows.push([
             t('export.val.dose'),
             date,
@@ -79,7 +91,7 @@ export const exportToCSV = (data: ExportData): string => {
     // Labs. A result may carry an E2/T reading, monitoring bloods, or both, so each
     // analyte gets its own row rather than being folded into one line.
     labResults.forEach(l => {
-        const date = formatDate(new Date(l.timeH * 3600000), lang);
+        const date = formatExportTimestamp(l.timeH);
         if (!isMonitoringOnlyLab(l)) {
             rows.push([
                 t('export.val.lab'),
@@ -102,7 +114,7 @@ export const exportToCSV = (data: ExportData): string => {
         }
     });
 
-    return rows.map(r => r.join(',')).join('\n');
+    return rows.map(r => r.map(csvEscape).join(',')).join('\n');
 };
 
 const sortByDateDescending = <T extends { timeH: number }>(items: T[]): T[] =>
@@ -133,7 +145,7 @@ export const buildPDFDocument = (data: ExportData, generatedAt = new Date()) => 
     doc.text(tSafe('export.pdf.history'), 14, 45);
 
     const eventRows = sortByDateDescending(events).map(e => [
-        formatDate(new Date(e.timeH * 3600000), safeLang as Lang),
+        formatExportTimestamp(e.timeH),
         `${e.doseMG} mg`,
         e.route,
         e.ester
@@ -153,7 +165,7 @@ export const buildPDFDocument = (data: ExportData, generatedAt = new Date()) => 
     doc.text(tSafe('export.pdf.labs'), 14, finalY + 15);
 
     const labRows = labResults.flatMap(l => {
-        const date = formatDate(new Date(l.timeH * 3600000), safeLang as Lang);
+        const date = formatExportTimestamp(l.timeH);
         const rows: string[][] = [];
         if (!isMonitoringOnlyLab(l)) rows.push([date, getLabTestLabel(l), `${l.concValue} ${l.unit}`]);
         for (const mv of monitoringValues(l)) {

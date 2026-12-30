@@ -14,7 +14,7 @@ export const recordQuery = Type.Object({
 });
 
 export const oauthStartQuery = Type.Object({
-  purpose: text, intent: text, turnstile_token: text, return_uri: text,
+  purpose: text, intent: text, turnstile_token: text, return_uri: text, client_challenge: text,
 });
 export const oauthCallbackQuery = Type.Object({ state: text, code: text, error: text });
 export const avatarQuery = Type.Object({ p: text });

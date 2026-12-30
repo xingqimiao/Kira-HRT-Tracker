@@ -21,6 +21,7 @@ import {
   remove as removeSupporter,
   rename as renameSupporter,
   resolveAfdianSponsorName,
+  verifyAfdianOrderOwnership,
 } from '../supporters.ts';
 import type { ApiCode } from '../types.ts';
 import { verifyTurnstile } from '../turnstile.ts';
@@ -238,9 +239,21 @@ export const supportersRoutes: HttpPlugin = async (app) => {
       planId: String(order.plan_id ?? ''),
       totalAmount: String(order.total_amount ?? ''),
     };
-    const publicKey = getConfig().afdianPublicKey ?? undefined;
+    const config = getConfig();
+    const publicKey = config.afdianPublicKey ?? undefined;
+    // Disable the shared-key webhook unless Open API credentials (or a test key) are configured.
+    if (!config.afdian && !publicKey) {
+      return send(res, 200, { ec: 200, em: '' });
+    }
     if (!fields.outTradeNo || !afdianSignatureMatches(fields, String(data.sign ?? ''), publicKey)) {
       return send(res, 200, { ec: 400005, em: 'sign validation failed' });
+    }
+
+    // When Open API credentials are configured, confirm via query-order that this
+    // order actually belongs to this creator (AFDIAN_PUBLIC_KEY is platform-wide).
+    if (config.afdian) {
+      const owned = await verifyAfdianOrderOwnership(fields.outTradeNo, fields.userId);
+      if (!owned) return send(res, 200, { ec: 400005, em: 'order ownership verification failed' });
     }
 
     // The order has a user id, not a name. When the Open API is configured this

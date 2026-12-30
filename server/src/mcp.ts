@@ -214,7 +214,12 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
   ): Promise<{ value: T } | { error: string }> {
     const ctx = await resolveContext();
     if (!ctx) return { error: NO_CREDENTIAL };
-    if ('denied' in ctx) return { error: NOT_UNLOCKED };
+    if ('denied' in ctx) {
+      if (ctx.denied === 'account_incomplete') {
+        return { error: 'Account setup is incomplete: bind a username and password in the web app before using record tools.' };
+      }
+      return { error: NOT_UNLOCKED };
+    }
     return { value: await fn(ctx) };
   }
 
@@ -262,7 +267,7 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
       const cursor = pagingCursor(before, before_id);
       if (!cursor.ok) return toolError(cursor.error);
       const cutoffH = Date.now() / 3_600_000 - MCP_RECENT_DAYS * 24;
-      if (cursor.value !== undefined && cursor.value < cutoffH) return toolResult([]);
+      if (cursor.value !== undefined && cursor.value / 3_600_000 < cutoffH) return toolResult([]);
       const r = await withContext(async (ctx) => ({ entries: await TimelineService.get(ctx, { limit, before: cursor.value, beforeId: cursor.id }), describeTime: await timeFields(ctx) }));
       if ('error' in r) return toolError(r.error);
       return toolResult(
@@ -304,7 +309,7 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
       const cursor = pagingCursor(before, before_id);
       if (!cursor.ok) return toolError(cursor.error);
       const cutoffH = Date.now() / 3_600_000 - MCP_RECENT_DAYS * 24;
-      if (cursor.value !== undefined && cursor.value < cutoffH) return toolResult([]);
+      if (cursor.value !== undefined && cursor.value / 3_600_000 < cutoffH) return toolResult([]);
       const r = await withContext(async (ctx) => ({ ...await MedicationService.list(ctx, { limit, before: cursor.value, beforeId: cursor.id }), describeTime: await timeFields(ctx) }));
       if ('error' in r) return toolError(r.error);
       return toolResult(
@@ -997,11 +1002,13 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
     },
     async ({ password, expires_in_hours, live, limit }) => {
       const r = await withContext(async (ctx) => {
+        const { hrtMode } = await AccountService.getSettings(ctx);
+        const activeMode = hrtMode === 'transmasc' ? 'transmasc' : 'transfem';
+        const cutoffMs = Date.now() - MCP_RECENT_DAYS * 24 * 3_600_000;
         const events = await TimelineService.get(ctx, { limit: limit ?? 100 });
-        // Only doses. A share is a dosage record by design; the exclusion list on the
-        // server is the real guarantee, and this avoids constructing what it would refuse.
+        // Only recent doses from the active HRT mode (enforcing the 7-day MCP exposure cap).
         const doses = events
-          .filter((e) => e.kind === 'dose')
+          .filter((e) => e.kind === 'dose' && e.id.startsWith(`dose:${activeMode}:`) && Date.parse(e.at) >= cutoffMs)
           .map((e) => ({
             id: e.id,
             ester: (e as { event: { ester: unknown } }).event.ester,
@@ -1010,15 +1017,10 @@ export function buildServer(resolveContext: ContextResolver): McpServer {
             at: e.at,
           }));
 
-        // The account's own mode, not a field on the context — AuthContext has no
-        // `mode`, so this used to be transfem for everyone, and a transmasc account's
-        // *live* link then never matched the app's refresh filter
-        // (`useLiveShareSync` compares it against the local mode).
-        const { hrtMode } = await AccountService.getSettings(ctx);
         return await ShareService.create(ctx.userId, {
           snapshot: {
             version: 1,
-            mode: hrtMode === 'transmasc' ? 'transmasc' : 'transfem',
+            mode: activeMode,
             timezone: 'UTC',
             createdAt: Date.now(),
             events: doses,
@@ -1112,6 +1114,9 @@ export function makeBearerResolver(getToken: () => string | undefined, getRestor
     if (!token) return null;
     const ctx = await AccountService.resolveApiContext(token);
     if (!ctx || 'denied' in ctx) return ctx;
+    if (!await AccountService.hasBoundCredentials(ctx.userId)) {
+      return { denied: 'account_incomplete' };
+    }
     // An agent is a live session, not a replayed device cache: it stays writable after a
     // restore even though it cannot carry the epoch header (see `AuthContext.trustedActor`).
     return { ...ctx, restoreGeneration: getRestoreGeneration?.(), trustedActor: true };

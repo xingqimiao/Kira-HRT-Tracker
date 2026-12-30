@@ -327,6 +327,8 @@ ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS provider varchar(32) NOT NULL 
 ALTER TABLE oauth_states ALTER COLUMN code_verifier DROP NOT NULL;
 ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS return_uri text;
 ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS link_session_hash text;
+ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS allow_register boolean NOT NULL DEFAULT false;
+ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS client_challenge text;
 
 -- ---------------------------------------------------------------------------
 -- Health records — encrypted at rest

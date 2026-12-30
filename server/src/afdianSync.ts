@@ -110,6 +110,7 @@ export async function syncAfdianSponsors(): Promise<{ imported: number; skipped:
     }
 
     const sinceSeconds = Math.floor(state.rows[0].since.getTime() / 1000);
+    let maxLastPay = sinceSeconds;
     let imported = 0;
     let skipped = 0;
 
@@ -125,17 +126,27 @@ export async function syncAfdianSponsors(): Promise<{ imported: number; skipped:
           skipped += 1;
           continue;
         }
+        if (lastPay > maxLastPay) maxLastPay = lastPay;
+        // Only update display_name for active approved rows; soft-revoked rows are never resurrected.
         const { rowCount } = await pool.query(
           `INSERT INTO supporters (display_name, source, status, afdian_user_id, approved_at)
            VALUES ($1, 'afdian', 'approved', $2, now())
            ON CONFLICT (afdian_user_id) DO UPDATE
-             SET display_name = EXCLUDED.display_name`,
+             SET display_name = EXCLUDED.display_name
+             WHERE supporters.status = 'approved'`,
           [name, userId],
         );
         if (rowCount) imported += 1;
       }
       const totalPages = Number(response.data?.total_page ?? 1);
       if (page >= totalPages) break;
+    }
+
+    if (maxLastPay > sinceSeconds) {
+      await pool.query(
+        `UPDATE supporter_sync_state SET since = to_timestamp($1) WHERE source = 'afdian'`,
+        [maxLastPay],
+      );
     }
 
     return { imported, skipped };

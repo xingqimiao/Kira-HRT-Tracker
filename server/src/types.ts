@@ -39,7 +39,7 @@ export interface AuthContext {
  * the user's own credentials are the only thing that opens it.
  */
 export interface ContextDenial {
-  denied: 'locked';
+  denied: 'locked' | 'account_incomplete';
 }
 
 /**

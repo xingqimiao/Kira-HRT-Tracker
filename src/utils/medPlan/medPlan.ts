@@ -7,6 +7,7 @@ import {
     type MedPlanState,
 } from '../../../shared/medPlan.ts';
 import { get as secureGet, set as secureSet, remove as secureRemove } from '../security/secureStore.ts';
+import { syncTimestamp } from '../syncClock.ts';
 
 export * from '../../../shared/medPlan.ts';
 
@@ -50,7 +51,7 @@ export function readMedPlanState(): MedPlanState {
 
 export const MED_PLAN_CHANGED_EVENT = 'hrt-med-plan-changed';
 
-export function writeMedPlans(plans: MedPlan[], at: number = Date.now(), clearedAt: number = 0): void {
+export function writeMedPlans(plans: MedPlan[], at: number = syncTimestamp(), clearedAt: number = 0): void {
     const next = sanitizeMedPlans(plans);
     const serialized = JSON.stringify(next);
     const cleared = next.length > 0 ? 0 : (clearedAt > 0 ? clearedAt : 0);

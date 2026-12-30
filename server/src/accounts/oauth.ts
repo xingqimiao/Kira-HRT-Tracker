@@ -49,6 +49,8 @@ export async function startXAuthorization(opts: {
   userId?: string;
   sessionToken?: string;
   returnUri?: string;
+  allowRegister?: boolean;
+  clientChallenge?: string;
 }): Promise<Result<{ authorizeUrl: string; state: string }>> {
   const config = getConfig().x;
   if (!isXConfigured(config)) {
@@ -62,10 +64,11 @@ export async function startXAuthorization(opts: {
   const codeVerifier = generateCodeVerifier();
   await getPool().query(`DELETE FROM oauth_states WHERE expires_at <= now()`);
   await getPool().query(
-    `INSERT INTO oauth_states (state, code_verifier, purpose, user_id, expires_at, return_uri, link_session_hash)
-     VALUES ($1, $2, $3, $4, now() + ($5 || ' milliseconds')::interval, $6, $7)`,
+    `INSERT INTO oauth_states (state, code_verifier, purpose, user_id, expires_at, return_uri, link_session_hash, allow_register, client_challenge)
+     VALUES ($1, $2, $3, $4, now() + ($5 || ' milliseconds')::interval, $6, $7, $8, $9)`,
     [state, codeVerifier, opts.purpose, opts.userId ?? null, String(OAUTH_STATE_TTL_MS), opts.returnUri ?? null,
-     opts.sessionToken ? createHash('sha256').update(opts.sessionToken).digest('hex') : null],
+     opts.sessionToken ? createHash('sha256').update(opts.sessionToken).digest('hex') : null,
+     Boolean(opts.allowRegister), opts.clientChallenge ?? null],
   );
 
   return {
@@ -91,31 +94,47 @@ export async function createAccountFromOAuth(
     const userId = randomUUID();
     const { metadata } = await createPasswordlessKeyMaterial(userId);
     try {
-      const { rows } = await getPool().query<AccountRow>(
-        `INSERT INTO users (id, username, display_name, wrapped_dek, encryption_metadata,
-                            failed_unlocks)
-         VALUES ($1, $2, $3, NULL, $4, 0)
-         RETURNING id, username, display_name, password_hash, password_set_at, wrapped_dek,
-                   failed_unlocks, locked_until`,
-        [userId, candidate, profile.displayName ?? profile.handle, JSON.stringify(metadata)],
-      );
-      const user = rows[0];
-      await getPool().query(
-        `INSERT INTO oauth_accounts
-           (user_id, provider, provider_user_id, handle, avatar_url,
-            avatar_image, avatar_content_type, avatar_fetched_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7,
-                 CASE WHEN $6::bytea IS NULL THEN NULL ELSE now() END)`,
-        [
-          user.id, provider, profile.id, profile.handle, profile.avatarUrl,
-          profile.avatarImage ?? null, profile.avatarContentType ?? null,
-        ],
-      );
-      await settings.upsert(user.id, { hrtMode: 'transfem' }).catch(() => undefined);
+      const user = await withTransaction(async (client) => {
+        const { rows } = await client.query<AccountRow>(
+          `INSERT INTO users (id, username, display_name, wrapped_dek, encryption_metadata,
+                              failed_unlocks)
+           VALUES ($1, $2, $3, NULL, $4, 0)
+           RETURNING id, username, display_name, password_hash, password_set_at, wrapped_dek,
+                     failed_unlocks, locked_until`,
+          [userId, candidate, profile.displayName ?? profile.handle, JSON.stringify(metadata)],
+        );
+        const created = rows[0];
+        await client.query(
+          `INSERT INTO oauth_accounts
+             (user_id, provider, provider_user_id, handle, avatar_url,
+              avatar_image, avatar_content_type, avatar_fetched_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7,
+                   CASE WHEN $6::bytea IS NULL THEN NULL ELSE now() END)`,
+          [
+            created.id, provider, profile.id, profile.handle, profile.avatarUrl,
+            profile.avatarImage ?? null, profile.avatarContentType ?? null,
+          ],
+        );
+        await settings.upsert(created.id, { hrtMode: 'transfem' }, client).catch(() => undefined);
+        return created;
+      });
       await recordAuthEvent(user.id, `${provider}_account_created`);
       return { ok: true, value: user };
     } catch (error) {
-      if ((error as { code?: string }).code === '23505') continue;
+      const pgErr = error as { code?: string; constraint?: string };
+      if (pgErr.code === '23505') {
+        if (pgErr.constraint && pgErr.constraint.includes('oauth')) {
+          const linked = await getPool().query<{ user_id: string }>(
+            `SELECT user_id FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2`,
+            [provider, profile.id],
+          );
+          if (linked.rows.length > 0) {
+            const existing = await loadUser({ id: linked.rows[0].user_id });
+            if (existing) return { ok: true, value: existing };
+          }
+        }
+        continue;
+      }
       throw error;
     }
   }
@@ -150,10 +169,11 @@ export async function completeXCallback(query: {
     purpose: 'login' | 'link';
     user_id: string | null;
     return_uri: string | null; link_session_hash: string | null;
+    allow_register: boolean; client_challenge: string | null;
   }>(
     `UPDATE oauth_states SET consumed_at = now()
       WHERE state = $1 AND provider = 'x' AND consumed_at IS NULL AND expires_at > now()
-      RETURNING code_verifier, purpose, user_id, return_uri, link_session_hash`,
+      RETURNING code_verifier, purpose, user_id, return_uri, link_session_hash, allow_register, client_challenge`,
     [query.state],
   );
   if (rows.length === 0) {
@@ -183,20 +203,27 @@ export async function completeXCallback(query: {
       }
       return { ok: false, error: 'that X account is already linked to a different account' };
     }
-    const linked = await getPool().query(
-      `INSERT INTO oauth_accounts
-         (user_id, provider, provider_user_id, handle, avatar_url,
-          avatar_image, avatar_content_type, avatar_fetched_at)
-       SELECT $1, 'x', $2, $3, $4, $5, $6,
-               CASE WHEN $5::bytea IS NULL THEN NULL ELSE now() END
-         FROM (SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $7
-                 AND (expires_at IS NULL OR expires_at > now()) FOR SHARE) AS live_session`,
-      [
-        pending.user_id, profile.id, profile.handle, profile.avatarUrl,
-        profile.avatarImage, profile.avatarContentType, pending.link_session_hash,
-      ],
-    );
-    if (!linked.rowCount) return { ok: false, error: 'linking session expired; sign in again' };
+    try {
+      const linked = await getPool().query(
+        `INSERT INTO oauth_accounts
+           (user_id, provider, provider_user_id, handle, avatar_url,
+            avatar_image, avatar_content_type, avatar_fetched_at)
+         SELECT $1, 'x', $2, $3, $4, $5, $6,
+                 CASE WHEN $5::bytea IS NULL THEN NULL ELSE now() END
+           FROM (SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $7
+                   AND (expires_at IS NULL OR expires_at > now()) FOR SHARE) AS live_session`,
+        [
+          pending.user_id, profile.id, profile.handle, profile.avatarUrl,
+          profile.avatarImage, profile.avatarContentType, pending.link_session_hash,
+        ],
+      );
+      if (!linked.rowCount) return { ok: false, error: 'linking session expired; sign in again' };
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        return { ok: false, error: 'that X account is already linked to a different account' };
+      }
+      throw error;
+    }
     await recordAuthEvent(pending.user_id, 'x_linked');
     return { ok: true, value: { outcome: 'link', handle: profile.handle } };
   }
@@ -223,12 +250,29 @@ export async function completeXCallback(query: {
     const user = await loadUser({ id: userId });
     if (!user) return { ok: false, error: 'linked account no longer exists' };
 
-    return { ok: true, value: { outcome: 'login', oneTimeCode: issueOneTimeCode(userId), returnUri: pending.return_uri ?? undefined } };
+    return {
+      ok: true,
+      value: {
+        outcome: 'login',
+        oneTimeCode: issueOneTimeCode(userId, { provider: 'x', clientChallenge: pending.client_challenge }),
+        returnUri: pending.return_uri ?? undefined,
+      },
+    };
   }
 
+  if (!pending.allow_register && getConfig().turnstile) {
+    return { ok: false, error: 'registration requires human verification; start from sign up' };
+  }
   const created = await createAccountFromX(profile);
   if (!created.ok) return created;
-  return { ok: true, value: { outcome: 'login', oneTimeCode: issueOneTimeCode(created.value.id), returnUri: pending.return_uri ?? undefined } };
+  return {
+    ok: true,
+    value: {
+      outcome: 'login',
+      oneTimeCode: issueOneTimeCode(created.value.id, { provider: 'x', clientChallenge: pending.client_challenge }),
+      returnUri: pending.return_uri ?? undefined,
+    },
+  };
 }
 
 export async function startGoogleAuthorization(opts: {
@@ -236,6 +280,8 @@ export async function startGoogleAuthorization(opts: {
   userId?: string;
   sessionToken?: string;
   returnUri?: string;
+  allowRegister?: boolean;
+  clientChallenge?: string;
 }): Promise<Result<{ authorizeUrl: string; state: string }>> {
   const config = getConfig().google;
   if (!isGoogleConfigured(config)) {
@@ -249,10 +295,11 @@ export async function startGoogleAuthorization(opts: {
   const nonce = generateState();
   await getPool().query(`DELETE FROM oauth_states WHERE expires_at <= now()`);
   await getPool().query(
-    `INSERT INTO oauth_states (state, code_verifier, purpose, provider, user_id, expires_at, return_uri, link_session_hash)
-     VALUES ($1, $2, $3, 'google', $4, now() + ($5 || ' milliseconds')::interval, $6, $7)`,
+    `INSERT INTO oauth_states (state, code_verifier, purpose, provider, user_id, expires_at, return_uri, link_session_hash, allow_register, client_challenge)
+     VALUES ($1, $2, $3, 'google', $4, now() + ($5 || ' milliseconds')::interval, $6, $7, $8, $9)`,
     [state, nonce, opts.purpose, opts.userId ?? null, String(OAUTH_STATE_TTL_MS), opts.returnUri ?? null,
-     opts.sessionToken ? createHash('sha256').update(opts.sessionToken).digest('hex') : null],
+     opts.sessionToken ? createHash('sha256').update(opts.sessionToken).digest('hex') : null,
+     Boolean(opts.allowRegister), opts.clientChallenge ?? null],
   );
 
   return {
@@ -277,11 +324,12 @@ export async function completeGoogleCallback(query: {
 
   const { rows } = await getPool().query<{
     purpose: 'login' | 'link'; user_id: string | null; code_verifier: string | null; provider: string; return_uri: string | null; link_session_hash: string | null;
+    allow_register: boolean; client_challenge: string | null;
   }>(
     `UPDATE oauth_states
         SET consumed_at = now()
       WHERE state = $1 AND consumed_at IS NULL AND expires_at > now()
-      RETURNING purpose, user_id, code_verifier, provider, return_uri, link_session_hash`,
+      RETURNING purpose, user_id, code_verifier, provider, return_uri, link_session_hash, allow_register, client_challenge`,
     [query.state],
   );
   const pending = rows[0];
@@ -310,20 +358,27 @@ export async function completeGoogleCallback(query: {
       }
       return { ok: false, error: 'that Google account is already linked to a different account' };
     }
-    const linked = await getPool().query(
-      `INSERT INTO oauth_accounts
-         (user_id, provider, provider_user_id, handle, avatar_url,
-          avatar_image, avatar_content_type, avatar_fetched_at)
-       SELECT $1, 'google', $2, $3, $4, $5, $6,
-               CASE WHEN $5::bytea IS NULL THEN NULL ELSE now() END
-         FROM (SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $7
-                 AND (expires_at IS NULL OR expires_at > now()) FOR SHARE) AS live_session`,
-      [
-        pending.user_id, profile.id, profile.handle, profile.avatarUrl,
-        profile.avatarImage, profile.avatarContentType, pending.link_session_hash,
-      ],
-    );
-    if (!linked.rowCount) return { ok: false, error: 'linking session expired; sign in again' };
+    try {
+      const linked = await getPool().query(
+        `INSERT INTO oauth_accounts
+           (user_id, provider, provider_user_id, handle, avatar_url,
+            avatar_image, avatar_content_type, avatar_fetched_at)
+         SELECT $1, 'google', $2, $3, $4, $5, $6,
+                 CASE WHEN $5::bytea IS NULL THEN NULL ELSE now() END
+           FROM (SELECT id FROM sessions WHERE user_id = $1 AND token_hash = $7
+                   AND (expires_at IS NULL OR expires_at > now()) FOR SHARE) AS live_session`,
+        [
+          pending.user_id, profile.id, profile.handle, profile.avatarUrl,
+          profile.avatarImage, profile.avatarContentType, pending.link_session_hash,
+        ],
+      );
+      if (!linked.rowCount) return { ok: false, error: 'linking session expired; sign in again' };
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        return { ok: false, error: 'that Google account is already linked to a different account' };
+      }
+      throw error;
+    }
     await recordAuthEvent(pending.user_id, 'google_linked');
     return { ok: true, value: { outcome: 'link', handle: profile.handle } };
   }
@@ -347,23 +402,40 @@ export async function completeGoogleCallback(query: {
     );
     const user = await loadUser({ id: userId });
     if (!user) return { ok: false, error: 'linked account no longer exists' };
-    return { ok: true, value: { outcome: 'login', oneTimeCode: issueOneTimeCode(userId), returnUri: pending.return_uri ?? undefined } };
+    return {
+      ok: true,
+      value: {
+        outcome: 'login',
+        oneTimeCode: issueOneTimeCode(userId, { provider: 'google', clientChallenge: pending.client_challenge }),
+        returnUri: pending.return_uri ?? undefined,
+      },
+    };
   }
 
+  if (!pending.allow_register && getConfig().turnstile) {
+    return { ok: false, error: 'registration requires human verification; start from sign up' };
+  }
   const created = await createAccountFromOAuth('google', profile);
   if (!created.ok) return created;
-  return { ok: true, value: { outcome: 'login', oneTimeCode: issueOneTimeCode(created.value.id), returnUri: pending.return_uri ?? undefined } };
+  return {
+    ok: true,
+    value: {
+      outcome: 'login',
+      oneTimeCode: issueOneTimeCode(created.value.id, { provider: 'google', clientChallenge: pending.client_challenge }),
+      returnUri: pending.return_uri ?? undefined,
+    },
+  };
 }
 
 export async function completeProviderSignIn(
   provider: 'x' | 'google',
   oneTimeCode: unknown,
-  opts: { persistent?: boolean } = {},
+  opts: { persistent?: boolean; clientVerifier?: string | null } = {},
 ): Promise<Result<{ userId: string; username: string; token: string }>> {
   if (typeof oneTimeCode !== 'string' || oneTimeCode.length === 0) {
     return { ok: false, error: 'code: required' };
   }
-  const userId = redeemOneTimeCode(oneTimeCode);
+  const userId = redeemOneTimeCode(oneTimeCode, { provider, clientVerifier: opts.clientVerifier });
   if (!userId) return { ok: false, error: 'this sign-in link expired or was already used' };
 
   const user = await loadUser({ id: userId });

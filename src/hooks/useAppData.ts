@@ -166,7 +166,7 @@ export const useAppData = (
     // the sync apply path use the raw setters so neither forges a fresh write.
     const setWeight = (w: number) => {
         setWeightState(w);
-        secureSet(sharedKey('weight-at'), String(Date.now()));
+        secureSet(sharedKey('weight-at'), String(syncTimestamp()));
     };
     const [labResults, setLabResults] = useState<LabResult[]>(() => loadJSON(keyFor(mode, 'lab-results'), [] as LabResult[]).map(withUtcTime));
     const [calibrationMethod, setCalibrationMethodState] = useState<CalibrationMethod>(() =>
@@ -786,7 +786,7 @@ export const useAppData = (
         setQuickDoses(prev => prev.filter(d => d.id !== id));
     };
 
-    const touchPkParams = () => secureSet(sharedKey('pk-params-at'), String(Date.now()));
+    const touchPkParams = () => secureSet(sharedKey('pk-params-at'), String(syncTimestamp()));
     const setPkParams = (params: PKCustomParams) => { touchPkParams(); setPkParamsState(params); };
     const clearPkParams = () => { touchPkParams(); setPkParamsState(null); };
     const resetPkParams = () => {
@@ -856,6 +856,11 @@ export const useAppData = (
      * free for dedup, not unguessable.
      */
     const IMPORT_ID_SHAPE = /^[A-Za-z0-9_.:-]{1,200}$/;
+    const FORBIDDEN_IDS = new Set([
+        '__proto__', 'constructor', 'prototype',
+        'toString', 'valueOf', 'hasOwnProperty',
+        'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString',
+    ]);
     /** 64-bit FNV-1a as two position-salted 32-bit lanes, 16 hex chars. */
     const fnv1a64Hex = (input: string): string => {
         let hi = 0x811c9dc5;
@@ -868,7 +873,7 @@ export const useAppData = (
         return (hi >>> 0).toString(16).padStart(8, '0') + (lo >>> 0).toString(16).padStart(8, '0');
     };
     const importId = (raw: unknown): string => {
-        if (typeof raw === 'string' && IMPORT_ID_SHAPE.test(raw)) return raw;
+        if (typeof raw === 'string' && IMPORT_ID_SHAPE.test(raw) && !FORBIDDEN_IDS.has(raw)) return raw;
         if (typeof raw === 'string' && raw.length > 0) return `imp-${fnv1a64Hex(raw)}`;
         return uuidv4();
     };
@@ -909,17 +914,25 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
     const sanitizeImportedEvents = (raw: any): DoseEvent[] => {
         if (!Array.isArray(raw)) throw new Error('Invalid format');
         if (raw.length > MAX_IMPORT_ENTRIES) throw new Error('Too many entries');
+        const toStrictNumber = (value: unknown): number | null => {
+            if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+            if (typeof value === 'string' && value.trim() !== '') {
+                const n = Number(value);
+                return Number.isFinite(n) ? n : null;
+            }
+            return null;
+        };
+
         return raw.map((item: any) => {
             if (!item || typeof item !== 'object') return null;
             const { route: rawRoute, timeH, doseMG, ester: rawEster, extras } = item;
             const route = normalizeImportedRoute(rawRoute);
             if (!route) return null;
-            const timeNum = Number(timeH);
+            const timeNum = toStrictNumber(timeH);
             // Out-of-range timestamps are dropped rather than clamped: moving a
             // record to a date the user never chose is worse than losing it, and
             // a stray one stretches the simulation grid over the whole span.
-            if (!Number.isFinite(timeNum) || timeNum < EVENT_TIME_H_MIN || timeNum > EVENT_TIME_H_MAX) return null;
-            const doseNum = Number(doseMG);
+            if (timeNum === null || timeNum < EVENT_TIME_H_MIN || timeNum > EVENT_TIME_H_MAX) return null;
             // Never coerce an unknown drug code (e.g. P4/MPA) into Ester.E2 —
             // turning 200 mg progesterone into 200 mg oral estradiol corrupts
             // the curve silently. Only patchRemove may omit an ester.
@@ -928,6 +941,26 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 : normalizeImportedEster(rawEster);
             if (!validEster) return null;
             const sanitizedExtras = importExtras(extras);
+            let doseNum: number;
+            if (route === Route.patchRemove && (doseMG === undefined || doseMG === null || doseMG === '')) {
+                doseNum = 0;
+            } else {
+                const strictDose = toStrictNumber(doseMG);
+                const isPatchRateRow = route === Route.patchApply
+                    && typeof sanitizedExtras[ExtraKey.releaseRateUGPerDay] === 'number'
+                    && sanitizedExtras[ExtraKey.releaseRateUGPerDay] > 0;
+                if (strictDose === null) {
+                    if (isPatchRateRow && (doseMG === undefined || doseMG === null || doseMG === '')) {
+                        doseNum = 0;
+                    } else {
+                        return null;
+                    }
+                } else if (strictDose < 0) {
+                    return null;
+                } else {
+                    doseNum = strictDose;
+                }
+            }
             return {
                 id: importId(item.id),
                 route,
@@ -936,9 +969,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 // anti-androgen is dosed in the hundreds of mg, so importing a 200 mg
                 // spironolactone record must not clip it to 10 g… it would not, but a
                 // future edit lowering DOSE_MG_MAX to an estradiol-sized bound would.
-                doseMG: Number.isFinite(doseNum)
-                    ? Math.min(validEster === Ester.SPIRO ? SPIRO_MG_MAX_PER_DAY : DOSE_MG_MAX, Math.max(0, doseNum))
-                    : 0,
+                doseMG: Math.min(validEster === Ester.SPIRO ? SPIRO_MG_MAX_PER_DAY : DOSE_MG_MAX, doseNum),
                 ester: validEster,
                 extras: sanitizedExtras,
                 updatedAt: keepStamp(item)
@@ -955,15 +986,22 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         // A record may carry an estradiol/testosterone reading, monitoring bloods,
         // or both. The old parallel `monitoring-labs` store is gone, so any payload
         // still carrying those fields is read here.
+        const toStrictNumber = (value: unknown): number | null => {
+            if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+            if (typeof value === 'string' && value.trim() !== '') {
+                const n = Number(value);
+                return Number.isFinite(n) ? n : null;
+            }
+            return null;
+        };
         const num = (v: unknown): number | undefined => {
-            if (v === null || v === undefined || v === '') return undefined;
-            const n = Number(v);
-            return Number.isFinite(n) && n >= 0 ? n : undefined;
+            const n = toStrictNumber(v);
+            return n !== null && n >= 0 ? n : undefined;
         };
         return raw.map((item: any) => {
             if (!item || typeof item !== 'object') return null;
-            const timeNum = Number(item.timeH);
-            if (!Number.isFinite(timeNum)) return null;
+            const timeNum = toStrictNumber(item.timeH);
+            if (timeNum === null || timeNum < EVENT_TIME_H_MIN || timeNum > EVENT_TIME_H_MAX) return null;
             const valNum = num(item.concValue);
             const prolactin = num(item.prolactin);
             const alt = num(item.alt);
@@ -989,7 +1027,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
 	            const lhUln = num(item.lhUln);
 	            const fshUln = num(item.fshUln);
 	            return {
-	                id: typeof item.id === 'string' ? item.id : uuidv4(),
+	                id: importId(item.id),
 	                timeH: timeNum,
 	                // A monitoring-only record keeps the neutral placeholder the type
 	                // requires; `monitoringOnly` is what tells readers to ignore it.
@@ -1023,13 +1061,13 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
             const doseNum = Number(doseMG);
             if (!Number.isFinite(doseNum) || doseNum < 0) return null;
             return {
-                id: typeof item.id === 'string' ? item.id : uuidv4(),
+                id: importId(item.id),
                 name: typeof name === 'string' ? name : 'Template',
                 route,
                 ester,
                 doseMG: doseNum,
-                extras: (extras && typeof extras === 'object') ? extras : {},
-                createdAt: Number.isFinite(createdAt) ? createdAt : Date.now(),
+                extras: importExtras(extras),
+                createdAt: Number.isFinite(createdAt) ? createdAt : syncTimestamp(),
                 updatedAt: keepStamp(item)
             } as DoseTemplate;
         }).filter((item): item is DoseTemplate => item !== null);
@@ -1048,7 +1086,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
             const declaredMeta = Number(parsed?.meta?.version);
             if (Number.isFinite(declaredMeta) && declaredMeta > 3) throw new Error(NEWER_FILE);
             const declaredRoot = Number(parsed?.version);
-            if (Number.isFinite(declaredRoot) && declaredRoot > 1) throw new Error(NEWER_FILE);
+            if (Number.isFinite(declaredRoot) && declaredRoot > 3) throw new Error(NEWER_FILE);
             let newEvents: DoseEvent[] = [];
             let newWeight: number | undefined = undefined;
             let newLabs: LabResult[] = [];
@@ -1123,27 +1161,28 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 // predates its own deletion — see `reconcileReplacement`.
                 for (const [m, s] of sanitized) {
                     if (m === mode) continue;
+                    const stampNow = syncTimestamp();
                     if (Array.isArray(s.block.events)) {
                         const revived = reconcileReplacement(m, 'events', loadJSON<DoseEvent[]>(keyFor(m, 'events'), []), s.evs);
-                        const out = s.evs.map(e => (revived.has(e.id) ? { ...e, updatedAt: Date.now() } : e));
+                        const out = s.evs.map(e => (revived.has(e.id) ? { ...e, updatedAt: stampNow } : e));
                         secureSet(keyFor(m, 'events'), JSON.stringify(out));
                         importedOtherMode = true;
                     }
                     if (Array.isArray(s.block.labResults)) {
                         const revived = reconcileReplacement(m, 'labResults', loadJSON<LabResult[]>(keyFor(m, 'lab-results'), []), s.ls);
-                        const out = s.ls.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r));
+                        const out = s.ls.map(r => (revived.has(r.id) ? { ...r, updatedAt: stampNow } : r));
                         secureSet(keyFor(m, 'lab-results'), JSON.stringify(out));
                         importedOtherMode = true;
                     }
                     if (Array.isArray(s.block.doseTemplates)) {
                         const revived = reconcileReplacement(m, 'doseTemplates', loadJSON<DoseTemplate[]>(keyFor(m, 'dose-templates'), []), s.tmps);
-                        const out = s.tmps.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r));
+                        const out = s.tmps.map(r => (revived.has(r.id) ? { ...r, updatedAt: stampNow } : r));
                         secureSet(keyFor(m, 'dose-templates'), JSON.stringify(out));
                         importedOtherMode = true;
                     }
                     if (Array.isArray(s.block.journal)) {
                         const revived = reconcileReplacement(m, 'journal', loadJSON<JournalEntry[]>(keyFor(m, 'journal'), []), s.jour);
-                        const out = s.jour.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r));
+                        const out = s.jour.map(r => (revived.has(r.id) ? { ...r, updatedAt: stampNow } : r));
                         secureSet(keyFor(m, 'journal'), JSON.stringify(out));
                         importedOtherMode = true;
                     }
@@ -1154,7 +1193,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     if (Array.isArray(s.block.quickDoses)) {
                         const qds = sanitizeImportedQuickDoses(s.block.quickDoses);
                         const revived = reconcileReplacement(m, 'quickDoses', loadJSON<QuickDose[]>(keyFor(m, 'quick-doses'), []), qds);
-                        const out = qds.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r));
+                        const out = qds.map(r => (revived.has(r.id) ? { ...r, updatedAt: stampNow } : r));
                         secureSet(keyFor(m, 'quick-doses'), JSON.stringify(out));
                         importedOtherMode = true;
                     }
@@ -1241,7 +1280,9 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     newEvents = keepEvs;
                 }
                 const labBelongs = (l: LabResult) =>
-                    mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l);
+                    l.monitoringOnly || (l.analyte !== 'E2' && l.analyte !== 'T')
+                        ? true
+                        : (mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l));
                 const keepLs: LabResult[] = [];
                 const otherLs: LabResult[] = [];
                 for (const l of newLabs) (labBelongs(l) ? keepLs : otherLs).push(l);
@@ -1268,25 +1309,26 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
             // that it keeps its original stamp from the backup, which is older than
             // the deletion it is undoing — and the merge would drop it again, which is
             // the "the import said it worked and then the records vanished" report.
+            const replaceNow = syncTimestamp();
             if (replaced.events) {
                 const revived = reconcileReplacement(mode, 'events', events, newEvents);
-                setEvents(newEvents.map(e => (revived.has(e.id) ? { ...e, updatedAt: Date.now() } : e)));
+                setEvents(newEvents.map(e => (revived.has(e.id) ? { ...e, updatedAt: replaceNow } : e)));
             }
             if (replaced.labResults) {
                 const revived = reconcileReplacement(mode, 'labResults', labResults, newLabs);
-                setLabResults(newLabs.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r)));
+                setLabResults(newLabs.map(r => (revived.has(r.id) ? { ...r, updatedAt: replaceNow } : r)));
             }
             if (replaced.doseTemplates) {
                 const revived = reconcileReplacement(mode, 'doseTemplates', doseTemplates, newTemplates);
-                setDoseTemplates(newTemplates.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r)));
+                setDoseTemplates(newTemplates.map(r => (revived.has(r.id) ? { ...r, updatedAt: replaceNow } : r)));
             }
             if (replaced.journal) {
                 const revived = reconcileReplacement(mode, 'journal', journal, newJournal);
-                setJournal(newJournal.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r)));
+                setJournal(newJournal.map(r => (revived.has(r.id) ? { ...r, updatedAt: replaceNow } : r)));
             }
             if (replaced.quickDoses && newQuickDoses) {
                 const revived = reconcileReplacement(mode, 'quickDoses', quickDoses, newQuickDoses);
-                setQuickDoses(newQuickDoses.map(r => (revived.has(r.id) ? { ...r, updatedAt: Date.now() } : r)));
+                setQuickDoses(newQuickDoses.map(r => (revived.has(r.id) ? { ...r, updatedAt: replaceNow } : r)));
             }
             if (newWeight !== undefined) setWeight(newWeight);
             if (newPkParams !== undefined) setPkParams(newPkParams);
@@ -1355,7 +1397,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                 const ls = sanitizeImportedLabResults(labsRaw, opts);
                 const keep: LabResult[] = [];
                 const other: LabResult[] = [];
-                for (const l of ls) ((mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l)) ? keep : other).push(l);
+                for (const l of ls) (((l.monitoringOnly || (l.analyte !== 'E2' && l.analyte !== 'T')) ? true : (mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l))) ? keep : other).push(l);
                 total += countRepairableRecords(keep, labResults);
                 if (other.length) total += countRepairableRecords(other, loadJSON<LabResult[]>(keyFor(otherMode, 'lab-results'), []));
             }
@@ -1377,7 +1419,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         let mayHaveWritten = false;
         try {
             const metaVersion = Number(parsed?.meta?.version), rootVersion = Number(parsed?.version);
-            if ((Number.isFinite(metaVersion) && metaVersion > 3) || (Number.isFinite(rootVersion) && rootVersion > 1)) throw new Error('Unsupported backup version');
+            if ((Number.isFinite(metaVersion) && metaVersion > 3) || (Number.isFinite(rootVersion) && rootVersion > 3)) throw new Error('Unsupported backup version');
             const invalid = countInvalidImport(parsed, opts);
             if (invalid > 0) {
                 showDialog('alert', t('import.invalid_records').replace('{n}', String(invalid)));
@@ -1505,7 +1547,9 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     incomingEvents = keepEvs;
                 }
                 const labBelongs = (l: LabResult) =>
-                    mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l);
+                    l.monitoringOnly || (l.analyte !== 'E2' && l.analyte !== 'T')
+                        ? true
+                        : (mode === 'transmasc' ? isTestosteroneLab(l) : isEstradiolLab(l));
                 const keepLs: LabResult[] = [];
                 const otherLs: LabResult[] = [];
                 for (const l of incomingLabs) (labBelongs(l) ? keepLs : otherLs).push(l);
@@ -1714,9 +1758,10 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
                     recheckIntervals: JSON.stringify(recheckIntervals),
                     ocrModelTier,
                     pkEngine,
-                    // Absent when never answered, which is exactly how "skipped"
-                    // has to travel: an empty string is not a date.
-                    ...(hrtStartDate ? { hrtStartDate } : {}),
+                    // Explicit empty string propagates a user-initiated clear, while
+                    // never-answered devices that have never touched settings still
+                    // defer to a stamped remote date via `appSettingsUpdatedAt`.
+                    hrtStartDate: hrtStartDate || '',
                 },
                 // The stamp lives inside the blob because `appState` is the only
                 // part the Core stores verbatim — a sibling top-level field would
@@ -1736,7 +1781,46 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
      * import limits (entry ceiling, field validation, timestamp range) are the
      * reason a malformed one can't wedge the simulation.
      */
-    const applySyncedState = (state: SyncState): void => {
+    /**
+     * Sanitize an import payload before overwrite-mode cloud restore (`POST /api/restore`),
+     * ensuring every record carries a valid ID and normalized fields so `payloadToDocs`
+     * never silently drops legacy/flat records that omit `id`.
+     */
+    const sanitizeImportForOverwrite = (
+        parsed: any,
+        opts?: { legacyAnalyteFromUnit?: boolean },
+    ): unknown => {
+        if (Array.isArray(parsed)) {
+            return { events: sanitizeImportedEvents(parsed) };
+        }
+        if (!parsed || typeof parsed !== 'object') return parsed;
+        if (parsed.modes && typeof parsed.modes === 'object' && !Array.isArray(parsed.modes)) {
+            const nextModes: Record<string, any> = {};
+            for (const m of MODE_KEYS) {
+                const block = parsed.modes[m];
+                if (!block || typeof block !== 'object') continue;
+                nextModes[m] = {
+                    ...block,
+                    ...(Array.isArray(block.events) ? { events: sanitizeImportedEvents(block.events) } : {}),
+                    ...(Array.isArray(block.labResults) ? { labResults: sanitizeImportedLabResults(block.labResults, opts) } : {}),
+                    ...(Array.isArray(block.doseTemplates) ? { doseTemplates: sanitizeImportedTemplates(block.doseTemplates) } : {}),
+                    ...(Array.isArray(block.journal) ? { journal: sanitizeJournalEntries(block.journal) } : {}),
+                    ...(Array.isArray(block.quickDoses) ? { quickDoses: sanitizeImportedQuickDoses(block.quickDoses) } : {}),
+                };
+            }
+            return { ...parsed, modes: nextModes };
+        }
+        return {
+            ...parsed,
+            ...(Array.isArray(parsed.events) ? { events: sanitizeImportedEvents(parsed.events) } : {}),
+            ...(Array.isArray(parsed.labResults) ? { labResults: sanitizeImportedLabResults(parsed.labResults, opts) } : {}),
+            ...(Array.isArray(parsed.doseTemplates) ? { doseTemplates: sanitizeImportedTemplates(parsed.doseTemplates) } : {}),
+            ...(Array.isArray(parsed.journal) ? { journal: sanitizeJournalEntries(parsed.journal) } : {}),
+            ...(Array.isArray(parsed.quickDoses) ? { quickDoses: sanitizeImportedQuickDoses(parsed.quickDoses) } : {}),
+        };
+    };
+
+    const applySyncedState = (state: SyncState, opts?: { replace?: boolean }): void => {
         // Sanitise both modes up front: the sanitisers throw on an oversized
         // payload, and doing that halfway through the writes would leave one
         // mode updated and the other not.
@@ -1836,6 +1920,10 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
             setWeightState(state.weight);
             secureSet(sharedKey('weight'), String(state.weight));
             if (state.weightUpdatedAt > 0) secureSet(sharedKey('weight-at'), String(state.weightUpdatedAt));
+        } else if (opts?.replace) {
+            setWeightState(70.0);
+            secureRemove(sharedKey('weight'));
+            secureRemove(sharedKey('weight-at'));
         }
         if (state.pkParams !== undefined) {
             const next = sanitizePKParams(state.pkParams);
@@ -1843,12 +1931,18 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
             if (next) secureSet(sharedKey('pk-params'), JSON.stringify(next));
             else secureRemove(sharedKey('pk-params'));
             if (state.pkParamsUpdatedAt > 0) secureSet(sharedKey('pk-params-at'), String(state.pkParamsUpdatedAt));
+        } else if (opts?.replace) {
+            setPkParamsState(null);
+            secureRemove(sharedKey('pk-params'));
+            secureRemove(sharedKey('pk-params-at'));
         }
         // The plan's own stamps travel with it, so adopting the account's copy is not
         // restamped as a fresh local edit, and a clear marker is written (or removed)
         // exactly as the merge decided — see `writeMedPlans`.
         if (state.medPlan !== undefined) {
             writeMedPlans(state.medPlan, state.medPlanUpdatedAt, state.medPlanClearedAt);
+        } else if (opts?.replace) {
+            writeMedPlans([], 0, 0);
         }
     };
 
@@ -1901,6 +1995,7 @@ const IMPORT_EXTRA_KEYS = new Set<string>([...Object.values(ExtraKey), ...IMPORT
         mergeImportedData,
         countInvalidImport,
         countRepairableImport,
+        sanitizeImportForOverwrite,
         buildExportPayload,
         applySyncedState,
         // (account, mode) currently selected vs. the one whose data is actually

@@ -68,7 +68,16 @@ test('a concurrent restored record is not erased by an in-flight tombstone sweep
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert.ok(blocked, 'tombstone delete must reach the held row');
-    await lock.query("UPDATE records SET payload_encrypted=(SELECT payload_encrypted FROM records WHERE user_id=$1 AND id='dose:transfem:source') WHERE user_id=$1 AND id='dose:transfem:race'", [account.userId]);
+    const { AccountService } = await import('../src/accounts.ts');
+    const { sealPayload, recordPayloadAad } = await import('../src/payloadCrypto.ts');
+    const ctx = await AccountService.resolveApiContext(account.token);
+    assert.ok(ctx && 'recordKey' in ctx);
+    const resealed = sealPayload(
+      { id: 'race', doseMG: 8, updatedAt: now + 2000 },
+      Buffer.from(ctx.recordKey, 'base64'),
+      recordPayloadAad({ userId: account.userId, id: 'dose:transfem:race', category: 'dose', takenAt: now }),
+    );
+    await lock.query("UPDATE records SET payload_encrypted=$1 WHERE user_id=$2 AND id='dose:transfem:race'", [resealed, account.userId]);
     await lock.query('COMMIT');
     inTransaction = false;
     assert.equal((await pending).status, 200);

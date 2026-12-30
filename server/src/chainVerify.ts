@@ -177,6 +177,7 @@ async function verifyEvmChain(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionByHash', params: [hash] }),
     }));
+    if (txResponse?.error) throw new Error('evm rpc error');
     const tx = asRecord(txResponse?.result);
     if (!tx) return 'not_found';
 
@@ -185,6 +186,7 @@ async function verifyEvmChain(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'eth_getTransactionReceipt', params: [hash] }),
     }));
+    if (receiptResponse?.error) throw new Error('evm rpc receipt error');
     const receipt = asRecord(receiptResponse?.result);
     if (!receipt || !tx.blockNumber) return 'unconfirmed';
     if (String(receipt.status) !== '0x1') return 'not_received';
@@ -239,6 +241,9 @@ async function verifyTron(hash: string): Promise<VerificationStatus> {
         body: JSON.stringify({ value: hash }),
     }));
     if (!info || !info.blockNumber) return 'unconfirmed';
+    const ret = Array.isArray(txResponse.ret) ? asRecord(txResponse.ret[0]) : null;
+    if (ret?.contractRet && ret.contractRet !== 'SUCCESS') return 'not_received';
+    if (info.result === 'FAILED') return 'not_received';
     const receipt = asRecord(info.receipt);
     if (receipt && receipt.result && receipt.result !== 'SUCCESS') return 'not_received';
 
@@ -284,6 +289,7 @@ async function verifySolana(hash: string): Promise<VerificationStatus> {
             params: [hash, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' }],
         }),
     }));
+    if (response?.error) throw new Error('solana rpc error');
     const result = asRecord(response?.result);
     if (!result) return 'not_found';
 

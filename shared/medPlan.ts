@@ -220,20 +220,30 @@ function wallSchedule(plan: MedPlan, context: TimeContext, lastDose: number, cou
 }
 
 function schedule(plan: MedPlan, doses: readonly PlanDoseRef[], context: TimeContext, count: number) {
-    if (plan.nextOverrideUtcMs != null) return { due: [plan.nextOverrideUtcMs], skipped: false, cooling: false };
     let lastDose = -Infinity;
     for (const dose of matchingDoseTimes(plan, doses, context.nowUtcMs)) lastDose = Math.max(lastDose, dose);
-    if (plan.mode !== 'hours') return wallSchedule(plan, context, lastDose, count);
-    const interval = Math.max(1, Math.round((plan.intervalHours ?? 24) * HOUR_MS));
-    const anchor = initializePlanAnchor(plan, context).intervalAnchorUtcMs!;
-    let next = Number.isFinite(lastDose) && lastDose > (plan.intervalReanchoredAt ?? -Infinity) ? lastDose + interval : anchor;
-    while (plan.ignoredDue?.includes(next)) next += interval;
-    const future = next > context.nowUtcMs ? next : next + (Math.floor((context.nowUtcMs - next) / interval) + 1) * interval;
-    const due = next < future ? [next] : [];
-    for (let at = future; due.length < count + Number(next < future); at += interval) {
-        if (!plan.ignoredDue?.includes(at)) due.push(at);
+    const regular = (() => {
+        if (plan.mode !== 'hours') return wallSchedule(plan, context, lastDose, count);
+        const interval = Math.max(1, Math.round((plan.intervalHours ?? 24) * HOUR_MS));
+        const anchor = initializePlanAnchor(plan, context).intervalAnchorUtcMs!;
+        let next = Number.isFinite(lastDose) && lastDose > (plan.intervalReanchoredAt ?? -Infinity) ? lastDose + interval : anchor;
+        while (plan.ignoredDue?.includes(next)) next += interval;
+        const future = next > context.nowUtcMs ? next : next + (Math.floor((context.nowUtcMs - next) / interval) + 1) * interval;
+        const due = next < future ? [next] : [];
+        for (let at = future; due.length < count + Number(next < future); at += interval) {
+            if (!plan.ignoredDue?.includes(at)) due.push(at);
+        }
+        return { due, skipped: false, cooling: false };
+    })();
+
+    if (plan.nextOverrideUtcMs != null) {
+        if (plan.ignoredDue?.includes(plan.nextOverrideUtcMs)) {
+            return regular;
+        }
+        const subsequent = regular.due.filter(at => at > plan.nextOverrideUtcMs!);
+        return { due: [plan.nextOverrideUtcMs, ...subsequent], skipped: false, cooling: false };
     }
-    return { due, skipped: false, cooling: false };
+    return regular;
 }
 
 export function planScheduleRevision(plan: MedPlan, doses: readonly PlanDoseRef[], now: number): string {

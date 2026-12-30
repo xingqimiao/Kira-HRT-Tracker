@@ -164,12 +164,13 @@ function computeEventAmountWithKScale(
         case Route.sublingual: {
             const doseFast = event.doseMG * params.Frac_fast;
             const doseSlow = event.doseMG * (1.0 - params.Frac_fast);
+            const k3Fast = (params.k3_fast ?? params.k3) * kScale;
             if (params.k2 > 0) {
-                return _analytic3C(tau, doseFast, params.F_fast, params.k1_fast, params.k2, k3) +
+                return _analytic3C(tau, doseFast, params.F_fast, params.k1_fast, params.k2, k3Fast) +
                        _analytic3C(tau, doseSlow, params.F_slow, params.k1_slow, params.k2, k3);
             }
 
-            return absorbedThenEliminated(tau, doseFast, params.F_fast, params.k1_fast, k3) +
+            return absorbedThenEliminated(tau, doseFast, params.F_fast, params.k1_fast, k3Fast) +
                    absorbedThenEliminated(tau, doseSlow, params.F_slow, params.k1_slow, k3);
         }
         case Route.patchApply: {

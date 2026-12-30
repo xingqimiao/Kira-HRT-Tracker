@@ -5,6 +5,7 @@ import type { HttpPlugin } from './route.ts';
 import { recordInput, batchInput, restoreInput, timezoneInput, settingsInput } from './schemas/records.ts';
 import { isTimeZone } from '../../../shared/timezone.ts';
 import { getConfig } from '../config.ts';
+import { withReadSnapshot } from '../db.ts';
 import { AccountService } from '../accounts.ts';
 import { RecordService, buildExportPayload, buildSettingsScalars, currentAccountVersion } from '../records.ts';
 import { send, fail } from './response.ts';
@@ -27,24 +28,23 @@ export const recordsRoutes: HttpPlugin = async (app) => {
     const before = beforeRaw === undefined || beforeRaw === '' ? undefined
       : Number.isFinite(Number(beforeRaw)) ? Number(beforeRaw) : Date.parse(beforeRaw);
     if (before !== undefined && !Number.isFinite(before)) return fail(res, 400, 'invalid before cursor');
-    const { syncVersion, restoreGeneration } = await currentAccountVersion(ctx);
-
     if (since !== undefined) {
-      const { records, unreadable } = await RecordService.list(ctx, {
-        limit: limit ?? 1000,
-        byVersion: true,
-        sinceVersion: since,
-        upToVersion: syncVersion,
-        afterVersion,
-        afterId,
+      const snapshot = await withReadSnapshot(async (client) => {
+        const { syncVersion, restoreGeneration } = await currentAccountVersion(ctx, client);
+        const { records, unreadable } = await RecordService.list(ctx, {
+          limit: limit ?? 1000,
+          byVersion: true,
+          sinceVersion: since,
+          upToVersion: syncVersion,
+          afterVersion,
+          afterId,
+        }, client);
+        return { syncVersion, restoreGeneration, records, unreadable };
       });
-      // Settings ride with the first delta page of each sync, for the same reason
-      // they ride with the first page of a full read: a settings route or an agent
-      // writes the settings table, which is not a record and so has no change row.
-      if (unreadable > 0) return fail(res, 409, 'record page contains unreadable data');
+      if (snapshot.unreadable > 0) return fail(res, 409, 'record page contains unreadable data');
       const settings = afterVersion === undefined ? await buildSettingsScalars(ctx) : undefined;
       return send(res, 200, {
-        records: records.map((r) => ({
+        records: snapshot.records.map((r) => ({
           id: r.id,
           taken_at: new Date(r.takenAt).toISOString(),
           category: r.category,
@@ -53,43 +53,36 @@ export const recordsRoutes: HttpPlugin = async (app) => {
           // The page cursor for a delta longer than one response.
           sync_version: r.syncVersion,
         })),
-        unreadable,
-        syncVersion,
-        restoreGeneration,
-        // The app hides "replace the cloud" when this is false, so a deployment
-        // that has not opted in does not offer an action that can only 403.
+        unreadable: snapshot.unreadable,
+        syncVersion: snapshot.syncVersion,
+        restoreGeneration: snapshot.restoreGeneration,
         restoreEnabled: getConfig().restoreEnabled === true,
         ...(settings ? { settings } : {}),
       });
     }
 
-    const { records, unreadable } = await RecordService.list(ctx, {
-      limit: limit ?? 200,
-      category,
-      before,
-      // The tiebreaker, so the app's own paging resumes inside a group of records
-      // that share one instant instead of skipping past them — see `ListOptions`.
-      beforeId,
+    const snapshot = await withReadSnapshot(async (client) => {
+      const { syncVersion, restoreGeneration } = await currentAccountVersion(ctx, client);
+      const { records, unreadable } = await RecordService.list(ctx, {
+        limit: limit ?? 200,
+        category,
+        before,
+        beforeId,
+      }, client);
+      return { syncVersion, restoreGeneration, records, unreadable };
     });
-    // The settings row is where a settings route or an agent writes, and it is
-    // not a record — so it rides with the read the app already makes rather
-    // than needing a second one. Only on the first page: the reader pages
-    // through records, and repeating a scalar on every page would be the only
-    // thing that grows with the history.
     const settings = before === undefined ? await buildSettingsScalars(ctx) : undefined;
     return send(res, 200, {
-      records: records.map((r) => ({
+      records: snapshot.records.map((r) => ({
         id: r.id,
         taken_at: new Date(r.takenAt).toISOString(),
         category: r.category,
         data: r.data,
         updated_at: new Date(r.updatedAt).toISOString(),
       })),
-      // Surfaced rather than swallowed: a client that ignores this is at least not
-      // being told its history is complete when it is not.
-      unreadable,
-      syncVersion,
-      restoreGeneration,
+      unreadable: snapshot.unreadable,
+      syncVersion: snapshot.syncVersion,
+      restoreGeneration: snapshot.restoreGeneration,
       restoreEnabled: getConfig().restoreEnabled === true,
       ...(settings ? { settings } : {}),
     });

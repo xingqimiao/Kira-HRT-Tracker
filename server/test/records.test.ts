@@ -168,28 +168,42 @@ test('a record is sealed under its own account, not the platform key', async () 
   assert.equal(wrote.status, 201, `write failed: ${wrote.status}`);
 
   const { getPool } = await import('../src/db.ts');
-  const { rows } = await getPool().query<{ payload_encrypted: string }>(
-    `SELECT payload_encrypted FROM records WHERE user_id = $1 AND id = $2`,
+  const { rows } = await getPool().query<{ taken_at: Date; category: string; payload_encrypted: string }>(
+    `SELECT taken_at, category, payload_encrypted FROM records WHERE user_id = $1 AND id = $2`,
     [a.userId, 'dose:transfem:seal-probe'],
   );
   assert.ok(rows[0], 'the row was written');
   const sealed = rows[0].payload_encrypted;
+  const { DEK_SEALED_PREFIX_V3, openPayload, recordPayloadAad } = await import('../src/payloadCrypto.ts');
   assert.ok(
-    sealed.startsWith(DEK_SEALED_PREFIX),
-    `expected a v2 tag, got ${sealed.slice(0, 12)}`,
+    sealed.startsWith(DEK_SEALED_PREFIX_V3),
+    `expected a v3 tag, got ${sealed.slice(0, 12)}`,
   );
 
-  const { decryptPayload } = await import('../src/payloadCrypto.ts');
-  const body = sealed.slice(DEK_SEALED_PREFIX.length);
-  const opened = decryptPayload(body, Buffer.from(a.dek, 'base64')) as { med_name: string };
+  const aad = recordPayloadAad({
+    userId: a.userId,
+    id: 'dose:transfem:seal-probe',
+    category: rows[0].category,
+    takenAt: rows[0].taken_at.getTime(),
+  });
+  const opened = openPayload(sealed, Buffer.from(a.dek, 'base64'), aad) as { med_name: string };
   assert.equal(opened.med_name, secret, "the owner's key did not open the row");
   assert.throws(
-    () => decryptPayload(body, Buffer.alloc(32, 0x2a)),
+    () => openPayload(sealed, Buffer.alloc(32, 0x2a), aad),
     'an unrelated key opened a per-account row',
   );
   assert.throws(
-    () => decryptPayload(body, Buffer.from(b.dek, 'base64')),
+    () => openPayload(sealed, Buffer.from(b.dek, 'base64'), aad),
     "another account's key opened the row",
+  );
+  assert.throws(
+    () => openPayload(sealed, Buffer.from(a.dek, 'base64'), recordPayloadAad({
+      userId: a.userId,
+      id: 'dose:transfem:swapped-id',
+      category: rows[0].category,
+      takenAt: rows[0].taken_at.getTime(),
+    })),
+    'swapping record id AAD must fail GCM authentication',
   );
 });
 
@@ -871,7 +885,8 @@ test('key rotation re-encrypts every record and retires the old record key', asy
     [account.userId],
   );
   const body = rows[0].payload_encrypted;
-  assert.ok(body.startsWith(DEK_SEALED_PREFIX));
+  const { DEK_SEALED_PREFIX_V3 } = await import('../src/payloadCrypto.ts');
+  assert.ok(body.startsWith(DEK_SEALED_PREFIX_V3));
   const { decryptPayload } = await import('../src/payloadCrypto.ts');
 
   // The captured pre-rotation record key no longer opens the row…
@@ -896,9 +911,20 @@ test('key rotation re-encrypts every record and retires the old record key', asy
 
   // Positive check of the split algebra: DEK ⊕ (H from the fresh pad) opens the row.
   const { TEST_KMS_CONFIG } = await import('./helpers.ts');
-  const h = await unwrapWithKms(metadata.pad!, account.userId, TEST_KMS_CONFIG);
+  const h = await unwrapWithKms(metadata.pad!, account.userId, TEST_KMS_CONFIG, 'pad');
   const recordKey = xorKeys(bareDek!, h!);
-  const opened = decryptPayload(body.slice(DEK_SEALED_PREFIX.length), Buffer.from(recordKey, 'base64')) as { med_name: string };
+  const rowMeta = await getPool().query<{ taken_at: Date; category: string }>(
+    `SELECT taken_at, category FROM records WHERE user_id = $1 AND id = 'dose:transfem:rotate-1'`,
+    [account.userId],
+  );
+  const { openPayload, recordPayloadAad } = await import('../src/payloadCrypto.ts');
+  const aad = recordPayloadAad({
+    userId: account.userId,
+    id: 'dose:transfem:rotate-1',
+    category: rowMeta.rows[0].category,
+    takenAt: rowMeta.rows[0].taken_at.getTime(),
+  });
+  const opened = openPayload(body, Buffer.from(recordKey, 'base64'), aad) as { med_name: string };
   assert.equal(opened.med_name, 'ROTATE_A');
 });
 

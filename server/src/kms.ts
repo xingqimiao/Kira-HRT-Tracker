@@ -36,10 +36,11 @@ export interface KmsWrapped {
   cloud: 1;
   iv: '';
   data: string;
-  scheme: typeof KMS_SCHEME;
+  scheme: typeof KMS_SCHEME | typeof KMS_SCHEME_V2;
 }
 
 export const KMS_SCHEME = 'server-kms-v1';
+export const KMS_SCHEME_V2 = 'server-kms-v2';
 
 /**
  * Accept a cryptographic endpoint or name the reason it is refused.
@@ -119,44 +120,42 @@ function getClient(kms: KmsConfig): Promise<CryptoClient> {
       const client = new kmsMod.KmsCryptoClient({ authenticationDetailsProvider: provider });
       client.endpoint = kms.cryptoEndpoint;
       return client as unknown as CryptoClient;
-    })();
+    })().catch((err) => {
+      clientPromise = null;
+      throw err;
+    });
   }
   return clientPromise;
 }
 
-/**
- * Wrap a DEK under the KMS master key, bound to its owner.
- *
- * `dek` is the base64 of the raw 32 bytes — exactly the form the KMS API wants as
- * `plaintext`. The `userId` travels as associated data, so a ciphertext lifted from
- * one account's metadata is worthless against another's row: decrypting under a
- * different owner fails authentication, the same property the HMAC scheme's
- * per-user KEK provided.
- */
-export async function wrapWithKms(dek: string, userId: string, kms: KmsConfig): Promise<KmsWrapped> {
-  const client = await getClient(kms);
-  const response = await client.encrypt({
-    encryptDataDetails: { keyId: kms.keyId, plaintext: dek, associatedData: { userId } },
-  });
-  return { cloud: 1, iv: '', data: response.encryptedData.ciphertext, scheme: KMS_SCHEME };
-}
-
-/**
- * Recover a DEK from its KMS wrapper, or null when it cannot be opened.
- *
- * A null here means: KMS unreachable, the master key disabled, or the wrapper does
- * not belong to this user. Every caller already reports "locked" for a null, which
- * is the right answer for all three — no key is better than a wrong one.
- */
-export async function unwrapWithKms(
-  wrapped: { data: string },
+export async function wrapWithKms(
+  dek: string,
   userId: string,
   kms: KmsConfig,
+  purpose?: string,
+): Promise<KmsWrapped> {
+  const client = await getClient(kms);
+  const associatedData: Record<string, string> = purpose ? { userId, purpose } : { userId };
+  const response = await client.encrypt({
+    encryptDataDetails: { keyId: kms.keyId, plaintext: dek, associatedData },
+  });
+  return { cloud: 1, iv: '', data: response.encryptedData.ciphertext, scheme: purpose ? KMS_SCHEME_V2 : KMS_SCHEME };
+}
+
+export async function unwrapWithKms(
+  wrapped: { data: string; scheme?: string },
+  userId: string,
+  kms: KmsConfig,
+  purpose?: string,
 ): Promise<string | null> {
   try {
     const client = await getClient(kms);
+    if (wrapped.scheme === KMS_SCHEME_V2 && !purpose) return null;
+    const associatedData: Record<string, string> = wrapped.scheme === KMS_SCHEME_V2
+      ? { userId, purpose: purpose! }
+      : { userId };
     const response = await client.decrypt({
-      decryptDataDetails: { keyId: kms.keyId, ciphertext: wrapped.data, associatedData: { userId } },
+      decryptDataDetails: { keyId: kms.keyId, ciphertext: wrapped.data, associatedData },
     });
     const dek = response.decryptedData.plaintext;
     return typeof dek === 'string' && dek.length > 0 ? dek : null;

@@ -1,7 +1,7 @@
 /** The two deployment key providers. OCI wire envelopes remain unchanged. */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { getConfig, type Config } from './config.ts';
-import { wrapWithKms, unwrapWithKms, KMS_SCHEME } from './kms.ts';
+import { wrapWithKms, unwrapWithKms, KMS_SCHEME, KMS_SCHEME_V2 } from './kms.ts';
 import { getPool, withTransaction } from './db.ts';
 
 export interface KeyEnvelope { cloud: 1; iv: string; data: string; scheme?: string }
@@ -16,11 +16,13 @@ export async function wrapKey(value: string, userId: string, purpose: Purpose, c
     const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final(), cipher.getAuthTag()]);
     return { cloud: 1, scheme: LOCAL_SCHEME, iv: iv.toString('base64'), data: data.toString('base64') };
   }
-  return config.kms ? wrapWithKms(value, userId, config.kms) : null;
+  return config.kms ? wrapWithKms(value, userId, config.kms, purpose) : null;
 }
 
 export async function unwrapKey(envelope: KeyEnvelope, userId: string, purpose: Purpose, config: Config = getConfig()): Promise<string | null> {
-  if (envelope.scheme === KMS_SCHEME) return config.kms ? unwrapWithKms(envelope, userId, config.kms) : null;
+  if (envelope.scheme === KMS_SCHEME || envelope.scheme === KMS_SCHEME_V2) {
+    return config.kms ? unwrapWithKms(envelope, userId, config.kms, purpose) : null;
+  }
   if (envelope.scheme !== LOCAL_SCHEME || !config.localMasterKey) return null;
   try {
     const iv = Buffer.from(envelope.iv, 'base64');

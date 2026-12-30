@@ -492,11 +492,11 @@ export interface HormoneLevelAdvisory {
  * are high at once. Requires at least one lab of each hormone. Not medical advice.
  */
 export function getHormoneLevelAdvisory(results: LabResult[]): HormoneLevelAdvisory | null {
-    // Monitoring-only records carry a 0 / 'pmol/l' placeholder and must not be
-    // read as an estradiol of zero — see LabResult.monitoringOnly.
-    const hormoneLabs = results.filter(r => !isMonitoringOnlyLab(r));
-    const e2Labs = hormoneLabs.filter(r => !isT_LabUnit(r.unit));
-    const tLabs = hormoneLabs.filter(r => isT_LabUnit(r.unit));
+    // Monitoring-only and explicit `analyte: 'unknown'` records are excluded;
+    // legacy rows with `analyte === undefined` fall back to unit classification.
+    const hormoneLabs = results.filter(r => !isMonitoringOnlyLab(r) && r.analyte !== 'unknown');
+    const e2Labs = hormoneLabs.filter(r => r.analyte === 'E2' || (r.analyte === undefined && !isT_LabUnit(r.unit)));
+    const tLabs = hormoneLabs.filter(r => r.analyte === 'T' || (r.analyte === undefined && isT_LabUnit(r.unit)));
     if (!e2Labs.length || !tLabs.length) return null;
 
     const latestE2 = e2Labs.reduce((a, b) => (b.timeH > a.timeH ? b : a));
@@ -613,7 +613,12 @@ export interface LabItem {
 export function labItems(lab: LabResult): LabItem[] {
     const out: LabItem[] = [];
     if (!isMonitoringOnlyLab(lab)) {
-        out.push({ kind: isT_LabUnit(lab.unit) ? 'T' : 'E2', value: lab.concValue, unit: lab.unit });
+        const kind: 'E2' | 'T' = isTestosteroneLab(lab)
+            ? 'T'
+            : isEstradiolLab(lab)
+                ? 'E2'
+                : (isT_LabUnit(lab.unit) ? 'T' : 'E2');
+        out.push({ kind, value: lab.concValue, unit: lab.unit });
     }
     for (const mv of monitoringValues(lab)) {
         out.push({
@@ -1011,7 +1016,8 @@ function firstDoseH(events: DoseEvent[], ester: Ester): number | undefined {
 function lastEstradiolCheckH(results: LabResult[]): number | undefined {
     let last: number | undefined;
     for (const r of results) {
-        if (isMonitoringOnlyLab(r) || isT_LabUnit(r.unit)) continue;
+        if (isMonitoringOnlyLab(r) || r.analyte === 'unknown' || r.analyte === 'T') continue;
+        if (r.analyte !== 'E2' && isT_LabUnit(r.unit)) continue;
         if (last === undefined || r.timeH > last) last = r.timeH;
     }
     return last;
@@ -1103,8 +1109,9 @@ export function getRecheckReminders(
         // The anti-androgen schedules pass none: their intervals are phased from
         // therapy start, which a check does not reset (see the note above).
         checkH?: number,
+        firstOverrideH?: number,
     ): void => {
-        const firstH = firstDoseH(events, ester);
+        const firstH = firstOverrideH ?? firstDoseH(events, ester);
         // No logged dose of this compound: the app cannot know when the schedule
         // started, and a reminder with an invented start would be a false alarm.
         if (firstH === undefined) return;
@@ -1143,12 +1150,14 @@ export function getRecheckReminders(
     // someone who has never logged a check. Passing a phase of 0 with the interval
     // as its own "early" interval makes nextBoundaryMonths walk plain multiples.
     let latestE2: DoseEvent | undefined;
+    let firstE2H: number | undefined;
     for (const e of events) {
         if (!isEstradiolEster(e.ester)) continue;
         if (latestE2 === undefined || e.timeH > latestE2.timeH) latestE2 = e;
+        if (firstE2H === undefined || e.timeH < firstE2H) firstE2H = e.timeH;
     }
     if (latestE2) {
-        due('estradiol', latestE2.ester, 0, cfg.estradiolMonths, cfg.estradiolMonths, customized(['estradiolMonths']), lastEstradiolCheckH(results));
+        due('estradiol', latestE2.ester, 0, cfg.estradiolMonths, cfg.estradiolMonths, customized(['estradiolMonths']), lastEstradiolCheckH(results), firstE2H);
     }
 
     return out;
@@ -1637,7 +1646,7 @@ function ekfFit(field: ClearanceField, logObs: number[], allowClearance: boolean
         const S = H0 * ph0 + H1 * ph1 + R;
         const kg0 = ph0 / S, kg1 = ph1 / S;              // Kalman gain
         x0 += kg0 * innov;
-        x1 = clampLogFactor(x1 + kg1 * innov);
+        x1 = Math.max(Math.log(KMUL_MIN), Math.min(Math.log(KMUL_MAX), x1 + kg1 * innov));
         // P ← (I − K·H)·P
         const a00 = 1 - kg0 * H0, a01 = -kg0 * H1, a10 = -kg1 * H0, a11 = 1 - kg1 * H1;
         const np00 = a00 * p00 + a01 * p10, np01 = a00 * p01 + a01 * p11;
@@ -1677,7 +1686,7 @@ function mipdFit(field: ClearanceField, logObs: number[], count: number, allowCl
         const d0 = (A11 * b0 - A01 * b1) / det;
         const d1 = (A00 * b1 - A01 * b0) / det;
         a += d0;
-        k = clampLogFactor(k + d1);
+        k = Math.max(Math.log(KMUL_MIN), Math.min(Math.log(KMUL_MAX), k + d1));
         if (Math.abs(d0) + Math.abs(d1) < 1e-5) break;
     }
     const paa = Math.abs(det) > 1e-12 ? A11 / det : CAL_PRIOR_SD_AMP ** 2; // marginal var(a)
@@ -3158,7 +3167,7 @@ export function getActivePKParams(): PKCustomParams {
  */
 export function runSimulationWithParams(events: DoseEvent[], bodyWeightKG: number, params: PKCustomParams): SimulationResult | null {
     const saved = _activePKParams;
-    _activePKParams = { ...DEFAULT_PK_PARAMS, ...params };
+    _activePKParams = sanitizePKParams(params) ?? { ...DEFAULT_PK_PARAMS };
     try {
         return runSimulation(events, bodyWeightKG);
     } finally {
@@ -3450,6 +3459,19 @@ function resolveParams(event: DoseEvent): PKParams {
  * simulation and asks once per patch event.
  */
 const patchRemovalCache = new WeakMap<DoseEvent[], Map<DoseEvent, number>>();
+const PATCH_REMOVAL_GRACE_H = 24;
+const PATCH_MAX_OVERWEAR_H = 240;
+
+function patchHormoneKind(e: DoseEvent): 'e2' | 't' | null {
+    if (isTestosteroneEster(e.ester)) return 't';
+    if (isEstradiolEster(e.ester)) return 'e2';
+    return null;
+}
+
+function plannedPatchWearH(e: DoseEvent): number | null {
+    const planned = e.extras?.[ExtraKey.patchWearH];
+    return typeof planned === 'number' && Number.isFinite(planned) && planned > 0 ? planned : null;
+}
 
 function patchRemovalTimes(allEvents: DoseEvent[]): Map<DoseEvent, number> {
     const cached = patchRemovalCache.get(allEvents);
@@ -3470,19 +3492,44 @@ function patchRemovalTimes(allEvents: DoseEvent[]): Map<DoseEvent, number> {
             && String(a.extras?.patchInstanceId ?? a.id) === String(target));
         if (apply) { pairs.set(apply, e.timeH); used.add(apply); }
     }
-    // Second pass: untargeted removals keep the legacy FIFO pairing, oldest first.
+    // Second pass: untargeted removals use hormone-aware FIFO pairing that skips
+    // patches whose planned wear duration already ended past the grace window, so
+    // an un-removed old patch never steals a later patch's removal.
     for (const e of allEvents) {
         if (e.route === Route.patchApply && !used.has(e)) onSkin.push(e);
         else if (e.route === Route.patchRemove) {
             if (e.extras?.patchRemovalFor) continue;
-            // A legacy removal ends a patch that was already on the skin. At the
-            // same instant the UI's active-patch list and the vendored engine both
-            // keep the patch (they require a strictly later removal), so a
-            // same-instant legacy record must not zero it. It stays unpaired and a
-            // later removal can still claim the application.
-            const oldest = onSkin[0];
-            const apply = oldest !== undefined && oldest.timeH < e.timeH ? onSkin.shift() : undefined;
-            if (apply) pairs.set(apply, e.timeH);
+            const remHormone = patchHormoneKind(e);
+            const sameHormone = (a: DoseEvent) => {
+                if (!remHormone) return true;
+                const appHormone = patchHormoneKind(a);
+                return !appHormone || appHormone === remHormone;
+            };
+            // Prefer the oldest strictly-earlier patch of the same hormone that is
+            // still plausibly on the skin (no planned wear, or within planned + 24h).
+            let pickIdx = onSkin.findIndex((a) => {
+                if (a.timeH >= e.timeH || !sameHormone(a)) return false;
+                const planned = plannedPatchWearH(a);
+                return planned === null || e.timeH <= a.timeH + planned + PATCH_REMOVAL_GRACE_H;
+            });
+            // Overwear fallback: if every matching patch passed its planned end,
+            // pair with the newest unpaired patch within the overwear ceiling so a
+            // patch worn past its plan still ends at its logged removal.
+            if (pickIdx === -1) {
+                for (let i = onSkin.length - 1; i >= 0; i--) {
+                    const a = onSkin[i];
+                    if (a.timeH >= e.timeH || !sameHormone(a)) continue;
+                    const planned = plannedPatchWearH(a);
+                    if (planned !== null && e.timeH <= a.timeH + planned + PATCH_MAX_OVERWEAR_H) {
+                        pickIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (pickIdx !== -1) {
+                const [apply] = onSkin.splice(pickIdx, 1);
+                pairs.set(apply, e.timeH);
+            }
         }
     }
     patchRemovalCache.set(allEvents, pairs);

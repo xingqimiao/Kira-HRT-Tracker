@@ -3,25 +3,49 @@ import { RequestDenied } from './response.ts';
 import { getConfig } from '../config.ts';
 import { clientIp as resolveClientIp, createProxyMisconfigurationWarner } from '../clientIp.ts';
 
-/** IP and account fixed-window counters shared by all HTTP route groups in this process. */
+/** IP and account fixed-window counters isolated by risk class so public endpoints cannot starve auth. */
 const MAX_RATE_BUCKETS = 10_000;
+const MAX_PUBLIC_BUCKETS = 5_000;
 let nextRateSweepAt = 0;
 const attempts = new Map<string, { count: number; resetAt: number }>();
+const publicAttempts = new Map<string, { count: number; resetAt: number }>();
 
-export function rateLimited(key: string, max: number, windowMs: number): boolean {
+function rateLimitedIn(
+  store: Map<string, { count: number; resetAt: number }>,
+  cap: number,
+  key: string,
+  max: number,
+  windowMs: number,
+  evictOldestOnFull: boolean,
+): boolean {
   const now = Date.now();
   if (now >= nextRateSweepAt) {
     nextRateSweepAt = now + 1_000;
     for (const [k, entry] of attempts) if (entry.resetAt <= now) attempts.delete(k);
+    for (const [k, entry] of publicAttempts) if (entry.resetAt <= now) publicAttempts.delete(k);
   }
-  const entry = attempts.get(key);
+  const entry = store.get(key);
   if (!entry || entry.resetAt <= now) {
-    if (!entry && attempts.size >= MAX_RATE_BUCKETS) return true;
-    attempts.set(key, { count: 1, resetAt: now + windowMs });
+    if (!entry && store.size >= cap) {
+      for (const [k, e] of store) if (e.resetAt <= now) store.delete(k);
+      if (store.size >= cap) {
+        if (!evictOldestOnFull) return true;
+        const oldestKey = store.keys().next().value;
+        if (oldestKey !== undefined) store.delete(oldestKey);
+      }
+    }
+    store.set(key, { count: 1, resetAt: now + windowMs });
     return false;
   }
   entry.count += 1;
   return entry.count > max;
+}
+
+export function rateLimited(key: string, max: number, windowMs: number): boolean {
+  const isPublic = key.startsWith('supporters') || key.startsWith('avatar:') || key.startsWith('stats:') || key.startsWith('version:') || key.startsWith('share:');
+  return isPublic
+    ? rateLimitedIn(publicAttempts, MAX_PUBLIC_BUCKETS, key, max, windowMs, true)
+    : rateLimitedIn(attempts, MAX_RATE_BUCKETS, key, max, windowMs, true);
 }
 
 const warnProxyMisconfiguration = createProxyMisconfigurationWarner();
@@ -42,6 +66,7 @@ export function clientIp(req: FastifyRequest): string {
  */
 export function resetRateLimits(): void {
   attempts.clear();
+  publicAttempts.clear();
   nextRateSweepAt = 0;
 }
 
@@ -95,11 +120,12 @@ export const ipLimits = {
   oauthExchange: ipLimit('oauth-exchange', 'login', attemptsMessage),
   deleteAccount: ipLimit('delete', 'login', attemptsMessage),
   rotate: ipLimit('rotate-ip', 'login', laterMessage),
-  share: ipLimit('share', 'login', attemptsMessage),
+  share: ipLimit('share', 60, requestsMessage, 60),
   avatar: ipLimit('avatar', 300, requestsMessage, 60),
   stats: ipLimit('stats', 60, requestsMessage),
   version: ipLimit('version', 60, requestsMessage, 60),
   webhook: ipLimit('webhook', 120, requestsMessage, 60),
+  pushRegister: ipLimit('push-register', 30, requestsMessage, 60),
   mcp,
   applications,
 };

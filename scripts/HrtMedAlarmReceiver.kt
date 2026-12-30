@@ -7,13 +7,19 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.TimeZone
 
 class HrtMedAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        deliver(context, intent)
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIMEZONE_CHANGED -> reinstallQueue(context)
+            else -> deliver(context, intent)
+        }
     }
 
     companion object {
@@ -21,6 +27,10 @@ class HrtMedAlarmReceiver : BroadcastReceiver() {
         private const val EXACT = "med-alarm-exact"
         private const val ZONE = "med-alarm-zone"
         private const val GENERATION = "med-alarm-zone-generation"
+        private const val BOOT_COUNT = "med-alarm-boot-count"
+
+        private fun currentBootCount(context: Context): Int =
+            runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
 
         fun zone(): String {
             val raw = TimeZone.getDefault().id
@@ -69,6 +79,8 @@ class HrtMedAlarmReceiver : BroadcastReceiver() {
             val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
             val exactChanged = exact != storage.getBoolean(EXACT, false)
+            val bootNow = currentBootCount(context)
+            val bootChanged = bootNow >= 0 && bootNow != storage.getInt(BOOT_COUNT, -2)
             for (index in 0 until input.length()) {
                 val slot = input.getJSONObject(index)
                 if (slot.optString("zone").isNotEmpty()) {
@@ -77,7 +89,7 @@ class HrtMedAlarmReceiver : BroadcastReceiver() {
                 if (slot.getLong("dueAt") > System.currentTimeMillis()) next.put(slot.getString("key"), slot)
             }
             val cancel = old.keys().asSequence().filter { !next.has(it) }.toList()
-            val install = next.keys().asSequence().filter { exactChanged || old.optString(it) != next.optString(it) }.toList()
+            val install = next.keys().asSequence().filter { exactChanged || bootChanged || old.optString(it) != next.optString(it) }.toList()
             if (cancel.isEmpty() && install.isEmpty()) return true
             for (key in cancel) alarms.cancel(pending(context, key, ""))
             for (key in install) {
@@ -91,7 +103,35 @@ class HrtMedAlarmReceiver : BroadcastReceiver() {
                     alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
                 }
             }
-            return storage.edit().putString(QUEUE, next.toString()).putBoolean(EXACT, exact).commit()
+            return storage.edit().putString(QUEUE, next.toString()).putBoolean(EXACT, exact).putInt(BOOT_COUNT, bootNow).commit()
+        }
+
+        @Synchronized fun reinstallQueue(context: Context) {
+            invalidateOldZone(context)
+            val storage = prefs(context)
+            val queue = JSONObject(storage.getString(QUEUE, "{}") ?: "{}")
+            val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+            val now = System.currentTimeMillis()
+            val next = JSONObject()
+            for (key in queue.keys().asSequence().toList()) {
+                val slot = queue.optJSONObject(key) ?: continue
+                val due = slot.optLong("dueAt", 0L)
+                if (due <= now) continue
+                next.put(key, slot)
+                val alarm = pending(context, key, slot.optString("identity", ""))
+                try {
+                    if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
+                    else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
+                } catch (_: SecurityException) {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
+                }
+            }
+            storage.edit()
+                .putString(QUEUE, next.toString())
+                .putBoolean(EXACT, exact)
+                .putInt(BOOT_COUNT, currentBootCount(context))
+                .commit()
         }
 
         @Synchronized private fun deliver(context: Context, intent: Intent) {

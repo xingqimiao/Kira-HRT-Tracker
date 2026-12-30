@@ -179,8 +179,18 @@ export function xorKeys(a: string, b: string): string {
   if (ab.length !== 32 || bb.length !== 32) {
     throw new Error(`key split needs two 32-byte halves, got ${ab.length} and ${bb.length}`);
   }
+  if (Buffer.compare(ab, bb) === 0) {
+    throw new Error('key split halves must be distinct');
+  }
   const out = Buffer.alloc(32);
-  for (let i = 0; i < 32; i++) out[i] = ab[i]! ^ bb[i]!;
+  let nonZero = 0;
+  for (let i = 0; i < 32; i++) {
+    out[i] = ab[i]! ^ bb[i]!;
+    nonZero |= out[i]!;
+  }
+  if (nonZero === 0) {
+    throw new Error('key split produced an all-zero key');
+  }
   return out.toString('base64');
 }
 
@@ -682,29 +692,43 @@ function randomToken(prefix: string): string {
 // One-time codes — the OAuth callback's handoff to the web app
 // ---------------------------------------------------------------------------
 
-const oneTimeCodes = new Map<string, { userId: string; expiresAt: number }>();
+const oneTimeCodes = new Map<string, {
+  userId: string;
+  provider?: 'x' | 'google';
+  clientChallenge?: string | null;
+  expiresAt: number;
+}>();
 
-/**
- * Mint a single-use code that the OAuth callback puts in a redirect URL.
- *
- * The session token must not go in that URL: redirect URLs land in browser
- * history, in `Referer` headers, and in the logs of every hop. A code that is
- * worthless after one redemption, and expires in two minutes, does not matter if
- * it is observed.
- */
-export function issueOneTimeCode(userId: string): string {
+export function issueOneTimeCode(
+  userId: string,
+  opts: { provider?: 'x' | 'google'; clientChallenge?: string | null } = {},
+): string {
   const now = Date.now();
   sweepExpiring(oneTimeCodes, now);
   const code = randomToken('otc');
-  oneTimeCodes.set(code, { userId, expiresAt: now + ONE_TIME_CODE_TTL_MS });
+  oneTimeCodes.set(code, {
+    userId,
+    provider: opts.provider,
+    clientChallenge: opts.clientChallenge ?? null,
+    expiresAt: now + ONE_TIME_CODE_TTL_MS,
+  });
   return code;
 }
 
-export function redeemOneTimeCode(code: string): string | null {
+export function redeemOneTimeCode(
+  code: string,
+  opts: { provider?: 'x' | 'google'; clientVerifier?: string | null } = {},
+): string | null {
   const now = Date.now();
   sweepExpiring(oneTimeCodes, now);
   const entry = oneTimeCodes.get(code);
   if (!entry) return null;
+  if (entry.provider && opts.provider && entry.provider !== opts.provider) return null;
+  if (entry.clientChallenge) {
+    if (typeof opts.clientVerifier !== 'string' || !opts.clientVerifier) return null;
+    const expected = createHash('sha256').update(opts.clientVerifier).digest('base64url');
+    if (expected !== entry.clientChallenge) return null;
+  }
   oneTimeCodes.delete(code);
   return entry.userId;
 }

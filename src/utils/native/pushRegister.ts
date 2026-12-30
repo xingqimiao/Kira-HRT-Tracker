@@ -205,7 +205,7 @@ export async function retryPendingPushUnregister(): Promise<void> {
  * device to forget, and with `null` when the session is already gone — then only the
  * local record and FCM's own token are cleared.
  */
-export async function unregisterPush(authToken: string | null, opts: { retryable?: boolean } = {}): Promise<void> {
+export async function unregisterPush(authToken: string | null): Promise<void> {
     let deviceToken: string | null = null;
     try {
         deviceToken = secureGet(LAST_TOKEN_KEY);
@@ -213,25 +213,15 @@ export async function unregisterPush(authToken: string | null, opts: { retryable
         deviceToken = null;
     }
     if (authToken && deviceToken) {
-        const ok = await apiFetch(apiEndpoint('/api/push/unregister'), {
+        await apiFetch(apiEndpoint('/api/push/unregister'), {
             method: 'POST',
             headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: deviceToken }),
-        }).then((res) => res.ok).catch(() => false);
-        if (!ok && opts.retryable) {
-            // Keep the device token and queue the call. Signing out used to fire this
-            // and forget, so a failure left the server still pushing the old account's
-            // reminders here until that account's next explicit revoke.
-            try {
-                secureSet(PENDING_UNREGISTER_KEY, JSON.stringify({ deviceToken, authToken }));
-            } catch {
-                // No storage: the retry is lost, but the next registration still
-                // reclaims the token server-side.
-            }
-            return;
-        }
+        }).catch(() => undefined);
     }
+    // Never persist a live session token in localStorage after sign-out.
     try {
+        secureRemove(PENDING_UNREGISTER_KEY);
         secureRemove(LAST_TOKEN_KEY);
     } catch {
         // Ignore: nothing more can be done if storage is unavailable.

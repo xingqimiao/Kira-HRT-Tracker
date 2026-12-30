@@ -288,12 +288,19 @@ export function normalizeText(raw: unknown): string {
         // never occurs; a two-decimal value ending in `1` is never touched.
         .replace(/[↑↓⇡⇣]/g, ' ')
         .replace(/(\d+\.\d{2})1(?=\s*(?:[<>≤≥＜＞]|$))/gm, '$1')
-        // A decimal comma, but not a thousands separator: `45,2` → `45.2`, while
-        // `1,234` is left alone because the lookahead refuses a third digit.
+        // Strip thousands-grouping commas (`1,234` → `1234`, `1,234.5` → `1234.5`) before
+        // converting decimal commas or turning remaining commas into list separators.
+        .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
+        // A decimal comma: `45,2` → `45.2`.
         .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
-        // Collapse spaces around decimal dots (e.g. `40. 43` → `40.43`, `0. 48` → `0.48`),
-        // which OCR emits when character bounding boxes have kerning gaps.
-        .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, '$1.$2')
+        // Collapse spaces around decimal dots (`40. 43` → `40.43`, `0. 48` → `0.48`),
+        // without merging numbered list prefixes like `1. 45 pg/mL` or `1. 45.2 pg/mL`.
+        .replace(/(^|[^\d.])(\d+)\s*\.\s*(\d{1,2})(?![\d.])/gm, (m, lead, intPart, fracPart) => {
+            const atLineStart = lead === '' || lead === '\n';
+            const hasSpaceAfterDot = /\.\s+/.test(m);
+            if (atLineStart && hasSpaceAfterDot && intPart !== '0' && Number(intPart) <= 20) return m;
+            return `${lead}${intPart}.${fracPart}`;
+        })
         // The rest are list separators.
         .replace(/[，、,]/g, ' ')
         // Collapse runs of spaces.

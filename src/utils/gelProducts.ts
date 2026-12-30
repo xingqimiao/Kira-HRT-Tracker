@@ -43,6 +43,15 @@ export const GEL_CUSTOM_ID_BASE = 1000;
 /** Storage key holding the JSON array. Exported so the settings bag can carry it. */
 export const GEL_PRODUCTS_STORAGE_KEY = 'app-gel-products';
 
+/** Monotonic high-water mark so deleted custom product ids are never reused. */
+const GEL_ID_SEQ_STORAGE_KEY = 'app-gel-id-seq';
+
+/** Epoch offset (2023-11-14) to seed cross-device unique ids well within 32-bit signed int range. */
+const GEL_ID_EPOCH_SEC = 1_700_000_000;
+
+/** In-memory floor so allocation stays monotonic even if storage writes fail (quota/private mode). */
+let lastAllocatedGelId = GEL_CUSTOM_ID_BASE - 1;
+
 /** Fired after a write, so the engine can re-read the registry. */
 export const GEL_PRODUCTS_EVENT = 'gel-products-changed';
 
@@ -88,6 +97,28 @@ export function readGelProducts(): GelProduct[] {
     }
 }
 
+function readGelIdSeq(): number {
+    try {
+        const raw = secureGet(GEL_ID_SEQ_STORAGE_KEY);
+        if (!raw) return GEL_CUSTOM_ID_BASE - 1;
+        const parsed = Number(raw);
+        return Number.isSafeInteger(parsed) && parsed >= GEL_CUSTOM_ID_BASE ? parsed : GEL_CUSTOM_ID_BASE - 1;
+    } catch {
+        return GEL_CUSTOM_ID_BASE - 1;
+    }
+}
+
+function recordGelIdHighWater(id: number): void {
+    if (!Number.isSafeInteger(id) || id < GEL_CUSTOM_ID_BASE) return;
+    if (id > lastAllocatedGelId) lastAllocatedGelId = id;
+    const nextSeq = Math.max(readGelIdSeq(), lastAllocatedGelId);
+    try {
+        secureSet(GEL_ID_SEQ_STORAGE_KEY, String(nextSeq));
+    } catch {
+        // Quota or private mode: `lastAllocatedGelId` still keeps this session monotonic.
+    }
+}
+
 /**
  * Replace the catalogue and announce the change.
  *
@@ -97,6 +128,8 @@ export function readGelProducts(): GelProduct[] {
  */
 export function writeGelProducts(list: readonly GelProduct[]): void {
     const clean = list.map(asStoredProduct).filter((p): p is GelProduct => p !== null);
+    let maxId = GEL_CUSTOM_ID_BASE - 1;
+    for (const p of clean) if (p.id > maxId) maxId = p.id;
     try {
         secureSet(GEL_PRODUCTS_STORAGE_KEY, JSON.stringify(clean));
     } catch {
@@ -104,6 +137,7 @@ export function writeGelProducts(list: readonly GelProduct[]): void {
         // and there is nothing better to do than leave storage as it was.
         return;
     }
+    if (maxId >= GEL_CUSTOM_ID_BASE) recordGelIdHighWater(maxId);
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(GEL_PRODUCTS_EVENT));
     }
@@ -112,21 +146,29 @@ export function writeGelProducts(list: readonly GelProduct[]): void {
 /** Persist a catalog before importing records which reference it. */
 export async function writeGelProductsDurably(list: readonly GelProduct[]): Promise<void> {
     const clean = list.map(asStoredProduct).filter((p): p is GelProduct => p !== null);
+    let maxId = GEL_CUSTOM_ID_BASE - 1;
+    for (const p of clean) if (p.id > maxId) maxId = p.id;
     await secureSetDurably(GEL_PRODUCTS_STORAGE_KEY, JSON.stringify(clean));
+    if (maxId >= GEL_CUSTOM_ID_BASE) recordGelIdHighWater(maxId);
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(GEL_PRODUCTS_EVENT));
 }
 
 /**
  * The next free id.
  *
- * Starts at 1000 and goes above the highest existing id rather than filling gaps:
- * a gap could be an id a *deleted* product's dose records still carry, and reusing
- * it would silently re-point those records at the new product.
+ * Monotonic and never reused after deletion: combines the current list's max, a
+ * persisted high-water mark, an in-memory session floor (surviving write failures),
+ * and a second-resolution timestamp floor so two offline devices do not collide on
+ * id 1000 before syncing.
  */
 export function nextGelProductId(list: readonly GelProduct[]): number {
-    let max = GEL_CUSTOM_ID_BASE - 1;
-    for (const p of list) if (p.id > max) max = p.id;
-    return max + 1;
+    let floor = Math.max(GEL_CUSTOM_ID_BASE - 1, readGelIdSeq(), lastAllocatedGelId);
+    for (const p of list) if (p.id > floor) floor = p.id;
+    const timeSeed = Math.floor(Date.now() / 1000) - GEL_ID_EPOCH_SEC;
+    if (Number.isSafeInteger(timeSeed) && timeSeed > floor) floor = timeSeed;
+    const next = floor + 1;
+    recordGelIdHighWater(next);
+    return next;
 }
 
 export interface GelProductsImportResult {

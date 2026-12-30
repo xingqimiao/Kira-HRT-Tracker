@@ -44,10 +44,27 @@ export async function observeDeviceTimezone(
   return result.ok && result.rejected.length === 0;
 }
 
+export async function forgetDeviceTimezone(
+  ctx: AuthContext,
+  settingKey: string,
+): Promise<void> {
+  if (!settingKey.startsWith('push_timezone_')) return;
+  await RecordService.putMany({ ...ctx, trustedActor: true }, [], async (client) => {
+    const previous = await RecordService.get(ctx, 'scalar:appSettings', client);
+    const data = previous?.data as { stamp?: number; value?: { settingsUpdatedAt?: number; settings?: Record<string, unknown> } } | undefined;
+    const prevSettings = data?.value?.settings;
+    if (!prevSettings || !(settingKey in prevSettings)) return [];
+    const nextSettings = { ...prevSettings };
+    delete nextSettings[settingKey];
+    const stamp = Math.max(Date.now(), (data?.stamp ?? 0) + 1);
+    const value = { ...(data?.value ?? {}), settings: nextSettings, settingsUpdatedAt: data?.value?.settingsUpdatedAt ?? stamp };
+    return [{ id: 'scalar:appSettings', category: 'setting', takenAt: stamp, data: { value, stamp } }];
+  }).catch(() => undefined);
+}
+
 export async function getSettings(ctx: AuthContext) {
   const found = await settings.get(ctx.userId);
-  if (found) return mergeSealedPreferences(ctx, found);
-  return {
+  const base: UserSettings = found ?? {
     bodyWeightKg: null,
     bodyWeightUpdatedAt: null,
     hrtMode: 'transfem' as const,
@@ -58,6 +75,7 @@ export async function getSettings(ctx: AuthContext) {
     timezone: null,
     appState: null,
   };
+  return mergeSealedPreferences(ctx, base);
 }
 
 export async function updateSettings(
@@ -109,14 +127,36 @@ export async function updateSettings(
     const value = update[column];
     if (value !== undefined) appSettings[APP_SETTING_BY_COLUMN[column].appKey] = value;
   }
+  const stamp = Date.now();
   const value = await withTransaction(async (client) => {
     await lockRestoreGeneration(client, ctx);
     await settings.upsert(ctx.userId, update, client);
     if (Object.keys(appSettings).length > 0) {
-      await settings.mergeAppSettings(ctx.userId, appSettings, Date.now(), client);
+      await settings.mergeAppSettings(ctx.userId, appSettings, stamp, client);
     }
     await client.query('UPDATE users SET sync_version = sync_version + 1 WHERE id = $1', [ctx.userId]);
     return settings.get(ctx.userId, client);
   });
+  // Mirror app-setting updates into the sealed `scalar:appSettings` record so
+  // browser sync and `appStateForRead()` see the update instead of reverting it.
+  if (Object.keys(appSettings).length > 0) {
+    await RecordService.putMany({ ...ctx, trustedActor: true }, [], async (client) => {
+      const previous = await RecordService.get(ctx, 'scalar:appSettings', client).catch(() => null);
+      const prevData = previous?.data as { stamp?: number; value?: { settings?: Record<string, unknown>; settingsUpdatedAt?: number } } | undefined;
+      const nextStamp = Math.max(stamp, (prevData?.stamp ?? 0) + 1);
+      return [{
+        id: 'scalar:appSettings',
+        category: 'setting',
+        takenAt: nextStamp,
+        data: {
+          value: {
+            settings: appSettings,
+            settingsUpdatedAt: nextStamp,
+          },
+          stamp: nextStamp,
+        },
+      }];
+    }).catch(() => undefined);
+  }
   return { ok: true, value };
 }

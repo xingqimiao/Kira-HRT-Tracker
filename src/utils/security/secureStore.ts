@@ -286,10 +286,15 @@ const REMINDER_BOOKKEEPING_KEYS: ReadonlySet<string> = new Set([
   'hrt-exact-alarm-prompted',
 ]);
 
+export const LOCAL_OWNER_KEY = 'hrt-local-owner';
+
 /**
  * Copy the signed-in account's records into the signed-out (`hrt-*`) namespace
  * before dropping the session, so signing out keeps the user's records visible
  * locally instead of presenting an empty app.
+ *
+ * Tags the local copy with `hrt-local-owner` so a *different* account signing
+ * in on this browser later will never adopt the previous user's records.
  */
 export async function preserveAccountDataLocally(userId: string): Promise<void> {
   if (!userId) return;
@@ -297,9 +302,14 @@ export async function preserveAccountDataLocally(userId: string): Promise<void> 
   const prefix = `hrt-u${userId}-`;
   const summaryKey = `${prefix}summary`;
   const copies: [string, string][] = [];
+  const keys = new Set<string>();
   for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (!key || !key.startsWith(prefix) || key === summaryKey) continue;
+    const k = localStorage.key(i);
+    if (k) keys.add(k);
+  }
+  for (const k of cache.keys()) keys.add(k);
+  for (const key of keys) {
+    if (!key.startsWith(prefix) || key === summaryKey) continue;
     const value = get(key);
     if (value === null) continue;
     copies.push([`hrt-${key.slice(prefix.length)}`, value]);
@@ -307,32 +317,211 @@ export async function preserveAccountDataLocally(userId: string): Promise<void> 
   for (const [localKey, value] of copies) {
     set(localKey, value);
   }
+  set(LOCAL_OWNER_KEY, userId);
   await flushSecureStore();
 }
+
+const EXTRA_WIPE_KEYS: ReadonlySet<string> = new Set([
+  'hrt_core_token',
+  'hrt_core_user',
+  'hrt_core_device_pass',
+  'hrt_core_keep',
+  'app-gel-products',
+  'app-settings-at',
+  'app-chart-style',
+  'app-reading-decimals',
+  'app-hide-aa',
+  'app-auto-backup',
+  LOCAL_OWNER_KEY,
+]);
 
 export async function clearAccountData(): Promise<void> {
   // Land any ciphertext still on the microtask queue first: `set` writes
   // asynchronously, and a write that resolved after this loop would put a key back
   // that the user just asked to delete.
   await flushSecureStore();
-  const doomed: string[] = [];
+  const allKeys = new Set<string>();
   for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (!key || BOOT_KEYS.has(key) || REMINDER_BOOKKEEPING_KEYS.has(key)) continue;
+    const k = localStorage.key(i);
+    if (k) allKeys.add(k);
+  }
+  for (const k of cache.keys()) allKeys.add(k);
+
+  const doomed: string[] = [];
+  for (const key of allKeys) {
+    if (BOOT_KEYS.has(key) || REMINDER_BOOKKEEPING_KEYS.has(key)) continue;
     if (
       key.startsWith('hrt-u')
       || key.startsWith('hrt-')
       || key.startsWith('avatar-cache-v1:')
-      || key === 'hrt_core_token'
-      || key === 'hrt_core_user'
+      || EXTRA_WIPE_KEYS.has(key)
     ) {
       doomed.push(key);
     }
   }
   for (const key of doomed) {
+    nextWriteRevision(key);
     cache.delete(key);
     localStorage.removeItem(key);
   }
+}
+
+export async function clearLocalCache(): Promise<number> {
+  await flushSecureStore();
+  const allKeys = new Set<string>();
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const k = localStorage.key(i);
+    if (k) allKeys.add(k);
+  }
+  for (const k of cache.keys()) allKeys.add(k);
+
+  let removed = 0;
+  for (const key of allKeys) {
+    if (key.startsWith('avatar-cache-v1:') || key === 'hrt-push-unregister-pending') {
+      nextWriteRevision(key);
+      cache.delete(key);
+      localStorage.removeItem(key);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+export interface LocalStorageOwnerSummary {
+  /** 'local' for signed-out / anonymous storage, or a signed-in userId. */
+  owner: string;
+  /** When owner === 'local' and preserved from a signed-out account, that account's userId. */
+  preservedFromUserId?: string;
+  bytes: number;
+  keyCount: number;
+  doseCount: number;
+  labCount: number;
+}
+
+export interface LocalStorageSummary {
+  recordBytes: number;
+  cacheBytes: number;
+  totalBytes: number;
+  recordKeyCount: number;
+  cacheKeyCount: number;
+  owners: LocalStorageOwnerSummary[];
+}
+
+const KNOWN_OWNER_SUFFIX_RE = /^hrt-u(.+?)-(?:masc-)?(events|lab-results|dose-templates|quick-doses|journal|deletions|weight|pk-params|cal-method|cal-history-mode|cal-route-isolation|aa-chart|hrt-start|recheck-intervals|ocr-model-tier|pk-engine|weight-at|pk-params-at|med-plan|med-plan-at|med-plan-cleared-at|hrt-milestone|recheck-dismissed|last-known-timezone|analyte-backfill)$/;
+
+function ownerOfRecordKey(key: string): string | null {
+  const m = KNOWN_OWNER_SUFFIX_RE.exec(key);
+  if (m) return m[1];
+  if (key.startsWith('hrt-u')) {
+    const rest = key.slice(5);
+    const dash = rest.indexOf('-');
+    return dash > 0 ? rest.slice(0, dash) : 'local';
+  }
+  if (key.startsWith('hrt-') && key !== LOCAL_OWNER_KEY) return 'local';
+  return null;
+}
+
+function countJsonArray(key: string): number {
+  try {
+    const raw = get(key);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearOwnerLocalData(owner: string): Promise<number> {
+  await flushSecureStore();
+  const allKeys = new Set<string>();
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const k = localStorage.key(i);
+    if (k) allKeys.add(k);
+  }
+  for (const k of cache.keys()) allKeys.add(k);
+
+  let removed = 0;
+  for (const key of allKeys) {
+    if (BOOT_KEYS.has(key) || REMINDER_BOOKKEEPING_KEYS.has(key)) continue;
+    if (key.startsWith('avatar-cache-v1:') || key === 'hrt-push-unregister-pending') continue;
+    const keyOwner = ownerOfRecordKey(key);
+    const match = owner === 'local'
+      ? (keyOwner === 'local' || key === LOCAL_OWNER_KEY)
+      : keyOwner === owner;
+    if (!match) continue;
+    nextWriteRevision(key);
+    cache.delete(key);
+    localStorage.removeItem(key);
+    removed += 1;
+  }
+  return removed;
+}
+
+export function getLocalStorageSummary(activeOwner = 'local'): LocalStorageSummary {
+  let recordBytes = 0;
+  let cacheBytes = 0;
+  let recordKeyCount = 0;
+  let cacheKeyCount = 0;
+  const byOwner = new Map<string, { bytes: number; keyCount: number }>();
+
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key || BOOT_KEYS.has(key) || REMINDER_BOOKKEEPING_KEYS.has(key)) continue;
+    const val = localStorage.getItem(key) ?? '';
+    const bytes = (key.length + val.length) * 2;
+    if (key.startsWith('avatar-cache-v1:') || key === 'hrt-push-unregister-pending') {
+      cacheBytes += bytes;
+      cacheKeyCount += 1;
+    } else if (key.startsWith('hrt-u') || key.startsWith('hrt-') || EXTRA_WIPE_KEYS.has(key)) {
+      recordBytes += bytes;
+      recordKeyCount += 1;
+      const owner = ownerOfRecordKey(key);
+      if (owner) {
+        const cur = byOwner.get(owner) ?? { bytes: 0, keyCount: 0 };
+        cur.bytes += bytes;
+        cur.keyCount += 1;
+        byOwner.set(owner, cur);
+      }
+    }
+  }
+
+  // Always include the currently active owner so the user sees their own bucket even at 0 B.
+  if (!byOwner.has(activeOwner)) {
+    byOwner.set(activeOwner, { bytes: 0, keyCount: 0 });
+  }
+
+  const preservedFromUserId = get(LOCAL_OWNER_KEY) || undefined;
+  const owners: LocalStorageOwnerSummary[] = [...byOwner.entries()].map(([owner, stat]) => {
+    const prefix = owner === 'local' ? 'hrt-' : `hrt-u${owner}-`;
+    const doseCount = countJsonArray(`${prefix}events`) + countJsonArray(`${prefix}masc-events`);
+    const labCount = countJsonArray(`${prefix}lab-results`) + countJsonArray(`${prefix}masc-lab-results`);
+    return {
+      owner,
+      ...(owner === 'local' && preservedFromUserId ? { preservedFromUserId } : {}),
+      bytes: stat.bytes,
+      keyCount: stat.keyCount,
+      doseCount,
+      labCount,
+    };
+  });
+
+  owners.sort((a, b) => {
+    if (a.owner === activeOwner) return -1;
+    if (b.owner === activeOwner) return 1;
+    if (a.owner === 'local') return -1;
+    if (b.owner === 'local') return 1;
+    return b.bytes - a.bytes;
+  });
+
+  return {
+    recordBytes,
+    cacheBytes,
+    totalBytes: recordBytes + cacheBytes,
+    recordKeyCount,
+    cacheKeyCount,
+    owners,
+  };
 }
 
 /**
@@ -344,6 +533,7 @@ export async function clearAccountData(): Promise<void> {
  * out on the next launch. Sign-in awaits this.
  */
 export async function flushSecureStore(): Promise<void> {
-    if (pendingWrites.size === 0) return;
-    await Promise.allSettled([...pendingWrites]);
+    while (pendingWrites.size > 0) {
+        await Promise.allSettled([...pendingWrites]);
+    }
 }

@@ -42,7 +42,7 @@ import {
     RestoreUnsupportedRecordError,
     RestoreVersionConflict,
 } from './restoreGeneration.ts';
-import { openPayload, sealPayload } from './payloadCrypto.ts';
+import { openPayload, recordPayloadAad, sealPayload } from './payloadCrypto.ts';
 import {
     settings, settingsScalarFor, settingsScalars, appStateForRead, type SettingsScalar,
 } from './settings.ts';
@@ -256,13 +256,19 @@ async function purgeTombstoned(
     const removable: { id: string; encrypted: string }[] = [];
     for (let start = 0; start < doomed.length; start += INSERT_CHUNK) {
         const chunk = doomed.slice(start, start + INSERT_CHUNK);
-        const { rows } = await getPool().query<{ id: string; payload_encrypted: string }>(
-            `SELECT id, payload_encrypted FROM records WHERE user_id = $1 AND id = ANY($2::text[])`,
+        const { rows } = await getPool().query<{ id: string; taken_at: Date; category: string; payload_encrypted: string }>(
+            `SELECT id, taken_at, category, payload_encrypted FROM records WHERE user_id = $1 AND id = ANY($2::text[])`,
             [ctx.userId, chunk],
         );
         for (const row of rows) {
             let data: unknown;
-            try { data = open(row.payload_encrypted, ctx); } catch { continue; }
+            try {
+                data = open(row.payload_encrypted, ctx, {
+                    id: row.id,
+                    category: row.category,
+                    takenAt: row.taken_at.getTime(),
+                });
+            } catch { continue; }
             const stamp = (data as { updatedAt?: unknown } | null)?.updatedAt;
             const at = cutoff.get(row.id) ?? 0;
             // A record newer than the delete is a restore of it, not a copy to purge.
@@ -383,14 +389,14 @@ function dekKey(ctx: AuthContext): Buffer {
     return key;
 }
 
-/** Seal a payload under its account's DEK. */
-function seal(data: unknown, ctx: AuthContext): string {
-    return sealPayload(data, dekKey(ctx));
+/** Seal a payload under its account's DEK, binding row metadata as GCM AAD (v3:). */
+function seal(data: unknown, ctx: AuthContext, meta: { id: string; category: string; takenAt: number }): string {
+    return sealPayload(data, dekKey(ctx), recordPayloadAad({ userId: ctx.userId, ...meta }));
 }
 
-/** Open a payload under its account's DEK. */
-function open(sealed: string, ctx: AuthContext): unknown {
-    return openPayload(sealed, dekKey(ctx));
+/** Open a payload under its account's DEK, verifying GCM AAD on v3: rows and supporting legacy v2: rows. */
+function open(sealed: string, ctx: AuthContext, meta: { id: string; category: string; takenAt: number }): unknown {
+    return openPayload(sealed, dekKey(ctx), recordPayloadAad({ userId: ctx.userId, ...meta }));
 }
 
 function isCategory(value: unknown): value is RecordCategory {
@@ -451,8 +457,10 @@ function prepareRecord(
         ? body.id.trim()
         : `srv:${randomUUID()}`;
 
-    const takenAt = parseTakenAt(body?.takenAt);
-    if (takenAt === null) return { ok: false, id, error: 'takenAt: must be a date or epoch milliseconds' };
+    const parsedTakenAt = parseTakenAt(body?.takenAt);
+    if (parsedTakenAt === null) return { ok: false, id, error: 'takenAt: must be a date or epoch milliseconds' };
+    // Integer-millisecond precision keeps SQL `taken_at`, cursor pagination, and v3 AAD identical.
+    const takenAt = Math.trunc(parsedTakenAt);
 
     const category = body?.category === undefined ? 'dose' : body.category;
     if (!isCategory(category)) {
@@ -461,7 +469,7 @@ function prepareRecord(
 
     if (body?.data === undefined || body.data === null) return { ok: false, id, error: 'data: required' };
 
-    const sealed = seal(body.data, ctx);
+    const sealed = seal(body.data, ctx, { id, category, takenAt });
     if (sealed.length > MAX_BODY_BYTES) return { ok: false, id, error: 'data: too large' };
 
     return { ok: true, value: { id, takenAt, category, sealed } };
@@ -531,8 +539,9 @@ export async function currentSyncVersion(ctx: AuthContext): Promise<number> {
  */
 export async function currentAccountVersion(
     ctx: AuthContext,
+    client?: PoolClient,
 ): Promise<{ syncVersion: number; restoreGeneration: string }> {
-    const { rows } = await getPool().query<{ sync_version: string; restore_generation: string }>(
+    const { rows } = await (client ?? getPool()).query<{ sync_version: string; restore_generation: string }>(
         'SELECT sync_version, restore_generation FROM users WHERE id = $1',
         [ctx.userId],
     );
@@ -543,17 +552,11 @@ export async function currentAccountVersion(
     };
 }
 
-/**
- * One page of the change log, oldest change first.
- *
- * Ascending by `(sync_version, id)` so the client's watermark only ever moves forward.
- * `upToVersion` bounds the page to the version captured before the read; `afterVersion`
- * + `afterId` resume inside a group of rows written by one request.
- */
 async function listByVersion(
     ctx: AuthContext,
     opts: ListOptions,
     limit: number,
+    client?: PoolClient,
 ): Promise<{ records: StoredRecord[]; unreadable: number }> {
     const params: unknown[] = [ctx.userId, limit];
     let where = 'user_id = $1';
@@ -578,7 +581,7 @@ async function listByVersion(
         }
     }
 
-    const { rows } = await getPool().query<{
+    const { rows } = await (client ?? getPool()).query<{
         id: string; taken_at: Date; category: string; payload_encrypted: string;
         updated_at: Date; sync_version: string;
     }>(
@@ -594,11 +597,12 @@ async function listByVersion(
     let unreadable = 0;
     for (const row of rows) {
         try {
+            const takenAt = row.taken_at.getTime();
             records.push({
                 id: row.id,
-                takenAt: row.taken_at.getTime(),
+                takenAt,
                 category: isCategory(row.category) ? row.category : 'dose',
-                data: open(row.payload_encrypted, ctx),
+                data: open(row.payload_encrypted, ctx, { id: row.id, category: row.category, takenAt }),
                 updatedAt: row.updated_at.getTime(),
                 syncVersion: Number(row.sync_version),
             });
@@ -639,6 +643,7 @@ function restoreRecordProblem(id: string, item: { category?: unknown; data?: unk
         if (parts.length !== 2 || !['weight', 'pkParams', 'appSettings', 'medPlan'].includes(parts[1])) {
             return 'unknown scalar id';
         }
+        if (item.category !== 'setting') return 'category must be setting';
         const body = item.data as { stamp?: unknown } | null;
         if (!body || typeof body !== 'object' || Array.isArray(body)) return 'scalar data must be an object';
         if (typeof body.stamp !== 'number' || !Number.isFinite(body.stamp)) return 'scalar stamp must be a number';
@@ -649,6 +654,7 @@ function restoreRecordProblem(id: string, item: { category?: unknown; data?: unk
     if (!MODES.includes(mode as Mode)) return 'unknown mode';
     if (kind === 'del') {
         if (rest.length !== 1 || !TOMBSTONE_KINDS.includes(rest[0])) return 'unknown tombstone kind';
+        if (item.category !== 'setting') return 'category must be setting';
         const map = item.data;
         if (!map || typeof map !== 'object' || Array.isArray(map)) return 'tombstone data must be an object';
         for (const [appId, at] of Object.entries(map)) {
@@ -738,6 +744,8 @@ export const RecordService = {
                 if (!prepared.ok) throw new RestoreInputError(prepared.error);
                 const existing = records.findIndex(record => record.id === item.id);
                 if (existing < 0) records.push(prepared.value); else records[existing] = prepared.value;
+                const syntheticScalar = scalarOf(item.id, item.data);
+                if (syntheticScalar) scalars.push(syntheticScalar);
             }
             const advanced = await client.query<{ sync_version: string; restore_generation: string }>(
                 'UPDATE users SET sync_version = sync_version + 1, restore_generation = restore_generation + 1 WHERE id = $1 RETURNING sync_version, restore_generation', [ctx.userId],
@@ -782,23 +790,29 @@ export const RecordService = {
             throw new Error('key rotation needs two 32-byte keys');
         }
         const run = async (db: PoolClient) => {
-            const { rows } = await db.query<{ id: string; payload_encrypted: string }>(
-                `SELECT id, payload_encrypted FROM records WHERE user_id = $1 ORDER BY id FOR UPDATE`,
+            const { rows } = await db.query<{ id: string; taken_at: Date; category: string; payload_encrypted: string }>(
+                `SELECT id, taken_at, category, payload_encrypted FROM records WHERE user_id = $1 ORDER BY id FOR UPDATE`,
                 [userId],
             );
             let reencrypted = 0;
             let unreadable = 0;
             for (const row of rows) {
+                const aad = recordPayloadAad({
+                    userId,
+                    id: row.id,
+                    category: row.category,
+                    takenAt: row.taken_at.getTime(),
+                });
                 let plain: unknown;
                 try {
-                    plain = openPayload(row.payload_encrypted, oldDek);
+                    plain = openPayload(row.payload_encrypted, oldDek, aad);
                 } catch {
                     unreadable++;
                     continue;
                 }
                 await db.query(
                     `UPDATE records SET payload_encrypted = $1 WHERE user_id = $3 AND id = $2`,
-                    [sealPayload(plain, newDek), row.id, userId],
+                    [sealPayload(plain, newDek, aad), row.id, userId],
                 );
                 reencrypted++;
             }
@@ -823,27 +837,21 @@ export const RecordService = {
         ctx: AuthContext,
         body: { id?: unknown; takenAt?: unknown; category?: unknown; data?: unknown },
     ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-        // Same guard as the batch path: an empty plan with no clear marker is silence,
-        // and silence must not erase the stored one.
-        const guarded = body?.id === 'scalar:medPlan'
-            ? mergeIncomingMedPlan(body, await readStoredMedPlan(ctx)) as typeof body
-            : body;
-        const prepared = prepareRecord(ctx, guarded);
-        if (!prepared.ok) return { ok: false, error: prepared.error };
-        const { id, takenAt, category, sealed } = prepared.value;
-
-        // Conflict target is the full key `(user_id, id)`, not the id alone.
-        //
-        // The id is the client's identity for the record, but it is only unique
-        // *within an account*: the scalars (`scalar:weight`, `scalar:pkParams`,
-        // `scalar:appSettings`) are named the same on every account. A key on the id
-        // by itself let the first account to sync own those names globally and made
-        // every later account's write of them fail — see the schema's note. The
-        // `user_id` in the key also means the conflict can only ever be this
-        // account's own row, so no `WHERE` guard is needed to keep one account from
-        // overwriting another's.
-        const rows = await withTransaction(async client => {
+        const result = await withTransaction(async client => {
             await lockRestoreGeneration(client, ctx);
+            let guarded: unknown = body;
+            if (body?.id === 'scalar:appSettings') {
+                const storedAppSettings = await RecordService.get(ctx, 'scalar:appSettings', client).catch(() => null);
+                const priorAppSettings = jsonObject((storedAppSettings?.data as { value?: unknown } | null)?.value);
+                guarded = mergeIncomingAppState(guarded, priorAppSettings);
+            }
+            if (body?.id === 'scalar:medPlan') {
+                guarded = mergeIncomingMedPlan(guarded, await readStoredMedPlan(ctx, client));
+            }
+            const prepared = prepareRecord(ctx, guarded as { id?: unknown; takenAt?: unknown; category?: unknown; data?: unknown });
+            if (!prepared.ok) return { ok: false as const, error: prepared.error };
+            const { id, takenAt, category, sealed } = prepared.value;
+
             const { rows } = await client.query<{ id: string }>(
             `WITH bumped AS (
                  UPDATE users SET sync_version = sync_version + 1
@@ -862,13 +870,13 @@ export const RecordService = {
              RETURNING id`,
                 [ctx.userId, takenAt, category, sealed, id],
             );
-            const scalar = scalarOf(id, body?.data);
+            const scalar = scalarOf(id, (guarded as { data?: unknown })?.data);
             await reflectSettings(ctx, scalar ? [scalar] : [], client);
-            return rows;
+            if (rows.length === 0) return { ok: false as const, error: 'id_unavailable' };
+            return { ok: true as const, id: rows[0].id };
         });
 
-        if (rows.length === 0) return { ok: false, error: 'id_unavailable' };
-        return { ok: true, id: rows[0].id };
+        return result;
     },
 
     /**
@@ -935,10 +943,29 @@ export const RecordService = {
             // return the copy this batch just stored and the change would look like none.
             const priorTombstones = await readTombstoneMaps(ctx, items, client);
             for (const raw of items) {
-                const item = mergeIncomingMedPlan(
+                let item: unknown = mergeIncomingMedPlan(
                     mergeIncomingAppState(raw, priorAppSettings),
                     priorMedPlan,
                 );
+                // Union-merge incoming tombstone maps (`del:<mode>:<kind>`) against prior
+                // stored tombstones so concurrent deletes from another device/MCP are never clobbered.
+                const rawRec = item as { id?: unknown; data?: unknown } | null;
+                if (typeof rawRec?.id === 'string' && rawRec.id.startsWith('del:') && priorTombstones.has(rawRec.id)) {
+                    const incomingMap = jsonObject(rawRec.data);
+                    const priorMap = priorTombstones.get(rawRec.id)!;
+                    if (incomingMap) {
+                        const mergedMap: Record<string, number> = {};
+                        for (const [k, v] of Object.entries(priorMap)) {
+                            if (typeof v === 'number' && Number.isFinite(v)) mergedMap[k] = v;
+                        }
+                        for (const [k, v] of Object.entries(incomingMap)) {
+                            if (typeof v === 'number' && Number.isFinite(v) && (!(k in mergedMap) || v > mergedMap[k])) {
+                                mergedMap[k] = v;
+                            }
+                        }
+                        item = { ...rawRec, data: mergedMap };
+                    }
+                }
                 const prepared = prepareRecord(ctx, item as { id?: unknown; takenAt?: unknown; category?: unknown; data?: unknown });
                 if (prepared.ok) {
                     pending.set(prepared.value.id, prepared.value);
@@ -1011,9 +1038,10 @@ export const RecordService = {
     async list(
         ctx: AuthContext,
         opts: ListOptions = {},
+        client?: PoolClient,
     ): Promise<{ records: StoredRecord[]; unreadable: number }> {
         const limit = Math.min(Math.max(Number(opts.limit ?? 200) || 200, 1), 1000);
-        if (opts.byVersion) return listByVersion(ctx, opts, limit);
+        if (opts.byVersion) return listByVersion(ctx, opts, limit, client);
 
         const params: unknown[] = [ctx.userId, limit];
         let where = 'user_id = $1';
@@ -1047,7 +1075,7 @@ export const RecordService = {
             where += ` AND id LIKE $${params.length}`;
         }
 
-        const { rows } = await getPool().query<{
+        const { rows } = await (client ?? getPool()).query<{
             id: string; taken_at: Date; category: string; payload_encrypted: string;
             updated_at: Date;
         }>(
@@ -1064,11 +1092,12 @@ export const RecordService = {
 
         for (const row of rows) {
             try {
+                const takenAt = row.taken_at.getTime();
                 records.push({
                     id: row.id,
-                    takenAt: row.taken_at.getTime(),
+                    takenAt,
                     category: isCategory(row.category) ? row.category : 'dose',
-                    data: open(row.payload_encrypted, ctx),
+                    data: open(row.payload_encrypted, ctx, { id: row.id, category: row.category, takenAt }),
                     updatedAt: row.updated_at.getTime(),
                 });
             } catch {
@@ -1105,19 +1134,26 @@ export const RecordService = {
                 const kind = structured ? WIRE_TO_TOMBSTONE_KIND[parts[0]] : legacy?.kind;
                 if (appId && kind && (mode === 'transfem' || mode === 'transmasc')) {
                     const mapKey = `del:${mode}:${kind}`;
-                    const existing = await client.query<{ payload_encrypted: string }>(
-                        'SELECT payload_encrypted FROM records WHERE user_id = $1 AND id = $2', [ctx.userId, mapKey],
+                    const existing = await client.query<{ taken_at: Date; category: string; payload_encrypted: string }>(
+                        'SELECT taken_at, category, payload_encrypted FROM records WHERE user_id = $1 AND id = $2', [ctx.userId, mapKey],
                     );
-                    const prior = existing.rows.length ? open(existing.rows[0].payload_encrypted, ctx) : {};
+                    const prior = existing.rows.length
+                        ? open(existing.rows[0].payload_encrypted, ctx, {
+                            id: mapKey,
+                            category: existing.rows[0].category,
+                            takenAt: existing.rows[0].taken_at.getTime(),
+                        })
+                        : {};
                     if (!prior || typeof prior !== 'object' || Array.isArray(prior)) throw new Error('invalid tombstone');
-                    const map = { ...(prior as Record<string, number>), [appId]: Date.now() };
+                    const nowMs = Date.now();
+                    const map = { ...(prior as Record<string, number>), [appId]: nowMs };
                     await client.query(
                         `INSERT INTO records (user_id, id, taken_at, category, payload_encrypted, sync_version)
-                         VALUES ($1, $2, now(), 'setting', $3, $4::bigint)
+                         VALUES ($1, $2, to_timestamp($3 / 1000.0), 'setting', $4, $5::bigint)
                          ON CONFLICT (user_id, id) DO UPDATE SET taken_at = EXCLUDED.taken_at,
                            category = EXCLUDED.category, payload_encrypted = EXCLUDED.payload_encrypted,
                            updated_at = now(), sync_version = EXCLUDED.sync_version`,
-                        [ctx.userId, mapKey, seal(map, ctx), versions[0].sync_version],
+                        [ctx.userId, mapKey, nowMs, seal(map, ctx, { id: mapKey, category: 'setting', takenAt: nowMs }), versions[0].sync_version],
                     );
                 }
             }
@@ -1144,11 +1180,12 @@ export const RecordService = {
         if (rows.length === 0) return null;
         const row = rows[0];
         try {
+            const takenAt = row.taken_at.getTime();
             return {
                 id: row.id,
-                takenAt: row.taken_at.getTime(),
+                takenAt,
                 category: isCategory(row.category) ? row.category : 'dose',
-                data: open(row.payload_encrypted, ctx),
+                data: open(row.payload_encrypted, ctx, { id: row.id, category: row.category, takenAt }),
                 updatedAt: row.updated_at.getTime(),
             };
         } catch {
@@ -1178,9 +1215,10 @@ export const RecordService = {
             while (true) {
                 const { rows } = await client.query('FETCH FORWARD 1000 FROM export_records');
                 for (const row of rows) {
+                    const takenAt = row.taken_at.getTime();
                     records.push({
-                        id: row.id, takenAt: row.taken_at.getTime(), category: row.category,
-                        data: open(row.payload_encrypted, ctx), updatedAt: row.updated_at.getTime(),
+                        id: row.id, takenAt, category: row.category,
+                        data: open(row.payload_encrypted, ctx, { id: row.id, category: row.category, takenAt }), updatedAt: row.updated_at.getTime(),
                     });
                 }
                 if (rows.length < 1000) return { records, unreadable: 0 };
@@ -1382,8 +1420,14 @@ export async function buildExportPayload(ctx: AuthContext): Promise<{
         for (const mode of MODES) {
             const block = appState.modes[mode];
             if (!block) continue;
-            if (Array.isArray(block.doseTemplates)) modes[mode].doseTemplates = block.doseTemplates;
-            if (Array.isArray(block.quickDoses)) modes[mode].quickDoses = block.quickDoses;
+            // Independent `tpl:*` / `quick:*` rows are authoritative; only fall back to
+            // legacy `appState.modes` copies when no independent rows exist for that mode.
+            if (modes[mode].doseTemplates.length === 0 && Array.isArray(block.doseTemplates)) {
+                modes[mode].doseTemplates = block.doseTemplates;
+            }
+            if (modes[mode].quickDoses.length === 0 && Array.isArray(block.quickDoses)) {
+                modes[mode].quickDoses = block.quickDoses;
+            }
         }
     }
 

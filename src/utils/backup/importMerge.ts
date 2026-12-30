@@ -19,11 +19,13 @@
  *     newer copy. Stamping it "now" would make the backup win that merge and overwrite
  *     the newer data — a fallback timer is not an edit.
  */
+import { syncTimestamp } from '../syncClock.ts';
+
 export function importedAdditions<T extends { id: string }>(
     incoming: readonly T[],
     existing: readonly { id: string }[],
     tombstones: Readonly<Record<string, number>>,
-    now: number = Date.now(),
+    now: number = syncTimestamp(),
 ): T[] {
     const ids = new Set(existing.map((record) => record.id));
     const out: T[] = [];
@@ -121,7 +123,7 @@ export function countRepairableRecords<T extends { id: string }>(
 export function importedRepairs<T extends { id: string }>(
     incoming: readonly T[],
     existing: readonly T[],
-    now: number = Date.now(),
+    now: number = syncTimestamp(),
 ): { next: T[]; repaired: number } {
     if (incoming.length === 0 || existing.length === 0) {
         return { next: [...existing], repaired: 0 };

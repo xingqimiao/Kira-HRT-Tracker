@@ -93,6 +93,12 @@ export function detectForeignFormat(input: string | ArrayBuffer | Uint8Array): F
         return { source: 'kira', parsed, encrypted: false, hasIter: false };
     }
 
+    // 1a. Oyama's explicit CompleteBackupBundle format (used by Settings export
+    //     and the closed hosted-site "download all data" page).
+    if (isObject(parsed) && parsed.format === 'oyama-hrt-complete-backup') {
+        return { source: 'oyama', parsed, encrypted: false, hasIter: false };
+    }
+
     // 1b. Featherline's unencrypted "Export as JSON" (`PlainExport.kt`), or a
     //     decrypted Featherline snapshot passed into preview: carries
     //     `medicationLogs`/`bloodTestPanels` and either `app.packageName === "com.mkx.hrttracker"`
@@ -199,6 +205,11 @@ const ESTER_ALIASES: Record<string, string> = {
     trip: 'GNRH',
 };
 
+/** Kira's supported Route codes (mirrored as plain strings to keep this module decoupled from logic.ts). */
+const SUPPORTED_ROUTES = new Set<string>([
+    'sublingual', 'injection', 'patchApply', 'patchRemove', 'gel', 'oral',
+]);
+
 /** Known Oyama route aliases that map cleanly onto Kira's Route enum. */
 const ROUTE_ALIASES: Record<string, string> = {
     sc: 'injection',
@@ -220,6 +231,16 @@ function normalizeOyamaRecordList(
         if (typeof route === 'string' && Object.hasOwn(ROUTE_ALIASES, route)) {
             route = ROUTE_ALIASES[route];
             mutated = true;
+        }
+        // An explicit foreign route that Kira does not model or record (e.g.
+        // Oyama's `nasal` or `pellet`) must be skipped with a visible reason
+        // rather than silently dropped later by the sanitizer.
+        if (typeof route === 'string' && route !== '' && !SUPPORTED_ROUTES.has(route)) {
+            changed = true;
+            skippedDoses.count++;
+            const r = `unsupported route "${route}"`;
+            if (!skippedDoses.reasons.includes(r)) skippedDoses.reasons.push(r);
+            continue;
         }
         if (typeof ester === 'string' && Object.hasOwn(ESTER_ALIASES, ester)) {
             ester = ESTER_ALIASES[ester];

@@ -14,6 +14,7 @@
  * resolve the name and pin the connection to the resolved address.
  */
 import { isIPv4, isIPv6 } from 'node:net';
+import { lookup } from 'node:dns/promises';
 
 /** Hostnames that name a local or internal service. */
 const LOCAL_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa'];
@@ -60,15 +61,62 @@ function blockedIpv4(octets: number[]): boolean {
   return false;
 }
 
-/** Whether an IPv6 address is loopback, unspecified, unique-local, link-local, or multicast. */
+function parseIpv6Groups(addr: string): number[] | null {
+  const bare = addr.toLowerCase().split('%')[0];
+  if (!isIPv6(bare)) return null;
+  let working = bare;
+  const lastColon = working.lastIndexOf(':');
+  if (lastColon >= 0 && working.includes('.')) {
+    const tail = working.slice(lastColon + 1);
+    if (!isIPv4(tail)) return null;
+    const octets = tail.split('.').map(Number);
+    const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
+    const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
+    working = `${working.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = working.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves[1] ? halves[1].split(':') : [];
+  const fill = 8 - (left.length + right.length);
+  if (fill < 0 || (halves.length === 1 && fill !== 0)) return null;
+  const parts = [...left, ...Array<string>(fill).fill('0'), ...right];
+  if (parts.length !== 8) return null;
+  const groups = parts.map((p) => parseInt(p, 16));
+  return groups.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff) ? null : groups;
+}
+
+/** Whether an IPv6 address is loopback, unspecified, private, transition-embedded private IPv4, or reserved. */
 function blockedIpv6(addr: string): boolean {
-  if (addr === '::1') return true;
-  if (addr === '::') return true;
-  const head = parseInt(addr.split(':')[0], 16);
-  if (Number.isNaN(head)) return true;
-  if ((head & 0xfe00) === 0xfc00) return true;
-  if ((head & 0xffc0) === 0xfe80) return true;
-  if ((head & 0xff00) === 0xff00) return true;
+  const g = parseIpv6Groups(addr);
+  if (!g) return true;
+  const allZeroPrefix6 = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
+  // Unspecified (::) or loopback (::1)
+  if (allZeroPrefix6 && g[5] === 0 && g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true;
+  // IPv4-mapped (::ffff:0:0/96) or IPv4-compatible (::/96)
+  if (allZeroPrefix6 && (g[5] === 0xffff || g[5] === 0)) {
+    return blockedIpv4([(g[6]! >> 8) & 0xff, g[6]! & 0xff, (g[7]! >> 8) & 0xff, g[7]! & 0xff]);
+  }
+  // NAT64 well-known prefix (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+  if (g[0] === 0x0064 && g[1] === 0xff9b) {
+    if (g[2] === 0x0001) return true;
+    if (g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      return blockedIpv4([(g[6]! >> 8) & 0xff, g[6]! & 0xff, (g[7]! >> 8) & 0xff, g[7]! & 0xff]);
+    }
+  }
+  // 6to4 (2002::/16) — embeds IPv4 in g[1], g[2]
+  if (g[0] === 0x2002) {
+    return blockedIpv4([(g[1]! >> 8) & 0xff, g[1]! & 0xff, (g[2]! >> 8) & 0xff, g[2]! & 0xff]);
+  }
+  // Discard-only (100::/64)
+  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+  // Teredo (2001:0000::/32) and documentation (2001:db8::/32)
+  if (g[0] === 0x2001 && (g[1] === 0x0000 || g[1] === 0x0db8)) return true;
+  // Unique-local (fc00::/7), link-local (fe80::/10), deprecated site-local (fec0::/10), multicast (ff00::/8)
+  if ((g[0]! & 0xfe00) === 0xfc00) return true;
+  if ((g[0]! & 0xffc0) === 0xfe80) return true;
+  if ((g[0]! & 0xffc0) === 0xfec0) return true;
+  if ((g[0]! & 0xff00) === 0xff00) return true;
   return false;
 }
 
@@ -76,18 +124,27 @@ function blockedIpv6(addr: string): boolean {
 export function isBlockedHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
   const host = lower.endsWith('.') ? lower.slice(0, -1) : lower;
-  if (host === 'localhost') return true;
+  if (!host || host === 'localhost') return true;
   if (LOCAL_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
 
   const bare = host.startsWith('[') ? host.slice(1, -1) : host;
-  const lastColon = bare.lastIndexOf(':');
-  if (lastColon >= 0) {
-    const tail = bare.slice(lastColon + 1);
-    if (isIPv4(tail)) return blockedIpv4(tail.split('.').map(Number));
+  if (isIPv4(bare)) return blockedIpv4(bare.split('.').map(Number));
+  if (bare.includes(':')) {
     if (isIPv6(bare)) return blockedIpv6(bare);
+    return true;
+  }
+  return false;
+}
+
+/** Screen both the literal host and all DNS-resolved addresses against internal/private ranges. */
+export async function isBlockedResolvedHost(hostname: string): Promise<boolean> {
+  if (isBlockedHost(hostname)) return true;
+  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (isIPv4(bare) || isIPv6(bare) || bare.endsWith('.test')) return false;
+  try {
+    const records = await lookup(bare, { all: true });
+    return records.some((rec) => isBlockedHost(rec.address));
+  } catch {
     return false;
   }
-
-  if (isIPv4(bare)) return blockedIpv4(bare.split('.').map(Number));
-  return false;
 }

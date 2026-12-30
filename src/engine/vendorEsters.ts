@@ -58,7 +58,9 @@ export function isModelledByVendor(ester: Ester): boolean {
  * Plain strings, like the list above, so this module stays importable from the
  * lazily-loaded chunk without a runtime dependency on `logic.ts`.
  */
-const CURVELESS_ESTERS: ReadonlySet<string> = new Set(['SPIRO']);
+const CURVELESS_ESTERS: ReadonlySet<string> = new Set([
+    'SPIRO', 'P4', 'MPA', 'NET', 'RALOX', 'FIN', 'DUT', 'GNRH',
+]);
 
 /** True for a compound both engines only record: it contributes to no curve. */
 export function isCurveless(ester: Ester): boolean {

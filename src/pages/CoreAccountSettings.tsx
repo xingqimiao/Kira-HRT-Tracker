@@ -536,9 +536,19 @@ const CoreAccountSettings: React.FC<CoreAccountSettingsProps> = ({ session, onBa
           summary={summary}
           onClose={() => { setDialog(null); setError(null); }}
           onSubmit={async (pw) => {
-            await run(async () => {
+            setBusy(true);
+            setError(null);
+            setNotice(null);
+            try {
               await coreAuth.deleteAccount(token!, pw);
-            });
+            } catch (err) {
+              setError(describe(err));
+              throw err;
+            } finally {
+              setBusy(false);
+            }
+            // Account is deleted server-side; sign out locally while keeping
+            // the tagged local copy (`hrt-local-owner`) intact for this user.
             await session.signOut().catch(() => undefined);
             onDeleted();
           }}

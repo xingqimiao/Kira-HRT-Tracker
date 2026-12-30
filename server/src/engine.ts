@@ -39,6 +39,7 @@
 
 import {
   applyPKOverrides,
+  getActivePKParams,
   runSimulation,
   runSimulationWithParams,
   computeCalibration,
@@ -193,11 +194,12 @@ export function calibrate(
   routeIsolation: boolean = true,
 ): CalibrationResult {
   if (params && Object.keys(params).length > 0) {
+    const saved = getActivePKParams();
     applyPKOverrides(params);
     try {
       return computeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode, routeIsolation);
     } finally {
-      applyPKOverrides({});
+      applyPKOverrides(saved);
     }
   }
   return computeCalibration(baselineSim, events, bodyWeightKG, labs, method, historyMode, routeIsolation);

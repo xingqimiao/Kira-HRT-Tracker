@@ -208,7 +208,11 @@ export async function changePassword(
 
   const user = await loadUser({ id: ctx.userId });
   if (!user) return { ok: false, error: 'account not found' };
+  if (user.locked_until && user.locked_until.getTime() > Date.now()) {
+    return { ok: false, error: 'account is temporarily locked; try again later' };
+  }
   if (!(await verifyPassword(String(currentPassword), user.password_hash))) {
+    await noteFailedUnlock(user.id);
     return { ok: false, error: 'current password is incorrect' };
   }
 
@@ -241,10 +245,14 @@ export async function rotateKeys(
 
   const user = await loadUser({ id: ctx.userId });
   if (!user) return { ok: false, error: 'account not found' };
+  if (user.locked_until && user.locked_until.getTime() > Date.now()) {
+    return { ok: false, error: 'account is temporarily locked; try again later' };
+  }
   if (!user.password_hash) {
     return { ok: false, error: 'bind a password to this account before rotating its key' };
   }
   if (!(await verifyPassword(password.value, user.password_hash))) {
+    await noteFailedUnlock(user.id);
     return { ok: false, error: 'password is incorrect' };
   }
 
@@ -381,8 +389,14 @@ export async function bindCredentials(
   if (!user) return { ok: false, error: 'account not found' };
 
   if (user.password_hash) {
+    if (user.locked_until && user.locked_until.getTime() > Date.now()) {
+      return { ok: false, error: 'account is temporarily locked; try again later' };
+    }
     const okCurrent = await verifyPassword(String(currentPasswordRaw ?? ''), user.password_hash);
-    if (!okCurrent) return { ok: false as const, error: 'current password is incorrect' };
+    if (!okCurrent) {
+      await noteFailedUnlock(user.id);
+      return { ok: false as const, error: 'current password is incorrect' };
+    }
   }
 
   if (username.value !== user.username) {

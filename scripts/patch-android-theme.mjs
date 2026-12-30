@@ -400,9 +400,19 @@ if (!manifestXml.includes('HrtMessagingService')) {
         '    </application>',
     );
 }
+if (!manifestXml.includes('android.permission.RECEIVE_BOOT_COMPLETED')) {
+    manifestXml = manifestXml.replace('<application',
+        '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application');
+}
 if (!manifestXml.includes('HrtMedAlarmReceiver')) {
     manifestXml = manifestXml.replace('</application>',
-        '<receiver android:name=".HrtMedAlarmReceiver" android:exported="false" />\n    </application>');
+        '<receiver android:name=".HrtMedAlarmReceiver" android:exported="false">\n' +
+        '            <intent-filter>\n' +
+        '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n' +
+        '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n' +
+        '                <action android:name="android.intent.action.TIMEZONE_CHANGED" />\n' +
+        '            </intent-filter>\n' +
+        '        </receiver>\n    </application>');
 }
 if (!manifestXml.includes('HrtOcrDownloadService')) {
     manifestXml = manifestXml.replace('</application>',

@@ -356,6 +356,36 @@ function rememberDevicePass(username: string, pass: unknown): void {
   }
 }
 
+const OAUTH_VERIFIER_KEY = 'hrt_oauth_verifier';
+
+function toBase64Url(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function createOAuthClientChallenge(): Promise<string | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return null;
+  const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  try { sessionStorage.setItem(OAUTH_VERIFIER_KEY, verifier); } catch { /* ignore */ }
+  try { secureSet(OAUTH_VERIFIER_KEY, verifier); } catch { /* ignore */ }
+  return toBase64Url(new Uint8Array(digest));
+}
+
+function takeOAuthClientVerifier(): string | undefined {
+  let v: string | null = null;
+  try {
+    v = sessionStorage.getItem(OAUTH_VERIFIER_KEY);
+    sessionStorage.removeItem(OAUTH_VERIFIER_KEY);
+  } catch { /* ignore */ }
+  try {
+    if (!v) v = secureGet(OAUTH_VERIFIER_KEY);
+    secureRemove(OAUTH_VERIFIER_KEY);
+  } catch { /* ignore */ }
+  return v || undefined;
+}
+
 export const coreAuth = {
   // --- Registration ---------------------------------------------------------
 
@@ -498,6 +528,10 @@ export const coreAuth = {
     if (opts.intent) query.set('intent', opts.intent);
     if (opts.turnstileToken) query.set('turnstile_token', opts.turnstileToken);
     if (opts.returnUri) query.set('return_uri', opts.returnUri);
+    if (purpose === 'login') {
+      const challenge = await createOAuthClientChallenge().catch(() => null);
+      if (challenge) query.set('client_challenge', challenge);
+    }
     const suffix = query.toString() ? `?${query.toString()}` : '';
     const raw = await request<any>(
       `/auth/${provider}/start${suffix}`,
@@ -519,9 +553,14 @@ export const coreAuth = {
   ): Promise<{ userId: string; username: string; token: string | null }> {
     // Reading the parked preference here is deliberate: this is the one call both
     // provider flows make, and it is the only moment the choice is still available.
+    const clientVerifier = takeOAuthClientVerifier();
     const raw = await request<any>(`/auth/${provider}/exchange`, {
       method: 'POST',
-      body: JSON.stringify({ code, ...(takeKeepSignedIn() ? { persistent: true } : {}) }),
+      body: JSON.stringify({
+        code,
+        ...(takeKeepSignedIn() ? { persistent: true } : {}),
+        ...(clientVerifier ? { client_verifier: clientVerifier } : {}),
+      }),
     });
     return {
       userId: raw.user_id,
@@ -683,12 +722,28 @@ export function loginProvidersIfKnown(): { x: boolean; google: boolean } | null 
  * `loginProviders`' and is unchanged: an unreadable probe resolves to neither
  * provider.
  */
+async function fetchLoginProvidersStrict(): Promise<{ x: boolean; google: boolean }> {
+  const res = await apiFetch(apiEndpoint('/health'));
+  if (!res.ok) throw new Error(`health status ${res.status}`);
+  const body = (await res.json()) as { x_login?: boolean; google_login?: boolean };
+  return { x: body.x_login === true, google: body.google_login === true };
+}
+
 export function primeLoginProviders(): Promise<{ x: boolean; google: boolean }> {
+  if (providerAnswer) return Promise.resolve(providerAnswer);
   if (!providerRequest) {
-    providerRequest = coreAuth.loginProviders().then(answer => {
-      providerAnswer = answer;
-      return answer;
-    });
+    providerRequest = fetchLoginProvidersStrict().then(
+      answer => {
+        providerAnswer = answer;
+        return answer;
+      },
+      () => {
+        // Transient network / 5xx failure: do not cache permanently so the next
+        // mount or online recovery retries `/health` cleanly.
+        providerRequest = null;
+        return { x: false, google: false };
+      },
+    );
   }
   return providerRequest;
 }

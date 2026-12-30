@@ -252,7 +252,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         cat: CatId; route: Route; drugId: string; patchMode: PatchMode;
         dose: number; doseText: string;
         gelSite: number; gelProductId: number; gelCoverage: number; gelCoApplied: number; gelWashHours: number;
-        slTier: number; patchWearDays: string;
+        slTier: number; patchWearDays: string; vehicle: VehicleType;
     } | null>(null);
     const [snack, setSnack] = useState('');
     const [showInjectionGuide, setShowInjectionGuide] = useState(false);
@@ -552,6 +552,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
         }
         const wearH = tpl.extras?.[ExtraKey.patchWearH];
         setPatchWearDays(typeof wearH === 'number' && wearH > 0 ? trimNumber(wearH / 24) : '');
+        setVehicle(tpl.extras?.[ExtraKey.vehicle] === VehicleType.aqueous ? VehicleType.aqueous : VehicleType.oil);
 
         setActiveTplId(tpl.id);
         setTplSnapPending(true);
@@ -586,6 +587,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             const restoredTheta = eventToEdit?.extras?.[ExtraKey.sublingualTheta];
             setSlStoredTheta(typeof restoredTheta === 'number' && Number.isFinite(restoredTheta) ? restoredTheta : null);
             setPatchWearDays(snap.patchWearDays);
+            setVehicle(snap.vehicle);
         }
         preTplRef.current = null;
         tplBaselineRef.current = null;
@@ -605,7 +607,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
             preTplRef.current = {
                 cat, route, drugId, patchMode, dose, doseText,
                 gelSite, gelProductId, gelCoverage, gelCoApplied, gelWashHours,
-                slTier, patchWearDays,
+                slTier, patchWearDays, vehicle,
             };
         }
         applyTemplate(tpl);

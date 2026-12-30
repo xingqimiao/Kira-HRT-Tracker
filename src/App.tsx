@@ -16,7 +16,7 @@ import { DoseEvent } from '../logic';
 import type { Lang } from './i18n/types';
 import { useAppData } from './hooks/useAppData';
 import { useBackupImportExport } from './hooks/useBackupImportExport';
-import { useAppNavigation, ViewKey } from './hooks/useAppNavigation';
+import { useAppNavigation, isViewKey, ViewKey } from './hooks/useAppNavigation';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { useCoreSync } from './hooks/useCoreSync';
 import { onAppSettingsApplied } from './utils/appSettings';
@@ -164,6 +164,7 @@ const AppContent = () => {
         mergeImportedData,
         countInvalidImport,
         countRepairableImport,
+        sanitizeImportForOverwrite,
         buildExportPayload,
         applySyncedState,
         scope,
@@ -349,16 +350,8 @@ const AppContent = () => {
         }
     }, [coreSession.user?.userId]);
 
-    useLiveShareSync({
-        authToken: coreSession.token,
-        mode,
-        events,
-        simulation,
-        calibrationFn,
-        calibrationOffsetFn,
-    });
-
-    const initialView = landingIntent?.view || (new URLSearchParams(window.location.search).get('view') as ViewKey | null) || 'home';
+    const queryView = new URLSearchParams(window.location.search).get('view');
+    const initialView: ViewKey = landingIntent?.view || (isViewKey(queryView) ? queryView : 'home');
     const {
         currentView,
         transitionDirection,
@@ -519,11 +512,28 @@ const AppContent = () => {
         inactiveImportRevision,
         calibrationMethod,
         calibrationHistoryMode,
+        calibrationRouteIsolation,
         aaChartMode,
         hrtStartDate,
         recheckIntervals,
         ocrModelTier,
         pkEngine,
+        theme,
+        keyColor,
+        chartStyle,
+        readingDecimals,
+        hideAA,
+        mode,
+    });
+
+    useLiveShareSync({
+        authToken: coreSession.token,
+        ready: readyScope === scope && (!coreSession.isSignedIn || coreSyncState.bootstrapped),
+        mode,
+        events,
+        simulation,
+        calibrationFn,
+        calibrationOffsetFn,
     });
 
     useEffect(() => {
@@ -588,6 +598,7 @@ const AppContent = () => {
         buildExportPayload,
         countInvalidImport,
         countRepairableImport,
+        sanitizeImportForOverwrite,
         mergeImportedData,
         restoreToCloud: coreSyncState.restoreToCloud,
         previewRestore: coreSyncState.previewRestore,
@@ -968,6 +979,8 @@ const AppContent = () => {
                             onExport={handleExportConfirm}
                             onQuickExport={handleQuickExport}
                             onClearAllEvents={clearAllEvents}
+                            onWipeDeviceData={coreSession.wipeDeviceData}
+                            currentUser={coreSession.user}
                             events={events}
                             showDialog={showDialog}
                             setIsDisclaimerOpen={setIsDisclaimerOpen}
