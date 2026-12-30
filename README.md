@@ -18,12 +18,12 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 
 ## 功能
 
-- **记录**：注射 / 口服 / 舌下 / 凝胶 / 贴片（含佩戴时长与摘下关联）、化验结果与监控项（肝功能、钾等）、体感日记、快捷模板、批量添加。
-- **估算与校准**：折线 / K 线（OHLC）浓度曲线；4 种校准估计器（关闭 / MIPD / EKF / OU-Kalman）与实时预览；默认按注射 / 口服与舌下 / 经皮三类给药途径隔离校准（可开关）；内置与 Transmtf 两套 PK 引擎随时切换。
+- **记录**：注射 / 口服 / 舌下 / 凝胶 / 贴片（含佩戴时长与摘下关联）/ 皮下植入体 / 睾酮鼻喷、化验结果与监控项（肝功能、钾等）、体感日记、快捷模板、批量添加；支持自定义**日界线**（凌晨用药归属前一天）与时间范围筛选。
+- **估算与校准**：折线 / K 线（OHLC）浓度曲线（支持双指捏合与 Ctrl+滚轮缩放）；4 种校准估计器（关闭 / MIPD / EKF / OU-Kalman）与实时预览；默认按注射 / 口服与舌下 / 经皮三类给药途径隔离校准（可开关）；内置与 Transmtf 两套 PK 引擎随时切换。
 - **用药方案与提醒**：支持「每日 N 次 / 每 x 小时 / 每 x 天」三种周期、逾期高亮一键补记与复查周期提示；网页端可见时每 60 秒检查，APK 端走系统精准闹钟 + FCM 补推双重去重。
 - **本机化验单识别**：拍照后完全在本机用 ONNX（PP-OCR）识别，图片不出设备。
-- **账号、增量同步与分享**：用户名密码、X 与 Google 登录可互相绑定；设备会话列表可逐个注销；跨设备增量云同步；可生成带过期时间与密码的只读分享链接；支持全量导出与彻底删号。
-- **多端与多语言**：支持 7 种语言（简中、繁中、粤语、英、日、韩、土）按需加载；PWA 离线可用；Android（Tauri 2 + Kotlin 原生桥）支持生物识别应用锁、预测式返回与系统文件导出。
+- **账号、增量同步与分享**：用户名密码、X 与 Google 登录可互相绑定；设备会话列表可逐个注销；跨设备增量云同步；可生成带过期时间与密码的只读 / 实时分享链接；支持全量导出与彻底删号。
+- **外观、多端与多语言**：Material 3 Expressive + Google HCT 配色系统（精选预设 + 自定义 HCT 调色盘，Android 12+ 可选跟随系统壁纸动态取色）；支持 7 种语言（简中、繁中、粤语、英、日、韩、土）按需加载；PWA 离线可用；Android（Tauri 2 + Kotlin 原生桥）支持生物识别应用锁、预测式返回与系统文件导出。
 
 ### 下载安装
 
@@ -53,10 +53,10 @@ Web 应用、Android 应用、MCP 服务端共用一套「应用内核」，云�
 | 雌激素 · 口服 / 舌下 | 戊酸雌二醇（EV）· 17β-雌二醇（E2） |
 | 雌激素 · 凝胶 | 17β-雌二醇凝胶 · 戊酸雌二醇凝胶 |
 | 雌激素 · 注射 | EV · 庚酸雌二醇（EN）· 环戊丙酸雌二醇（EC）· 苯甲酸雌二醇（EB）· 十一酸雌二醇（EU） |
-| 雌激素 · 贴片 | 50 / 100 / 150 / 200 µg/天，以及「摘下」 |
+| 雌激素 · 贴片 / 植入体 | 50 / 100 / 150 / 200 µg/天贴片（含「摘下」）· 17β-雌二醇皮下植入体（25 / 50 / 100 mg） |
 | 抗雄激素 | 醋酸环丙孕酮（CPA）· 螺内酯 · 比卡鲁胺 · GnRH 类似物（仅记录） |
-| 孕激素 / SERM | 微粉化黄体酮 · 雷洛昔芬 |
-| 睾酮 · 凝胶 / 注射 / 胶囊 | 未酯化睾酮凝胶 · 环戊丙酸睾酮（TC）· 庚酸睾酮（TE）· 十一酸睾酮注射液 · 十一酸睾酮软胶囊 |
+| 辅助用药 | 微粉化黄体酮 · 雷洛昔芬（SERM）· 阿那曲唑 / 来曲唑 / 依西美坦（AI，仅记录） |
+| 睾酮 · 凝胶 / 注射 / 胶囊 / 鼻喷 / 植入体 | 未酯化睾酮凝胶 · 环戊丙酸睾酮（TC）· 庚酸睾酮（TE）· 十一酸睾酮注射液 · 十一酸睾酮软胶囊 · 睾酮鼻喷凝胶（Natesto）· 睾酮皮下植入体（Testopel） |
 | 周期用药 | 醋酸甲羟孕酮（MPA）· 炔诺酮 |
 | 毛发 | 非那雄胺 · 度他雄胺 |
 
@@ -179,7 +179,7 @@ Android 构建（Tauri 2，JDK 17+ / Android SDK 37）：
 export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
-# 商店渠道（无 FCM / 无自更新）追加：HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.6-fdroid"}'
+# 商店渠道（无 FCM / 无自更新）追加：HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.7.1-fdroid"}'
 ```
 
 ## 自行托管
@@ -219,6 +219,9 @@ node_modules/.bin/tauri android build --apk --target aarch64
   </a>
   <a href="https://github.com/YELANDAOKONG" title="YELANDAOKONG">
     <img src="https://wsrv.nl/?url=github.com/YELANDAOKONG.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="YELANDAOKONG" />
+  </a>
+  <a href="https://github.com/tataqioko" title="tataqioko">
+    <img src="https://wsrv.nl/?url=github.com/tataqioko.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="tataqioko" />
   </a>
 </p>
 

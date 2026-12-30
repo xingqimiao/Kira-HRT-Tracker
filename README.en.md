@@ -22,12 +22,12 @@ Built by **[KiraEqual](https://kiramyao.com)** · [About](https://hrt.kiramyao.c
 
 ## Features
 
-- **Logging** — injections, oral, sublingual, gel, and patches (with wear duration and removal links); lab results and monitoring bloods (liver, potassium, etc.); subjective journal; quick templates; batch add.
-- **Estimation & calibration** — line and OHLC curves; 4 calibration estimators (Off / MIPD / EKF / OU-Kalman) with live preview; per-route calibration isolation (injection / oral & sublingual / transdermal, on by default and toggleable); switchable built-in and Transmtf PK engines.
+- **Logging** — injections, oral, sublingual, gel, patches (with wear duration and removal links), subcutaneous pellets, and testosterone nasal gel; lab results and monitoring bloods (liver, potassium, etc.); subjective journal; quick templates; batch add; configurable **dose-day boundary** and timeline range filter.
+- **Estimation & calibration** — line and OHLC curves (with pinch and Ctrl+wheel zoom); 4 calibration estimators (Off / MIPD / EKF / OU-Kalman) with live preview; per-route calibration isolation (injection / oral & sublingual / transdermal, on by default and toggleable); switchable built-in and Transmtf PK engines.
 - **Medication plans & reminders** — N times daily, every X hours, or every X days, with overdue highlights and re-check cycle prompts; 60 s web check when visible, and exact OS alarms + FCM catch-up (deduplicated) on Android.
 - **On-device lab scanning** — photograph a lab report and run ONNX (PP-OCR) locally; images never leave the device.
-- **Accounts, incremental sync & sharing** — username/password plus linkable X and Google sign-in; per-device session revocation; incremental cloud sync; read-only share links with optional expiry and password; full export and account deletion.
-- **Clients & i18n** — 7 lazy-loaded languages (zh-CN, zh-TW, yue, en, ja, ko, tr); offline PWA; Android app (Tauri 2 + Kotlin bridges) with biometric app lock, predictive back, and native file export.
+- **Accounts, incremental sync & sharing** — username/password plus linkable X and Google sign-in; per-device session revocation; incremental cloud sync; read-only and live share links with optional expiry and password; full export and account deletion.
+- **Theming, clients & i18n** — Material 3 Expressive + Google HCT colour system (curated presets, custom HCT colour picker, and opt-in Android 12+ Material You wallpaper colour); 7 lazy-loaded languages (zh-CN, zh-TW, yue, en, ja, ko, tr); offline PWA; Android app (Tauri 2 + Kotlin bridges) with biometric app lock, predictive back, and native file export.
 
 ### Download
 
@@ -57,10 +57,10 @@ Both Android builds share the same signing key and can install over each other. 
 | Estrogen · oral / sublingual | Estradiol valerate (EV) · 17β-estradiol (E2) |
 | Estrogen · gel | 17β-estradiol gel · estradiol valerate gel |
 | Estrogen · injection | EV · estradiol enanthate (EN) · estradiol cypionate (EC) · estradiol benzoate (EB) · estradiol undecylate (EU) |
-| Estrogen · patch | 50 / 100 / 150 / 200 µg/day, plus removal |
+| Estrogen · patch / pellet | 50 / 100 / 150 / 200 µg/day patches (plus removal) · 17β-estradiol subcutaneous pellets (25 / 50 / 100 mg) |
 | Anti-androgen | Cyproterone acetate (CPA) · spironolactone · bicalutamide · GnRH analogues (log only) |
-| Progestogen / SERM | Micronised progesterone · raloxifene |
-| Testosterone · gel / injection / capsule | Unesterified testosterone gel · TC · TE · testosterone undecanoate injection · capsules |
+| Adjuncts | Micronised progesterone · raloxifene (SERM) · anastrozole / letrozole / exemestane (AI, log only) |
+| Testosterone · gel / injection / capsule / nasal / pellet | Unesterified testosterone gel · TC · TE · testosterone undecanoate injection · capsules · testosterone nasal gel (Natesto) · testosterone subcutaneous pellets (Testopel) |
 | Cyclic | Medroxyprogesterone acetate (MPA) · norethisterone |
 | Hair | Finasteride · dutasteride |
 
@@ -183,7 +183,7 @@ Android build (Tauri 2, JDK 17+ / Android SDK 37):
 export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
-# Store channel (no FCM / no self-update): HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.6.6-fdroid"}'
+# Store channel (no FCM / no self-update): HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.7.1-fdroid"}'
 ```
 
 ## Self-hosting
@@ -223,6 +223,9 @@ Thanks to everyone who has contributed code, documentation, and feedback to this
   </a>
   <a href="https://github.com/YELANDAOKONG" title="YELANDAOKONG">
     <img src="https://wsrv.nl/?url=github.com/YELANDAOKONG.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="YELANDAOKONG" />
+  </a>
+  <a href="https://github.com/tataqioko" title="tataqioko">
+    <img src="https://wsrv.nl/?url=github.com/tataqioko.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="tataqioko" />
   </a>
 </p>
 

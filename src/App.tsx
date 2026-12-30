@@ -70,6 +70,7 @@ import {
 } from './utils/medPlan/medPlanNotify';
 import { installNativeBack, useBackHandler } from './utils/native/nativeBack';
 import { installNativeLinkInterceptor } from './utils/native/externalLinks';
+import { scheduleContainerTransformWarmup } from './ui/warmupContainerTransform';
 import { retryPendingPushUnregister, syncPushRegistration } from './utils/native/pushRegister';
 import { isPlanNotificationGranted } from './utils/medPlan/medPlanNotify';
 
@@ -659,6 +660,7 @@ const AppContent = () => {
     // Native shell wiring: system back dispatch and system-browser links.
     useEffect(() => installNativeBack(), []);
     useEffect(() => installNativeLinkInterceptor(), []);
+    useEffect(() => scheduleContainerTransformWarmup(lang), [lang]);
 
     const handleEditEvent = (e: DoseEvent) => { setEditingEvent(e); setIsFormOpen(true); };
 
