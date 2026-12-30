@@ -2,7 +2,7 @@
   "version": "2.6.6",
   "versionCode": 2006006,
   "apk": "https://hrt.kiramyao.com/android/KiraHRT-2.6.6-release.apk",
-  "sha256": "3C7A0411FBA704167F1BCF6BBDA8F87B1FEB7B1897CFFB21690D8BA18394295C",
+  "sha256": "5FF0DF5599045A1BBD1C0A5B4E917A82023CBD42CC6C71E0330534C860544DCD",
   "notes": [
     "新增仅记录不建模药物：阿那曲唑 (ANA)、来曲唑 (LET)、依西美坦 (EXE)，完整兼容 Oyama 备份导入与 7 种语言。",
     "重做 OAuth 回调页与设置备用密码页为居中 MD3E 卡片并补齐过渡动效；未注册用户 OAuth 回调后先完成 Turnstile 人机验证再写入账号，Android 端同步支持 Turnstile。",

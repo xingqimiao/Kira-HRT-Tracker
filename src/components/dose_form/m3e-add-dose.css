@@ -150,11 +150,21 @@ input[type=number] {
 .dose-panel .rt-item.on { background: var(--pric); color: var(--onpric); border-radius: 20px !important; }
 .dose-panel .rt-item.on .i { transform: scale(1.12); }
 
-.dose-panel .drug-sub { padding: 2px 4px 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+.dose-panel .drug-sub {
+    padding: 2px 4px 4px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
 .dose-panel .drug-pill {
-    padding: 8px 14px; border-radius: 14px;
+    width: 100%;
+    padding: 9px 12px; border-radius: 14px;
     background: var(--sch); color: var(--var);
     font-size: 12.5px; font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: border-radius .35s var(--spring-settled), background .22s, color .22s, transform .22s;
 }
 .dose-panel .drug-pill.on {

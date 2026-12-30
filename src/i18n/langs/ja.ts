@@ -1349,7 +1349,7 @@ const PACK: LangPack = {
     "m3e.cat.hrt_mtf": "Estrogens",
     "m3e.cat.hrt_ftm": "Androgens",
     "m3e.cat.aa": "Anti-androgens",
-    "m3e.cat.progest": "Progestins/SERM",
+    "m3e.cat.progest": "補助薬",
     "m3e.cat.hair": "Hair",
     "m3e.cat.cycle": "Cycle management",
     "m3e.route.oral_capsule": "Oral capsules",

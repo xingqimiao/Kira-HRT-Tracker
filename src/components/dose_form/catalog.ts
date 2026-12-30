@@ -98,7 +98,7 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
         { id: 'SPIRO', cat: 'aa', route: Route.oral, ester: Ester.SPIRO, nameKey: 'pill.ester.SPIRO', abbr: 'SPIRO', presets: [20, 100], step: 20, def: 100 },
         { id: 'BICAL', cat: 'aa', route: Route.oral, ester: Ester.BICAL, nameKey: 'pill.ester.BICAL', abbr: 'BICAL', presets: [25, 50], step: 25, def: 25, max: 50 },
         { id: 'GNRH_MTF', cat: 'aa', route: Route.oral, ester: Ester.GNRH, nameKey: 'm3e.drug.GNRH', presets: [], step: 0, def: 0, isGnrh: true },
-        // ——— 孕激素 / SERM ———
+        // ——— 辅助用药 (MtF: 孕激素 / SERM / AI) ———
         { id: 'P4_MIC', cat: 'progest', route: Route.oral, ester: Ester.P4, nameKey: 'm3e.drug.P4', presets: [100, 200], step: 100, def: 100 },
         { id: 'RALOX', cat: 'progest', route: Route.oral, ester: Ester.RALOX, nameKey: 'm3e.drug.RALOX', abbr: 'SERM', presets: [60], step: 30, def: 60 },
         { id: 'ANA', cat: 'progest', route: Route.oral, ester: Ester.ANA, nameKey: 'm3e.drug.ANA', abbr: 'AI', presets: [0.5, 1], step: 0.5, def: 1 },
@@ -119,6 +119,10 @@ export const DRUGS: Record<DoseMode, DrugDef[]> = {
         { id: 'MPA_FTM', cat: 'cycle', route: Route.oral, ester: Ester.MPA, nameKey: 'm3e.drug.MPA', abbr: 'MPA', presets: [2, 5], step: 1, def: 5 },
         { id: 'NET', cat: 'cycle', route: Route.oral, ester: Ester.NET, nameKey: 'm3e.drug.NET', abbr: 'Norethisterone', presets: [5], step: 2.5, def: 5 },
         { id: 'GNRH_FTM', cat: 'cycle', route: Route.oral, ester: Ester.GNRH, nameKey: 'm3e.drug.GNRH', presets: [], step: 0, def: 0, isGnrh: true },
+        // ——— 辅助用药 (FtM: 芳香化酶抑制剂) ———
+        { id: 'ANA_FTM', cat: 'progest', route: Route.oral, ester: Ester.ANA, nameKey: 'm3e.drug.ANA', abbr: 'AI', presets: [0.5, 1], step: 0.5, def: 1 },
+        { id: 'LET_FTM', cat: 'progest', route: Route.oral, ester: Ester.LET, nameKey: 'm3e.drug.LET', abbr: 'AI', presets: [1.25, 2.5], step: 1.25, def: 2.5 },
+        { id: 'EXE_FTM', cat: 'progest', route: Route.oral, ester: Ester.EXE, nameKey: 'm3e.drug.EXE', abbr: 'AI', presets: [12.5, 25], step: 12.5, def: 25 },
         // ——— 毛发 ———
         { id: 'FIN_FTM', cat: 'hair', route: Route.oral, ester: Ester.FIN, nameKey: 'm3e.drug.FIN', abbr: 'Finasteride', presets: [1], step: 0.5, def: 1 },
         { id: 'DUT_FTM', cat: 'hair', route: Route.oral, ester: Ester.DUT, nameKey: 'm3e.drug.DUT', abbr: 'Dutasteride', presets: [0.5], step: 0.5, def: 0.5 },
@@ -135,6 +139,7 @@ export const CATEGORIES: Record<DoseMode, CategoryDef[]> = {
     ftm: [
         { id: 'hrt', nameKey: 'm3e.cat.hrt_ftm', routes: [ROUTE.gel, ROUTE.injection, CAPSULE] },
         { id: 'cycle', nameKey: 'm3e.cat.cycle', routes: [ROUTE.oral] },
+        { id: 'progest', nameKey: 'm3e.cat.progest', routes: [ROUTE.oral] },
         { id: 'hair', nameKey: 'm3e.cat.hair', routes: [ROUTE.oral] },
     ],
 };

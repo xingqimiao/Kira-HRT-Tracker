@@ -1357,7 +1357,7 @@ const PACK: LangPack = {
     "m3e.cat.hrt_mtf": "雌激素",
     "m3e.cat.hrt_ftm": "雄激素",
     "m3e.cat.aa": "抗雄",
-    "m3e.cat.progest": "孕激素/SERM",
+    "m3e.cat.progest": "輔助用藥",
     "m3e.cat.hair": "毛发",
     "m3e.cat.cycle": "周期管理",
     "m3e.route.oral_capsule": "口服软胶囊",
