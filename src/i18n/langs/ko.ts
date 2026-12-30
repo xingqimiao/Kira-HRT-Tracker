@@ -1393,7 +1393,6 @@ const PACK: LangPack = {
     "m3e.drug.E2_GEL": "17β-estradiol gel",
     "m3e.drug.E2_PATCH": "Estradiol patch",
     "m3e.drug.E2_PEEL": "Remove an applied patch",
-    "m3e.drug.E2_NASAL": "에스트라디올 비강 스프레이",
     "m3e.drug.E2_PELLET": "에스트라디올 피하 임플란트",
     "m3e.drug.CPA": "Cyproterone acetate",
     "m3e.drug.GNRH": "GnRH analogue",

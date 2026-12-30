@@ -1401,7 +1401,6 @@ const PACK: LangPack = {
     "m3e.drug.E2_GEL": "17β-雌二醇凝胶",
     "m3e.drug.E2_PATCH": "雌二醇贴片",
     "m3e.drug.E2_PEEL": "撕下在贴贴片",
-    "m3e.drug.E2_NASAL": "雌二醇鼻噴",
     "m3e.drug.E2_PELLET": "雌二醇植入體",
     "m3e.drug.CPA": "醋酸环丙孕酮",
     "m3e.drug.GNRH": "GnRH 类似物",

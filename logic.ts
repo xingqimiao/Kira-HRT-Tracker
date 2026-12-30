@@ -3300,9 +3300,6 @@ export function getBioavailabilityMultiplier(
         }
         case Route.patchApply:
             return 1.0 * mwFactor;
-        case Route.nasal:
-            // Aerodiol 17β-estradiol nasal spray (Devissaguet 1999; Kuhl 2005): ~25% bioavailability
-            return 0.25 * mwFactor;
         case Route.pellet:
             // Subcutaneous estradiol pellet (Thom 1981; Lobo 1980; Stanczyk 1988; CLARA):
             // ~85% systemic bioavailability (bypasses first-pass metabolism with minor local encapsulation).
@@ -3458,12 +3455,6 @@ function resolveParams(event: DoseEvent): PKParams {
             }
             const k1 = _activePKParams.e2_patch_fallback_k1;
             return { Frac_fast: 1.0, k1_fast: k1, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh, F_fast: F, F_slow: F };
-        }
-
-        case Route.nasal: {
-            // Aerodiol estradiol nasal spray: rapid mucosal absorption (tmax ~15-20 min, ka = 3.0 /h)
-            const F = getBioavailabilityMultiplier(Route.nasal, event.ester, extras);
-            return { Frac_fast: 1.0, k1_fast: 3.0, k1_slow: 0, k2: 0, k3: defaultK3, F, rateMGh: 0, F_fast: F, F_slow: F };
         }
 
         case Route.pellet: {
