@@ -454,13 +454,13 @@ const DoseForm: React.FC<DoseFormProps> = ({
     // First render already holds the right values; initialize the ref to the
     // initial key so mount never triggers a redundant 25-setState hydrate() +
     // animTick/popKey DOM remount during ContainerTransform's opening frames.
-    const hydratedFor = useRef<string | null>(`${mode}:${eventToEdit?.id ?? 'new'}:${addMode ? 'copy' : 'edit'}`);
+    const hydrateKey = `${mode}:${eventToEdit?.id ?? 'new'}:${addMode ? 'copy' : 'edit'}`;
+    const hydratedFor = useRef<string | null>(hydrateKey);
     useEffect(() => {
-        const key = `${mode}:${eventToEdit?.id ?? 'new'}:${addMode ? 'copy' : 'edit'}`;
-        if (hydratedFor.current === key) return;
-        hydratedFor.current = key;
+        if (hydratedFor.current === hydrateKey) return;
+        hydratedFor.current = hydrateKey;
         hydrate(eventToEdit, addMode);
-    }, [addMode, eventToEdit, hydrate, mode]);
+    }, [addMode, eventToEdit, hydrate, hydrateKey]);
 
     // ——— Dates ———
     const formatDateTime = useCallback((date: Date): string => {

@@ -339,8 +339,10 @@ const Settings: React.FC<SettingsProps> = ({
     const [mobileView, setMobileView] = useState<MobileView>(_savedMobileView);
     const [sub, setSub] = useState<SubPanel | null>(null);
 
+    const lastResetSignalRef = React.useRef(resetSignal);
     useEffect(() => {
-        if (resetSignal === 0) return;
+        if (resetSignal === lastResetSignalRef.current) return;
+        lastResetSignalRef.current = resetSignal;
         _savedMobileView = 'list';
         setMobileView('list');
         setSub(null);

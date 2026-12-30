@@ -85,7 +85,9 @@ export const useAppNavigation = (initialView: ViewKey = 'home') => {
     const writeEntry = (view: ViewKey, depth: number, replace: boolean) => {
         if (isNativeApp()) return;
         try {
-            const state = { ...((window.history.state ?? {}) as Record<string, unknown>), hrtView: view, hrtDepth: depth };
+            const prev = { ...((window.history.state ?? {}) as Record<string, unknown>) };
+            delete prev.hrtOverlay;
+            const state = { ...prev, hrtView: view, hrtDepth: depth };
             if (replace) window.history.replaceState(state, '');
             else window.history.pushState(state, '');
         } catch {
