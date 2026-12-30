@@ -794,18 +794,17 @@ body:not(.desktop) .m3e-ct-scrim{display:none}
   clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
   transform:translate3d(0,0,0);
   backface-visibility:hidden;
-  /* Emphasized decelerate: fast away from the trigger, a long soft landing. */
-  transition:clip-path .72s cubic-bezier(.05,.7,.1,1),background-color .4s ease .08s;
-  will-change:clip-path,transform;
+  contain:layout paint style;
+  /* Pure compositor-thread clip-path morph: background stays static here while
+     `.m3e-ct-inner` (with static `var(--bg)`) cross-fades on top, avoiding
+     per-frame CPU background repaints on Android WebView. */
+  transition:clip-path .46s cubic-bezier(.05,.7,.1,1);
+  will-change:clip-path;
 }
-.m3e-ct.open{background:var(--bg);clip-path:inset(0px 0px 0px 0px round 0px)}
+.m3e-ct.open{clip-path:inset(0px 0px 0px 0px round 0px)}
 .m3e-ct.out{
-  background:var(--ct-bg,var(--pric));clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
-  /* Emphasized decelerate, the same easing as the entrance: the surface
-     leaves full screen at full speed and lands softly on its trigger. The
-     colour change is delayed just past the content fade so the screen never
-     turns a flat colour while it still fills the viewport. */
-  transition:clip-path .4s cubic-bezier(.05,.7,.1,1),background-color .16s ease .12s;
+  clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
+  transition:clip-path .34s cubic-bezier(.05,.7,.1,1);
   pointer-events:none;
 }
 /* An invisible target over the trigger's own rect while the block is on its way
@@ -819,17 +818,16 @@ body:not(.desktop) .m3e-ct-scrim{display:none}
   box-sizing:border-box;
   padding:max(env(safe-area-inset-top,0px),var(--app-safe-top,0px)) 0 max(env(safe-area-inset-bottom,0px),var(--app-safe-bottom,0px));
   background:var(--bg);height:100%;
-  opacity:0;transform:translate3d(0,10px,0);
+  opacity:0;transform:translate3d(0,8px,0);
+  will-change:opacity,transform;
   transition:opacity .12s ease,transform .12s ease;
 }
 .m3e-ct.open .m3e-ct-inner{
-  background:var(--bg);
   opacity:1;transform:translate3d(0,0,0);
-  transition:opacity .38s ease .12s,transform .38s ease .12s;
+  transition:opacity .26s ease .06s,transform .28s cubic-bezier(.05,.7,.1,1) .06s;
 }
 .m3e-ct.out .m3e-ct-inner{
-  background:var(--bg);
-  opacity:0;transform:translate3d(0,0,0) scale(.96);
+  opacity:0;transform:translate3d(0,0,0) scale(.97);
   transition:opacity .14s ease,transform .14s ease;
 }
 .ct-bar{display:flex;align-items:center;gap:10px;flex:none;padding:18px 18px 8px}
@@ -847,12 +845,12 @@ body.desktop .m3e-ct{
   clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));
   background:var(--ct-bg,var(--pric));
   opacity:1;transform:none;
-  transition:clip-path .72s cubic-bezier(.05,.7,.1,1),background-color .4s ease .08s;
+  transition:clip-path .46s cubic-bezier(.05,.7,.1,1);
 }
-body.desktop .m3e-ct.open{clip-path:inset(0px 0px 0px 0px round 0px);background:var(--bg);transform:none;opacity:1}
+body.desktop .m3e-ct.open{clip-path:inset(0px 0px 0px 0px round 0px);transform:none;opacity:1}
 body.desktop .m3e-ct.out{
-  clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));background:var(--ct-bg,var(--pric));opacity:1;transform:none;
-  transition:clip-path .4s cubic-bezier(.05,.7,.1,1),background-color .16s ease .12s;
+  clip-path:var(--ct,inset(0px 0px 0px 0px round 0px));opacity:1;transform:none;
+  transition:clip-path .34s cubic-bezier(.05,.7,.1,1);
 }
 body.desktop .m3e-ct-inner{height:100%}
 

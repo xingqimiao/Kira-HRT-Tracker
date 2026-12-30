@@ -1344,14 +1344,7 @@ const DoseForm: React.FC<DoseFormProps> = ({
     const leftEntries = flowLeft ? listEntries.filter(entry => flowLeftKeys.has(entry.key)) : [];
     const rightEntries = flowLeft ? listEntries.filter(entry => !flowLeftKeys.has(entry.key)) : listEntries;
 
-    const renderEntry = (entry: ListEntry, idx: number) => (
-        React.isValidElement(entry.node)
-            ? React.cloneElement(entry.node as React.ReactElement<{ className?: string; style?: React.CSSProperties }>, {
-                className: `${(entry.node as React.ReactElement<{ className?: string }>).props.className ?? ''} anim-in`,
-                style: { ...(entry.node as React.ReactElement<{ style?: React.CSSProperties }>).props.style, animationDelay: `${idx * 40}ms` },
-            })
-            : entry.node
-    );
+    const renderEntry = (entry: ListEntry, _idx: number) => entry.node;
 
     return (
         <div className="dose-panel">
