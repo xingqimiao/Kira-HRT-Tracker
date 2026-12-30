@@ -25,6 +25,9 @@ const RANGE_SPAN_MS: Record<Exclude<RangeKey, 'all'>, number> = {
     '30d': 30 * DAY,
 };
 
+/** How far in a pinch may go. Below this the plot is all one candle. */
+const ZOOM_MIN_SPAN_MS = 12 * HOUR;
+
 /** The vertical display scale a reader can set on the left axis. Session-only:
  *  it lives in a module variable so it survives the chart remounting as the tabs
  *  change, and resets to the default when the app or the page is reopened. */
@@ -249,6 +252,10 @@ const ResultChart = ({
     const { width, height } = useElementSize(plotEl);
 
     const [range, setRange] = useState<RangeKey>('3d');
+    // A pinch or Ctrl+wheel sets this; null means "follow the range preset", which
+    // is the untouched behaviour. Picking a range button clears it, so the presets
+    // stay reachable after any amount of zooming.
+    const [zoomSpan, setZoomSpan] = useState<number | null>(null);
     const [yScale, setYScale] = useSessionYScale();
     const [hover, setHover] = useState<number | null>(null);
     const [panOffset, setPanOffset] = useState(0); // ms the window is dragged from its centered base
@@ -259,13 +266,21 @@ const ResultChart = ({
     // the curve never moves it.
     const scrubRef = useRef<{ startX: number; startY: number; active: boolean } | null>(null);
     const yDragRef = useRef<{ startY: number; startScale: number; pointerId: number } | null>(null);
+    // Two fingers on the plot are the x-axis zoom. Keyed by pointer id, so a finger
+    // lifting mid-pinch leaves the other one still tracking.
+    const pinchRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+    const zoomGestureRef = useRef<{ dist: number } | null>(null);
+    // The window as the last gesture saw it. React state lands a render later, and
+    // a pinch fires several pointermoves per frame; reading state would zoom against
+    // a span that has already moved on beneath the fingers.
+    const viewRef = useRef<{ t0: number; t1: number }>({ t0: 0, t1: 0 });
     /** A drag that started on the x-axis label strip: fine panning, no readout. */
     const axisDragRef = useRef<{ startX: number; startOffset: number; pointerId: number } | null>(null);
     // Where the current press went down, pan or no pan, so lifting can tell a tap
     // from a swipe.
     const pressRef = useRef<{ x: number; y: number } | null>(null);
 
-    const selectRange = (r: RangeKey) => { setRange(r); setPanOffset(0); };
+    const selectRange = (r: RangeKey) => { setRange(r); setPanOffset(0); setZoomSpan(null); };
 
     // The pan is a one-off nudge, not a stored position: choosing another view
     // starts from that view's own window again.
@@ -377,10 +392,13 @@ const ResultChart = ({
     // draws daily (or weekly past 120 days). The header chip discloses what
     // actually ran rather than silently drawing something else.
     const isCandle = chartStyle !== 'line';
-    const candleBaseH: CandleBaseH = range === '3d' ? 4 : 24;
-    // The span the range will show, before any future cap — enough to pick the
+    // The span the window will show, before any future cap — enough to pick the
     // interval without depending on the window we are about to compute from it.
-    const candleSpanMs = range === 'all' ? Math.max(DAY, fullMax - fullMin) : RANGE_SPAN_MS[range];
+    // A pinch overrides the preset's own width; null keeps the preset's.
+    const presetSpanMs = range === 'all' ? Math.max(DAY, fullMax - fullMin) : RANGE_SPAN_MS[range];
+    const spanMs = zoomSpan ?? presetSpanMs;
+    const candleBaseH: CandleBaseH = spanMs <= 3.5 * DAY ? 4 : 24;
+    const candleSpanMs = spanMs;
     const candleIntervalH = isCandle ? resolveCandleIntervalH(candleBaseH, candleSpanMs) : 24;
     // Candle view never shows more than two candles of empty future. The
     // simulation runs on past "now" (to the last dose plus its lifetime), so
@@ -394,14 +412,11 @@ const ResultChart = ({
     // reading at "now", and the "现在" marker sits on the curve at that moment.
     const lineFutureCap = now + DAY;
 
-    // Base window (before drag) — centered on "now" for 3d/30d, full span for "all".
-    const baseWindow = useMemo<[number, number]>(() => {
-        if (data.length === 0) return [fullMin, fullMax];
-        const span = range === 'all' ? (fullMax - fullMin) : RANGE_SPAN_MS[range];
-        if (range === 'all') {
-            const hi = isCandle ? Math.min(fullMax, futureCap) : Math.min(fullMax, lineFutureCap);
-            return [fullMin, Math.max(fullMin, hi)];
-        }
+    // The window a given span produces, anchored the way the presets anchor it.
+    // A function rather than only a memo: a pinch has to know what window the span
+    // it is heading for would produce, so it can put the pan back under the
+    // fingers in the same update instead of drifting away from them.
+    const windowForSpan = (span: number): [number, number] => {
         // Anchor the right edge then walk back one span. In candle view the right
         // edge stops two candles past now; in line view one day past now. Only the
         // candle view is clamped back to the last datum — the line view is allowed
@@ -416,7 +431,20 @@ const ResultChart = ({
             hi = isCandle ? Math.min(fullMax, lo + span) : Math.min(lineFutureCap, lo + span);
         }
         return [lo, hi];
-    }, [range, data.length, fullMin, fullMax, now, isCandle, futureCap, lineFutureCap]);
+    };
+
+    // Base window (before drag) — centered on "now" for 3d/30d, full span for "all".
+    const baseWindow = useMemo<[number, number]>(() => {
+        if (data.length === 0) return [fullMin, fullMax];
+        // A zoomed window is by definition narrower than everything, so the "all"
+        // preset's full-extent special case does not apply to it.
+        if (zoomSpan != null) return windowForSpan(zoomSpan);
+        if (range === 'all') {
+            const hi = isCandle ? Math.min(fullMax, futureCap) : Math.min(fullMax, lineFutureCap);
+            return [fullMin, Math.max(fullMin, hi)];
+        }
+        return windowForSpan(RANGE_SPAN_MS[range]);
+    }, [zoomSpan, range, data.length, fullMin, fullMax, now, isCandle, futureCap, lineFutureCap]);
 
     // How far the window can be dragged in each direction without leaving the data.
     const [minOffset, maxOffset] = useMemo<[number, number]>(() => {
@@ -431,6 +459,8 @@ const ResultChart = ({
         return [baseWindow[0] + off, baseWindow[1] + off];
     }, [baseWindow, panOffset, minOffset, maxOffset]);
     const canPan = maxOffset - minOffset > DAY;
+
+    useEffect(() => { viewRef.current = { t0, t1 }; }, [t0, t1]);
 
     // The window actually on screen. It eases toward the target so a change of
     // range glides, but a live drag is exempt: the plot has to track the finger.
@@ -465,7 +495,7 @@ const ResultChart = ({
     // Dose markers sit on whichever axis their compound belongs to. They are a
     // 3-day-range affordance: on 30 days and "all" a dot per dose is dense enough
     // to read as noise, and the curve already says when the levels moved.
-    const showDoseMarkers = range === '3d';
+    const showDoseMarkers = spanMs <= 3.5 * DAY;
     const markers = useMemo(() => {
         if (!sim || !showDoseMarkers) return [];
         return events.map(e => {
@@ -714,8 +744,66 @@ const ResultChart = ({
         setHover(lo);
     };
 
+    /** How far the window may still be dragged once it sits at `bw`. */
+    const offsetsFor = (bw: [number, number]): [number, number] => {
+        const a = fullMin - bw[0];
+        const b = fullMax - bw[1];
+        return [Math.min(a, b), Math.max(a, b)];
+    };
+    // Zooming out past the data would only show empty plot, so the full extent is
+    // the outer limit and half a day of buckets is the inner one.
+    const spanMaxMs = Math.max(7 * DAY, fullMax - fullMin);
+
+    /**
+     * Widen or narrow the window while keeping the time under `anchorX` put.
+     * `factor` is a per-event ratio rather than a total, so a long pinch does not
+     * compound its own error the way scaling from the gesture's first frame would.
+     */
+    const applyZoom = (factor: number, anchorX: number) => {
+        if (plotW <= 0) return;
+        const { t0: a, t1: b } = viewRef.current;
+        const cur = b - a;
+        if (cur <= 0) return;
+        const next = Math.min(spanMaxMs, Math.max(ZOOM_MIN_SPAN_MS, cur * factor));
+        if (Math.abs(next - cur) < 1) return;
+        const f = Math.max(0, Math.min(1, (anchorX - mL) / plotW));
+        const anchorT = a + f * cur;
+        const bw = windowForSpan(next);
+        const [lo, hi] = offsetsFor(bw);
+        const off = Math.max(lo, Math.min(hi, anchorT - f * next - bw[0]));
+        // Written straight back, so the next pointermove inside the same frame
+        // measures against this window and not the one React has not drawn yet.
+        viewRef.current = { t0: bw[0] + off, t1: bw[0] + off + next };
+        setZoomSpan(next);
+        setPanOffset(off);
+    };
+    // The wheel listener is bound once and cannot see a re-created closure, so the
+    // handler reaches the current one through here.
+    const applyZoomRef = useRef(applyZoom);
+    applyZoomRef.current = applyZoom;
+
     const onPointerDown = (e: React.PointerEvent) => {
         const rect = plotEl?.getBoundingClientRect();
+        pinchRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinchRef.current.size >= 2) {
+            const [p, q] = [...pinchRef.current.values()];
+            zoomGestureRef.current = { dist: Math.hypot(p.x - q.x, p.y - q.y) || 1 };
+            // A second finger means "resize the window", so whatever the first one
+            // was doing stops where it stands: no half-finished pan, no scrub, no
+            // readout chasing a finger that is no longer the point of the gesture.
+            axisDragRef.current = null;
+            yDragRef.current = null;
+            dragRef.current = null;
+            scrubRef.current = null;
+            pressRef.current = null;
+            setHover(null);
+            // The pinch is a direct-manipulation gesture, so it must not lag behind
+            // the fingers: `dragging` is what exempts the window from the easing, and
+            // it also mutes the tick fade and the readout, both of which would be
+            // churning under a resizing window anyway.
+            setDragging(true);
+            return;
+        }
         // The time-label strip under the plot is the pan surface. There is no
         // slider: dragging the labels is the touch way to move the window, and it
         // is deliberately slow so a finger can settle on a trough.
@@ -744,6 +832,17 @@ const ResultChart = ({
     };
 
     const onPointerMove = (e: React.PointerEvent) => {
+        const tracked = pinchRef.current.get(e.pointerId);
+        if (tracked) { tracked.x = e.clientX; tracked.y = e.clientY; }
+        const zg = zoomGestureRef.current;
+        if (zg && pinchRef.current.size >= 2) {
+            const [p, q] = [...pinchRef.current.values()];
+            const dist = Math.hypot(p.x - q.x, p.y - q.y);
+            // Fingers apart narrows the window — that is zooming in, not out.
+            if (dist > 4 && zg.dist > 0) applyZoomRef.current(zg.dist / dist, (p.x + q.x) / 2);
+            zg.dist = dist;
+            return;
+        }
         const axis = axisDragRef.current;
         if (axis) {
             const span = baseWindow[1] - baseWindow[0];
@@ -811,6 +910,10 @@ const ResultChart = ({
         yDragRef.current = null;
         axisDragRef.current = null;
         scrubRef.current = null;
+        if (e) pinchRef.current.delete(e.pointerId);
+        // Drop below two fingers and the pinch is over; the finger still down goes
+        // back to being a single pointer rather than starting a new pinch.
+        if (pinchRef.current.size < 2) zoomGestureRef.current = null;
         if (dragging) setDragging(false);
     };
 
@@ -867,13 +970,23 @@ const ResultChart = ({
             const rect = plotEl.getBoundingClientRect();
             const x = ev.clientX - rect.left;
             const y = ev.clientY - rect.top;
+            const overPlot = y >= mT && y <= mT + plotH && x >= 0 && x <= mL + plotW;
+            // Ctrl/Cmd+wheel resizes the window wherever the plot is, anchored on the
+            // pointer. A plain wheel keeps doing what it always did — the gutter's
+            // y-axis scale — so neither gesture steals the other's habit.
+            if (ev.ctrlKey || ev.metaKey) {
+                if (!overPlot) return;
+                ev.preventDefault();
+                applyZoomRef.current(ev.deltaY > 0 ? 1 / 1.1 : 1.1, x);
+                return;
+            }
             if (x > mL || y < mT || y > mT + plotH) return;
             ev.preventDefault();
             setYScale(s => clampYScale(s * (ev.deltaY > 0 ? 1.08 : 1 / 1.08)));
         };
         plotEl.addEventListener('wheel', onWheel, { passive: false });
         return () => plotEl.removeEventListener('wheel', onWheel);
-    }, [plotEl, mL, mT, plotH]);
+    }, [plotEl, mL, mT, plotH, plotW]);
 
     const hoverPt = hover != null ? data[hover] : null;
     // In candle view the unit of reading is the candle, not the sample: the
