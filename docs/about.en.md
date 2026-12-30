@@ -29,7 +29,7 @@ People on injectable, gel, oral or patch HRT who want to answer "roughly where a
 
 ## Estimates
 
-- Two engines: the built-in model (2026 literature parameters) and the Transmtf engine, giving two comparable curves from one history. Switching changes the estimate only, never a record.
+- One unified built-in engine (2026 literature parameters) with opt-in **Advanced gel modeling** (formulation, coverage area, sunscreen/lotion co-application, early wash-off) in Settings → Algorithm & model. Toggling it changes estimates only, never your records.
 - Line or candlestick (OHLC) chart, 7 / 30 / all windows, target band behind the curve.
 - Current level, time since the last dose and a dose-level reference, all on the first screen.
 - Four calibrations: off, MIPD (MAP fit), EKF and OU-Kalman. Without labs the population model stands alone; with labs, calibration pulls it toward your own metabolism. You can fit on the data before a test (forward) or on everything (retrospective).

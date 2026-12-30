@@ -7,7 +7,7 @@
 
 ## 1. 现在是什么行为
 
-- 自定义凝胶产品（`gelProductId ≥ 1000`）**不再被丢弃**：导入 Transmtf 备份时会收编，随账户同步，并在 Transmtf 引擎里参与计算。
+- 自定义凝胶产品（`gelProductId ≥ 1000`）**不再被丢弃**：导入 Transmtf 备份时会收编，随账户同步，并在内置引擎的精细凝胶模型（`shared/gelModel.ts`）中参与计算。
 - 之前的行为：目录被丢弃 → 记录里的 id 找不到 → 引擎静默回落到第一个预设（Oestrogel），曲线是错的且不报错。
 - 目前界面上**看不到、也选不到**自定义产品——这正是需要前端补的部分。
 
@@ -29,7 +29,7 @@ interface GelProduct {
 }
 ```
 
-- 校验的唯一权威是引擎的 `sanitizeGelProducts`（`src/pk/vendor/pk.ts`）：缺 `kPenBase/kLoss/kRel` 中任意一个 → 整条丢弃；数值超范围 → 夹取；`id < 1000` → 丢弃。
+- 校验的唯一权威是 `shared/gelModel.ts` 中的 `sanitizeGelProducts`：缺 `kPenBase/kLoss/kRel` 中任意一个 → 整条丢弃；数值超范围 → 夹取；`id < 1000` → 丢弃。
 - 前端不要自己复制这套规则（会漂移）；存储层只做最小结构检查（有 id、有非空 name）。
 
 ---
@@ -63,7 +63,7 @@ interface GelProduct {
 | `GEL_PRODUCTS_EVENT` | `'gel-products-changed'`，写入后广播 |
 
 引擎接线（已完成，前端无需调用）：
-`src/engine/registry.ts` 在加载 Transmtf 引擎时读一次目录，之后监听 `GEL_PRODUCTS_EVENT` 实时推送。
+`src/hooks/useAppData.ts` 启动时读一次目录并同步到 `shared/gelModel.ts`，之后监听 `GEL_PRODUCTS_EVENT` 实时推送并触发曲线重算。
 服务端在 `hrt_predict_levels` 内用 `withGelProductCatalogue()` 做**同步作用域**安装/还原（`server/src/core.ts`）。
 
 因此：**`writeGelProducts()` 之后，下一次重算就是新参数**，不需要手动刷新引擎，也不会回溯改动任何记录字段。

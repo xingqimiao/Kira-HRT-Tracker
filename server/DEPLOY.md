@@ -1112,7 +1112,7 @@ non-commercial grant is no longer a condition on the deployment.
 |---|---|---|
 | `xunxunProjects/Oyama-s-HRT-Tracker` | the app code this project forks | **MIT** |
 | `LaoZhong-Mihari/HRT-Recorder-PKcomponent-Test` | model design only; no code ships | **no licence file; none needed** |
-| `TransmtfTeam/Transmtf-HRT-Tracker` | the second PK engine, locally modified at the kernels | **MIT** |
+| `TransmtfTeam/Transmtf-HRT-Tracker` | backup-format interoperability and gel parameter reference (former vendored PK engine retired) | **MIT** |
 
 The model grant is **not** recorded as a permission here because nothing from that
 repository is distributed any more. What remains is credit: the compartment design is
@@ -1123,8 +1123,7 @@ Mihari's, and `README.md` / `THIRD-PARTY-LICENSES.md` say so.
 - `src/pk/kernels.ts` derives each solution from `x(0)`, `x'(0)` and `x''(0)` rather
   than transcribing a partial fraction. Repeated rates are exact confluent bases, not
   an epsilon nudge.
-- Both the built-in engine (`logic.ts`) and the vendored Transmtf engine
-  (`src/pk/vendor/{pk,mipd,personalModel}.ts`) call it.
+- The unified built-in engine (`logic.ts` + `shared/gelModel.ts`) calls `src/pk/kernels.ts` directly (the former vendored Transmtf engine has been retired and removed).
 - The kernel-level harness (`E:\HRT_others\pk-clean-room`) compares 1568 frozen
   points: distinct-rate curves are unchanged to the harness floor; where the old code
   nudged or zeroed a coincident rate, RK4 agrees with the rewrite.
