@@ -967,7 +967,6 @@ const PACK: LangPack = {
     "lab.view_title": "検査結果の表示",
     "lab.by_item": "項目ごとに表示",
     "lab.by_day": "日付でまとめる",
-    "lab.by_day_hint": "同じ日の結果をまとめ、検査時刻は個別に表示します。",
     "lab.item_count": "{n} 項目",
     "lab.title": "検査結果",
     "lab.add_title": "検査結果の追加",

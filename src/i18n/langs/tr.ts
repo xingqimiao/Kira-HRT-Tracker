@@ -778,7 +778,6 @@ const PACK: LangPack = {
     "lab.view_title": "Sonuç görünümü",
     "lab.by_item": "Tek tek göster",
     "lab.by_day": "Tarihe göre grupla",
-    "lab.by_day_hint": "Aynı günün sonuçlarını her birinin saatiyle birlikte göster.",
     "lab.item_count": "{n} ölçüm",
     "lab.title": "Laboratuvar Sonuçları",
     "pill.sec.route": "Yol",

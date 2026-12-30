@@ -502,7 +502,6 @@ const PACK: LangPack = {
     "lab.view_title": "檢驗結果顯示方式",
     "lab.by_item": "逐項顯示",
     "lab.by_day": "依日期分組",
-    "lab.by_day_hint": "同一天的項目放在一起，保留各自的檢驗時間。",
     "lab.item_count": "{n} 項",
     "lab.title": "檢驗結果",
     "lab.add_title": "新增檢驗結果",

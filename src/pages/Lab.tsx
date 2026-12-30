@@ -283,7 +283,6 @@ const ResultList: React.FC<{
                     {[false, true].map(byDay => (
                         <SegmentedListItem key={String(byDay)} type="button" sprite={byDay ? 'cal' : 'list'}
                             title={t(byDay ? 'lab.by_day' : 'lab.by_item')}
-                            subtitle={byDay ? t('lab.by_day_hint') : undefined}
                             aria-pressed={grouped === byDay}
                             trailing={grouped === byDay ? <SpriteIcon id="check" /> : undefined}
                             onClick={() => chooseView(byDay)} />

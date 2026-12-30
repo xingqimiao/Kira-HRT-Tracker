@@ -943,7 +943,6 @@ const PACK: LangPack = {
     "lab.view_title": "검사 결과 표시 방식",
     "lab.by_item": "항목별로 표시",
     "lab.by_day": "날짜별로 묶기",
-    "lab.by_day_hint": "같은 날의 결과를 묶고 각 검사 시간을 표시합니다.",
     "lab.item_count": "{n}개",
     "lab.title": "검사 결과",
     "pill.sec.route": "투여 경로",

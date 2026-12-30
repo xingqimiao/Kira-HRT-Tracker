@@ -817,7 +817,6 @@ const PACK: LangPack = {
     "lab.view_title": "Lab results display",
     "lab.by_item": "Individual results",
     "lab.by_day": "Group by date",
-    "lab.by_day_hint": "Keep results from the same day together and show each test time.",
     "lab.item_count": "Items: {n}",
     "lab.title": "Lab Results",
     "pill.sec.route": "Route",

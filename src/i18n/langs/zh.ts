@@ -817,7 +817,6 @@ const PACK: LangPack = {
     "lab.view_title": "检查记录显示方式",
     "lab.by_item": "逐项显示",
     "lab.by_day": "按日期分组",
-    "lab.by_day_hint": "同一天的指标放在一起，保留各自的检查时间。",
     "lab.item_count": "{n} 项",
     "lab.title": "检查记录",
     "pill.sec.route": "用药方式",
