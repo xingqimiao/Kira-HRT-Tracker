@@ -105,7 +105,7 @@ export async function register(
   };
 }
 
-async function noteFailedUnlock(userId: string | null): Promise<void> {
+async function noteFailedUnlock(userId: string): Promise<void> {
   // Recheck the window and lock with the row locked so concurrent failures cannot
   // lose increments or extend an already active lock.
   await getPool().query(
@@ -146,7 +146,6 @@ export async function unlock(
     // Match the work of a failed password check without testing a locked account's
     // real password or changing any account's failure budget.
     await verifyPassword(password.value, DUMMY_PASSWORD_HASH);
-    await noteFailedUnlock(null);
     return generic;
   }
 
