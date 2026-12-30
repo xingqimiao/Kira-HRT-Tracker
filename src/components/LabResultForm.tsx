@@ -294,12 +294,28 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
         </button>
     );
 
+    const monitoringHeaderRef = React.useRef<HTMLDivElement>(null);
+
+    const handleToggleMonitoring = () => {
+        setIsMonitoringOpen(prev => {
+            const next = !prev;
+            if (next) {
+                // Bring the expanding monitoring section smoothly into view so
+                // the unfold animation happens on-screen instead of below the fold.
+                requestAnimationFrame(() => {
+                    monitoringHeaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+            }
+            return next;
+        });
+    };
+
     const monitoringBlock = (
-        <>
-            <div className="lf-sec">{t('monitor.section')}</div>
+        <div ref={monitoringHeaderRef} style={{ display: 'flex', flexDirection: 'column', scrollMarginTop: 8 }}>
+            <div className="lf-sec" style={{ marginBottom: 8 }}>{t('monitor.section')}</div>
             <button
                 type="button"
-                onClick={() => setIsMonitoringOpen(v => !v)}
+                onClick={handleToggleMonitoring}
                 className="li"
                 style={{
                     width: '100%',
@@ -367,11 +383,11 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
                     <p className="sub" style={{ margin: '8px 6px 2px', fontSize: 12 }}>{t('monitor.uln_hint')}</p>
                 </div>
             </div>
-        </>
+        </div>
     );
 
     return (
-        <div className="d-col" style={{ gap: 10, minHeight: '100%' }}>
+        <div className="d-col" style={{ gap: 10 }}>
             {resultToEdit ? (
                 <div className="d-col" style={{ gap: 10 }}>
                     {timeRow}
@@ -427,7 +443,7 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
                 }}
             />
 
-            <div className="hrow" style={{ gap: 8, position: 'sticky', bottom: -12, background: 'var(--sc)', paddingTop: 12, paddingBottom: 4, zIndex: 6, marginTop: 'auto', borderTop: '1px solid rgba(154,141,149,0.14)' }}>
+            <div className="hrow" style={{ gap: 8, position: 'sticky', bottom: -12, background: 'var(--sc)', paddingTop: 12, paddingBottom: 4, zIndex: 6, marginTop: 4, borderTop: '1px solid rgba(154,141,149,0.14)' }}>
                 {showDeleteConfirm ? (
                     <>
                         <span className="sub" style={{ margin: 0, flex: 1 }}>{t('lab.delete_confirm')}</span>

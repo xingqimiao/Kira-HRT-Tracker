@@ -782,10 +782,11 @@ m3e-snackbar::part(container){background:var(--sch);color:var(--on);border-radiu
 /* The mobile surface covers the viewport by itself; the prototype's mobile
    container transform has no scrim. */
 body:not(.desktop) .m3e-ct-scrim{display:none}
-/* Shared MD3E accordion collapse: smooth 0fr -> 1fr spring without abrupt table jumps. */
-.m3e-collapse{display:grid;grid-template-rows:0fr;opacity:0;overflow-anchor:none;transition:grid-template-rows .32s var(--spring-settled),opacity .22s var(--spring-effects)}
+/* Shared MD3E accordion collapse: smooth 0fr -> 1fr spring with subtle vertical reveal. */
+.m3e-collapse{display:grid;grid-template-rows:0fr;opacity:0;overflow-anchor:none;transition:grid-template-rows .38s var(--spring-settled),opacity .26s var(--spring-effects)}
 .m3e-collapse.open{grid-template-rows:1fr;opacity:1}
-.m3e-collapse>.m3e-collapse-inner{min-height:0;overflow:hidden}
+.m3e-collapse>.m3e-collapse-inner{min-height:0;overflow:hidden;transform:translate3d(0,-8px,0);transition:transform .38s var(--spring-settled)}
+.m3e-collapse.open>.m3e-collapse-inner{transform:translate3d(0,0,0)}
 
 .m3e-ct{
   position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;

@@ -652,7 +652,7 @@ const Lab: React.FC<LabProps> = ({
                         title={sheetLab ? t('lab.edit_title') : t('lab.add_title')}
                         closeLabel={t('btn.cancel')}
                         wide={!sheetLab}
-                        tall={!sheetLab || Boolean(sheetLab?.monitoringOnly)}
+                        tall={Boolean(sheetLab?.monitoringOnly)}
                     >
                         <LabResultForm
                             key={sheetLab ? sheetLab.id : 'new'}
