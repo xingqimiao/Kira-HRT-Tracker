@@ -407,9 +407,40 @@ export interface LocalStorageSummary {
   owners: LocalStorageOwnerSummary[];
 }
 
+const OWNER_NAMES_KEY = 'hrt-owner-names';
+const UUID_OWNER_RE = /^hrt-u([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-/i;
 const KNOWN_OWNER_SUFFIX_RE = /^hrt-u(.+?)-(?:masc-)?(events|lab-results|dose-templates|quick-doses|journal|deletions|weight|pk-params|cal-method|cal-history-mode|cal-route-isolation|aa-chart|hrt-start|recheck-intervals|ocr-model-tier|pk-engine|weight-at|pk-params-at|med-plan|med-plan-at|med-plan-cleared-at|hrt-milestone|recheck-dismissed|last-known-timezone|analyte-backfill)$/;
 
+export function rememberOwnerUsername(userId: string, username: string): void {
+  if (!userId || !username) return;
+  try {
+    const raw = get(OWNER_NAMES_KEY);
+    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
+    if (map[userId] === username) return;
+    map[userId] = username;
+    set(OWNER_NAMES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore malformed cache
+  }
+}
+
+export function getOwnerUsername(userId: string): string | null {
+  if (!userId) return null;
+  try {
+    const raw = get(OWNER_NAMES_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    const name = map[userId];
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function ownerOfRecordKey(key: string): string | null {
+  if (key === OWNER_NAMES_KEY) return null;
+  const uuidMatch = UUID_OWNER_RE.exec(key);
+  if (uuidMatch) return uuidMatch[1];
   const m = KNOWN_OWNER_SUFFIX_RE.exec(key);
   if (m) return m[1];
   if (key.startsWith('hrt-u')) {

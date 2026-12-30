@@ -50,6 +50,8 @@ class MainActivity : TauriActivity() {
   private var stoppedAt = 0L
   private var lockBridge: HrtLockBridge? = null
   private var splashOverlay: HrtSplashOverlay? = null
+  /** Last reported Android 12+ Material You wallpaper accent hex, to detect wallpaper swaps on resume. */
+  private var reportedDynamicSeed: String? = null
   /** Text waiting for the document picker to return a destination. */
   private var pendingSaveContent: String? = null
 
@@ -148,6 +150,46 @@ class MainActivity : TauriActivity() {
         .putString("app-theme", normalized)
         .apply()
     }
+    /** Android 12+ Material You wallpaper accent seed (#rrggbb), with WallpaperManager fallback. */
+    @JavascriptInterface fun dynamicSeedColor(): String? = readDynamicSeedColor()
+  }
+
+  private fun readDynamicSeedColor(): String? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val resIds = intArrayOf(
+        android.R.color.system_accent1_500,
+        android.R.color.system_accent1_600,
+        android.R.color.system_accent1_400
+      )
+      for (resId in resIds) {
+        try {
+          val color = androidx.core.content.ContextCompat.getColor(this, resId)
+          return String.format(java.util.Locale.US, "#%06x", 0xFFFFFF and color)
+        } catch (_: Throwable) {
+          // try next tonal step
+        }
+      }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      try {
+        val wm = android.app.WallpaperManager.getInstance(this)
+        val colors = wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
+        val primary = colors?.primaryColor?.toArgb()
+        if (primary != null) {
+          return String.format(java.util.Locale.US, "#%06x", 0xFFFFFF and primary)
+        }
+      } catch (_: Throwable) {
+        // ignore wallpaper access restrictions
+      }
+    }
+    return null
+  }
+
+  private fun refreshDynamicSeedColor() {
+    val current = readDynamicSeedColor()
+    if (current == reportedDynamicSeed) return
+    reportedDynamicSeed = current
+    appWebView?.evaluateJavascript("window.dispatchEvent(new Event('hrt-dynamic-color-change'))", null)
   }
 
   /** JS side (src/utils/nativeBack.ts) reports whether back has anything to
@@ -613,6 +655,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     refreshTimeZone(true)
+    refreshDynamicSeedColor()
   }
 
   override fun onDestroy() {

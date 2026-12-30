@@ -21,7 +21,7 @@ import { useAppNavigation, isViewKey, ViewKey } from './hooks/useAppNavigation';
 import { useLiveShareSync } from './hooks/useLiveShareSync';
 import { useCoreSync } from './hooks/useCoreSync';
 import { onAppSettingsApplied } from './utils/appSettings';
-import { get as secureGet, set as secureSet, consumeMissingKeyRecovery } from './utils/security/secureStore';
+import { get as secureGet, set as secureSet, consumeMissingKeyRecovery, rememberOwnerUsername } from './utils/security/secureStore';
 import { setAuthLandingIntent, takeAuthLandingIntent } from './utils/authLandingIntent';
 
 import WeightEditorModal from './components/WeightEditorModal';
@@ -430,6 +430,12 @@ const AppContent = () => {
     useEffect(() => {
         localStorage.setItem('app-key-color', keyColor);
     }, [keyColor]);
+
+    useEffect(() => {
+        if (coreSession.user?.userId && coreSession.user?.username) {
+            rememberOwnerUsername(coreSession.user.userId, coreSession.user.username);
+        }
+    }, [coreSession.user?.userId, coreSession.user?.username]);
 
     useEffect(() => {
         secureSet('app-chart-style', chartStyle);

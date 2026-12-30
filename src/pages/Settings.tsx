@@ -89,6 +89,7 @@ import {
     readDataKeyBase64,
     removeDataKeyBase64,
     writeDataKeyBase64,
+    getOwnerUsername,
     type LocalStorageOwnerSummary,
     type LocalStorageSummary,
 } from '../utils/security/secureStore';
@@ -1244,6 +1245,10 @@ const Settings: React.FC<SettingsProps> = ({
             }
             if (entry.owner === 'local') {
                 return t('settings.storage.guest_local');
+            }
+            const remembered = getOwnerUsername(entry.owner);
+            if (remembered) {
+                return remembered;
             }
             return t('settings.storage.other_account').replace('{id}', entry.owner.slice(0, 8));
         };
