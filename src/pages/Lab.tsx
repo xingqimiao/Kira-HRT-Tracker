@@ -653,6 +653,7 @@ const Lab: React.FC<LabProps> = ({
                         closeLabel={t('btn.cancel')}
                         wide={!sheetLab}
                         tall={Boolean(sheetLab?.monitoringOnly)}
+                        lockHeight={!sheetLab}
                     >
                         <LabResultForm
                             key={sheetLab ? sheetLab.id : 'new'}

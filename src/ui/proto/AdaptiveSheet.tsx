@@ -22,6 +22,12 @@ export interface AdaptiveSheetProps {
     children: React.ReactNode;
     defaultTall?: boolean;
     tall?: boolean;
+    /**
+     * Measure the sheet's natural height on initial open (mobile) and lock it
+     * so internal accordions expand inside the scrollable body instead of
+     * pushing the sheet's top edge up.
+     */
+    lockHeight?: boolean;
     wide?: boolean;
     footer?: React.ReactNode;
     closeLabel?: string;
@@ -54,6 +60,7 @@ export function AdaptiveSheet({
     children,
     defaultTall = false,
     tall: controlledTall,
+    lockHeight = false,
     wide = false,
     footer,
     closeLabel = 'Close',
@@ -63,6 +70,7 @@ export function AdaptiveSheet({
     const [mounted, setMounted] = useState(open);
     const [shown, setShown] = useState(false);
     const [tall, setTall] = useState(defaultTall);
+    const [lockedHeight, setLockedHeight] = useState<number | null>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const rafRef = useRef<number | null>(null);
     /**
@@ -129,7 +137,10 @@ export function AdaptiveSheet({
         }
         const el = panelRef.current;
         if (!el) return;
-        void el.offsetHeight;
+        const measured = el.offsetHeight;
+        if (lockHeight && !tall && !document.body.classList.contains('desktop') && measured > 0) {
+            setLockedHeight(prev => prev ?? measured);
+        }
         rafRef.current = requestAnimationFrame(() => {
             rafRef.current = requestAnimationFrame(() => setShown(true));
         });
@@ -137,7 +148,7 @@ export function AdaptiveSheet({
             if (rafRef.current) cancelAnimationFrame(rafRef.current);
             rafRef.current = null;
         };
-    }, [open, mounted]);
+    }, [open, mounted, lockHeight, tall]);
 
     // Closing is a layout effect, not a passive one: a passive effect let the
     // commit that clears `open` paint once more with `.on` still applied, which
@@ -157,7 +168,10 @@ export function AdaptiveSheet({
         // it lands with the class swap rather than after it.)
         const el = panelRef.current;
         if (el && el.style.transform) el.style.transform = '';
-        const timer = window.setTimeout(() => setMounted(false), CLOSE_MS);
+        const timer = window.setTimeout(() => {
+            setMounted(false);
+            setLockedHeight(null);
+        }, CLOSE_MS);
         return () => window.clearTimeout(timer);
     }, [open, mounted]);
 
@@ -190,7 +204,12 @@ export function AdaptiveSheet({
                 aria-modal="true"
                 aria-label={view.ariaLabel ?? (typeof view.title === 'string' ? view.title : undefined)}
                 tabIndex={-1}
-                style={{ display: 'flex', flexDirection: 'column', ...(zIndex !== undefined ? { zIndex: zIndex + 1 } : {}) }}
+                style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    ...(!tall && lockedHeight !== null ? { height: lockedHeight } : {}),
+                    ...(zIndex !== undefined ? { zIndex: zIndex + 1 } : {}),
+                }}
             >
                 <button type="button" className="sh-handle" onClick={() => setTall(value => !value)} aria-label={tall ? 'Collapse' : 'Expand'} aria-expanded={tall} />
                 {!bare ? (
@@ -204,7 +223,7 @@ export function AdaptiveSheet({
                 {/* Natural height by default; only the explicitly tall sheet
                     fills the remaining space. `flex:1` on an auto-height parent
                     still reserved empty space below a one-paragraph notice. */}
-                <div className="sheet-body" style={{ overflow: 'auto', flex: tall ? 1 : '0 1 auto', minHeight: 0 }}>{view.children}</div>
+                <div className="sheet-body" style={{ overflow: 'auto', flex: (tall || lockedHeight !== null) ? 1 : '0 1 auto', minHeight: 0 }}>{view.children}</div>
                 {view.footer ? <div style={{ flex: 'none', paddingTop: 10 }}>{view.footer}</div> : null}
             </div>
         </>,

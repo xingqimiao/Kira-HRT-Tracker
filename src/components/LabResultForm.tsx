@@ -295,16 +295,28 @@ const LabResultForm: React.FC<LabResultFormProps> = ({ resultToEdit, onSave, onC
     );
 
     const monitoringHeaderRef = React.useRef<HTMLDivElement>(null);
+    const monitoringScrollTimerRef = React.useRef<number | null>(null);
+
+    useEffect(() => () => {
+        if (monitoringScrollTimerRef.current !== null) {
+            window.clearTimeout(monitoringScrollTimerRef.current);
+        }
+    }, []);
 
     const handleToggleMonitoring = () => {
+        if (monitoringScrollTimerRef.current !== null) {
+            window.clearTimeout(monitoringScrollTimerRef.current);
+            monitoringScrollTimerRef.current = null;
+        }
         setIsMonitoringOpen(prev => {
             const next = !prev;
             if (next) {
-                // Bring the expanding monitoring section smoothly into view so
-                // the unfold animation happens on-screen instead of below the fold.
-                requestAnimationFrame(() => {
+                // Wait briefly for grid-template-rows to open enough scrollHeight,
+                // then glide the monitoring header up inside the fixed-height sheet.
+                monitoringScrollTimerRef.current = window.setTimeout(() => {
+                    monitoringScrollTimerRef.current = null;
                     monitoringHeaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                });
+                }, 60);
             }
             return next;
         });
