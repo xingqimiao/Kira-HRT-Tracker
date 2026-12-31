@@ -775,6 +775,24 @@ CREATE TABLE IF NOT EXISTS deployment_key_guard (
   envelope jsonb NOT NULL
 );
 
+-- Random anonymous UUID for a self-hosted instance's opt-out heartbeat (no PII).
+CREATE TABLE IF NOT EXISTS self_host_identity (
+  id integer PRIMARY KEY CHECK (id = 1),
+  instance_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Anonymous self-hosted instance heartbeats (official server). Stores no IP, domain, or user data.
+CREATE TABLE IF NOT EXISTS self_host_instances (
+  instance_id uuid PRIMARY KEY,
+  version text NOT NULL,
+  arch text NOT NULL,
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_self_host_instances_last_seen
+  ON self_host_instances (last_seen_at DESC);
+
 RESET statement_timeout;
 RESET lock_timeout;
 

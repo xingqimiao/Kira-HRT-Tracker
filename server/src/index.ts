@@ -21,6 +21,11 @@ import { AccountService } from './accounts.ts';
 import { verifyDeploymentKey } from './keyProvider.ts';
 import { clientStats, formatClientStatsReport } from './clientStats.ts';
 import {
+  formatSelfHostStatsSection,
+  getSelfHostStats,
+  startSelfHostTelemetry,
+} from './selfHostTelemetry.ts';
+import {
   deleteAnnouncement,
   listAllAnnouncements,
   setAnnouncementActive,
@@ -126,8 +131,12 @@ async function main(): Promise<void> {
       if (Number.isFinite(parsed) && parsed > 0) days = parsed;
     }
     getPool();
-    const report = await clientStats({ days });
-    process.stdout.write(asJson ? `${JSON.stringify(report, null, 2)}\n` : formatClientStatsReport(report));
+    const [report, selfHost] = await Promise.all([clientStats({ days }), getSelfHostStats()]);
+    process.stdout.write(
+      asJson
+        ? `${JSON.stringify({ ...report, selfHost }, null, 2)}\n`
+        : `${formatClientStatsReport(report)}${formatSelfHostStatsSection(selfHost)}`,
+    );
     await getPool().end();
     return;
   }
@@ -195,6 +204,8 @@ async function main(): Promise<void> {
     // Supplementary push only runs when a service account is configured; the
     // scanner is a no-op otherwise, so a deployment that opted out spins no timer.
     startPushScanner();
+    // Opt-out anonymous instance heartbeat for self-hosted deployments (no-op unless SELF_HOST_TELEMETRY=1).
+    startSelfHostTelemetry();
     // Afdian's webhook client cannot complete a modern TLS handshake, so the sponsor
     // list is polled instead. Unconfigured credentials mean no timer.
     if (config.afdian) {

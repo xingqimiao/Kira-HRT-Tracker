@@ -34,9 +34,11 @@ services:
       LOCAL_MASTER_KEY_FILE: /run/secrets/master.key
       APP_VERSION: ${HRT_VERSION}
       SELF_HOST_UPDATE_CHECK: "1"
+      # Anonymous instance counter (random UUID, version, arch; no IP/domain/user data). Set to 0 to disable.
+      SELF_HOST_TELEMETRY: "${SELF_HOST_TELEMETRY:-1}"
     volumes:
       - ./secrets/master.key:/run/secrets/master.key:ro
-    networks: [backend]
+    networks: [edge, backend]
     depends_on:
       db: { condition: service_healthy }
     healthcheck:

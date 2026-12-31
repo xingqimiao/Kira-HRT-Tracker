@@ -8,6 +8,7 @@ import { AccountService } from '../accounts.ts';
 import { isGoogleConfigured } from '../oauth.ts';
 import { publicStats } from '../publicStats.ts';
 import { listActiveAnnouncements } from '../announcements.ts';
+import { recordSelfHostPing, validateSelfHostPing } from '../selfHostTelemetry.ts';
 import { send } from './response.ts';
 
 /**
@@ -175,5 +176,14 @@ export const publicRoutes: HttpPlugin = async (app) => {
     // from turning into a scan each time.
     res.header('Cache-Control', 'public, max-age=60');
     return send(res, 200, await publicStats());
+  });
+
+  // --- Anonymous self-hosted instance heartbeat -------------------------
+  rejectOtherMethods(app, '/telemetry/self-host', 'POST', 'method not allowed; POST on /telemetry/self-host');
+  app.post('/telemetry/self-host', { config: { ipLimit: 'stats' } }, async (req, res) => {
+    const ping = validateSelfHostPing(req.body);
+    if (!ping) return send(res, 400, { ok: false, error: 'invalid telemetry payload' });
+    await recordSelfHostPing(ping);
+    return send(res, 200, { ok: true });
   });
 };
