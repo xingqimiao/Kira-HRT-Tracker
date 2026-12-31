@@ -221,7 +221,6 @@ const ResultList: React.FC<{
 
     return (
         <>
-            <div className="lab" style={{ marginTop: 0 }}>{t('lab.title')}</div>
             <div className="list bigic">
                 {scrollParent ? (
                     <Virtuoso
@@ -583,25 +582,22 @@ const Lab: React.FC<LabProps> = ({
                               results right below it already speak.
                             */}
                             {(notices.length > 0 || visibleRechecks.length > 0 || onSpironolactone) && (
-                                <>
-                                    <div className="lab" style={{ marginTop: 0 }}>{t('monitor.section')}</div>
-                                    <div className="list">
-                                        {notices.map(notice => (
-                                            <MonitoringNoticeLine key={notice.kind} notice={notice} t={t} />
-                                        ))}
-                                        {visibleRechecks.map(reminder => (
-                                            <RecheckReminderLine
-                                                key={reminder.kind}
-                                                reminder={reminder}
-                                                t={t}
-                                                formatDate={formatRecheckDate}
-                                                dismissed={false}
-                                                onDismiss={() => onDismissRecheck(reminder.kind, recheckDueKey(reminder))}
-                                            />
-                                        ))}
-                                        {onSpironolactone && <SpironolactonePrecautions t={t} />}
-                                    </div>
-                                </>
+                                <div className="list">
+                                    {notices.map(notice => (
+                                        <MonitoringNoticeLine key={notice.kind} notice={notice} t={t} />
+                                    ))}
+                                    {visibleRechecks.map(reminder => (
+                                        <RecheckReminderLine
+                                            key={reminder.kind}
+                                            reminder={reminder}
+                                            t={t}
+                                            formatDate={formatRecheckDate}
+                                            dismissed={false}
+                                            onDismiss={() => onDismissRecheck(reminder.kind, recheckDueKey(reminder))}
+                                        />
+                                    ))}
+                                    {onSpironolactone && <SpironolactonePrecautions t={t} />}
+                                </div>
                             )}
 
                             {labResults.length === 0 ? (

@@ -26,7 +26,8 @@
   --warn:#825500;--warnc:#ffddb3;
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--stage);color:var(--st-ink);font-family:system-ui,-apple-system,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+html,body{margin:0;background:var(--stage);color:var(--st-ink);font-family:system-ui,-apple-system,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable="true"],code,pre,.selectable{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 
 /* Top Preview Bar */
 
