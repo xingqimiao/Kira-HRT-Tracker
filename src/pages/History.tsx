@@ -512,8 +512,13 @@ const History: React.FC<HistoryProps> = ({
                                 {selectedIds.size} / {allEvents.length}
                             </span>
                         </div>
-                        <div style={{ fontSize: 36, fontWeight: 800, lineHeight: 1 }}>
-                            {stats.total} <small style={{ fontSize: 15, fontWeight: 600, color: 'var(--var)' }}>{t('timeline.records')}</small>
+                        <div style={{ fontSize: 36, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+                            <span className="tabular-nums">{rangeLabel || filter !== 'all' ? allEvents.length : stats.total}</span>
+                            <small style={{ fontSize: 15, fontWeight: 600, color: 'var(--var)' }}>
+                                {rangeLabel || filter !== 'all'
+                                    ? `/ ${stats.total} ${t('timeline.records')}`
+                                    : t('timeline.records')}
+                            </small>
                         </div>
                         <div className="cg" style={{ marginTop: 4 }}>
                             {(isTransmasc
@@ -559,11 +564,6 @@ const History: React.FC<HistoryProps> = ({
                                             ?? (end === 'from' ? t('timeline.filter_from') : t('timeline.filter_to'))}
                                     </button>
                                 ))}
-                            </div>
-                        ) : null}
-                        {rangeLabel ? (
-                            <div className="sub" style={{ margin: 0 }}>
-                                {t('timeline.filter_count').replace('{n}', String(allEvents.length))}
                             </div>
                         ) : null}
                     </div>
