@@ -49,7 +49,7 @@ Kira HRT Tracker 由 **[KiraEqual](https://kiramyao.com)** 出品（[使用介�
 > - **Web / PWA**：直接访问 [hrt.kiramyao.com](https://hrt.kiramyao.com)，打开即用、支持离线安装；同站点提供 Android APK 与更新清单。
 > - **Android（GitHub Releases）**：前往 [Latest Release](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/latest) 下载标准 APK（含 FCM 补推与自更新，附更新说明与 SHA-256）。
 > - **F-Droid 商店渠道**：无 Firebase、无自更新，由商店统一托管更新（上架审核中）；两个 Android 渠道共用同一签名密钥，可直接互相覆盖安装。
-> - **自行托管（Docker Compose v2）**：[下载自部署发行包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.7.1/kira-hrt-self-host-2.7.1.tar.gz)，支持 Linux `amd64` / `arm64`，详见下方 [自行托管](#自行托管)。
+> - **自行托管（Docker Compose v2）**：[下载自部署发行包](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.7.2/kira-hrt-self-host-2.7.2.tar.gz)，支持 Linux `amd64` / `arm64`，详见下方 [自行托管](#自行托管)。
 
 更多面向使用者的说明与常见问题见 [使用介绍页](https://hrt.kiramyao.com/about/)（仓库副本：[`docs/about.md`](docs/about.md)）。
 
@@ -234,7 +234,7 @@ export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
 # 商店渠道（无 FCM / 无自更新）追加：
-# HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.7.1-fdroid"}'
+# HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.7.2-fdroid"}'
 ```
 
 </details>
@@ -260,6 +260,9 @@ node_modules/.bin/tauri android build --apk --target aarch64
   </a>
   <a href="https://github.com/tataqioko" title="tataqioko">
     <img src="https://wsrv.nl/?url=github.com/tataqioko.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="tataqioko" />
+  </a>
+  <a href="https://github.com/missuxiao" title="missuxiao">
+    <img src="https://wsrv.nl/?url=github.com/missuxiao.png&w=112&h=112&fit=cover&mask=circle" width="56" height="56" alt="missuxiao" />
   </a>
 </p>
 
