@@ -69,6 +69,8 @@ backups/20261025T120000Z/  ← 实际名字以输出为准
 
 运行 `sh hrt.sh status` 或 `sh hrt.sh check` 时会自动检测新版并在终端提示；在网页端「设置 → 关于」中也会显示更新提醒（如不需要可在 `.env` 或环境变量设 `HRT_UPDATE_CHECK=0` / `SELF_HOST_UPDATE_CHECK=0` 关闭）。
 
+自部署服务端默认每 24 小时发送一次匿名实例计数心跳（仅含本地随机 UUID、版本号与运行架构，不采集 IP、域名或任何用户数据）；如需关闭，在 `.env` 中设置 `SELF_HOST_TELEMETRY=0` 并重启即可。
+
 手动检查或一键更新到最新已发布版本：运行 `sh hrt.sh check-update` / `sh hrt.sh update`（Windows：`./hrt.ps1 check-update` / `./hrt.ps1 update`）。如需切换到指定版本（例如 2.6.0），运行 `sh hrt.sh upgrade 2.6.0`（Windows：`./hrt.ps1 upgrade 2.6.0`）。工具会先拉镜像，再备份当前数据、更新版本、等待健康检查；成功才显示 `Upgrade healthy`。
 
 不自动升级 PostgreSQL 主版本。失败时保留日志与备份；数据库不兼容时需从升级前备份恢复，不能保证只换回旧镜像即可恢复。从 PostgreSQL 18 迁移到 PostgreSQL 19 时不能直接复用旧数据卷，请先在旧实例执行 `backup`，再按下方恢复步骤在新的空目录中以 PostgreSQL 19 执行 `restore`。
