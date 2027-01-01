@@ -342,13 +342,34 @@ export function ContainerTransform({
         if (!mounted) return;
         setEntered(false);
         setLeaving(true);
+        // If an input inside the surface was focused (Android/iOS soft keyboard
+        // is up), blur it immediately and fall back to a clean fade exit: the
+        // keyboard dismissal resizes the viewport and moves the fixed FAB
+        // mid-animation, which would otherwise stretch the clip-path box.
+        const active = document.activeElement as HTMLElement | null;
+        const hadFocusedInput = Boolean(
+            active
+            && panelRef.current?.contains(active)
+            && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
+        );
+        if (hadFocusedInput) active?.blur();
+        const isMobile = !document.body.classList.contains('desktop');
+        const keyboardOpen = isMobile && (
+            hadFocusedInput
+            || (window.visualViewport != null && window.visualViewport.height < window.innerHeight * 0.85)
+        );
+
         // The trigger can be gone by the time the surface closes: deleting the
         // record a sheet was opened from removes the row it grew out of. Clipping
         // back to that empty box made the surface shrink into nothing and then
         // disappear on the last frame — the "plays the close animation, then
-        // flashes away" report. With nothing to land on, fade instead.
+        // flashes away" report. With nothing stable to land on, fade instead.
         const trigger = triggerRef.current;
-        if (!trigger || !trigger.isConnected) {
+        if (!trigger || !trigger.isConnected || keyboardOpen) {
+            if (trigger?.isConnected && triggerVisibleRef.current) {
+                trigger.style.transition = 'opacity .16s ease';
+                trigger.style.opacity = '1';
+            }
             setSnap(null);
             setFadeExit(true);
             exitTimer.current = window.setTimeout(() => {
