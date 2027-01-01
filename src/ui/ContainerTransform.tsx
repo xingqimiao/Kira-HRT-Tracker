@@ -340,12 +340,10 @@ export function ContainerTransform({
             return;
         }
         if (!mounted) return;
-        setEntered(false);
-        setLeaving(true);
         // If an input inside the surface was focused (Android/iOS soft keyboard
-        // is up), blur it immediately and fall back to a clean fade exit: the
-        // keyboard dismissal resizes the viewport and moves the fixed FAB
-        // mid-animation, which would otherwise stretch the clip-path box.
+        // is up), blur it immediately and wait briefly for the keyboard to
+        // finish dismissing so we can measure the FAB at its true full-viewport
+        // resting rect and play the real ContainerTransform morph back into it.
         const active = document.activeElement as HTMLElement | null;
         const hadFocusedInput = Boolean(
             active
@@ -354,22 +352,14 @@ export function ContainerTransform({
         );
         if (hadFocusedInput) active?.blur();
         const isMobile = !document.body.classList.contains('desktop');
+        const initialH = window.innerHeight;
         const keyboardOpen = isMobile && (
             hadFocusedInput
-            || (window.visualViewport != null && window.visualViewport.height < window.innerHeight * 0.85)
+            || (window.visualViewport != null && window.visualViewport.height < initialH * 0.85)
         );
 
-        // The trigger can be gone by the time the surface closes: deleting the
-        // record a sheet was opened from removes the row it grew out of. Clipping
-        // back to that empty box made the surface shrink into nothing and then
-        // disappear on the last frame — the "plays the close animation, then
-        // flashes away" report. With nothing stable to land on, fade instead.
         const trigger = triggerRef.current;
-        if (!trigger || !trigger.isConnected || keyboardOpen) {
-            if (trigger?.isConnected && triggerVisibleRef.current) {
-                trigger.style.transition = 'opacity .16s ease';
-                trigger.style.opacity = '1';
-            }
+        if (!trigger || !trigger.isConnected) {
             setSnap(null);
             setFadeExit(true);
             exitTimer.current = window.setTimeout(() => {
@@ -382,25 +372,74 @@ export function ContainerTransform({
                 if (exitTimer.current) window.clearTimeout(exitTimer.current);
             };
         }
-        setFadeExit(false);
-        // Re-read the trigger: the page may have scrolled or reflowed while the
-        // surface was open, and the return must land on the button as it is now —
-        // at its resting size, not at the size it was pressed to.
-        const rest = restingSnapshot(trigger);
-        if (rest) setSnap(rest);
-        interrupted.current = true;
-        if (triggerVisibleRef.current) {
-            fadeTimer.current = window.setTimeout(() => {
-                if (!trigger.isConnected) return;
-                trigger.style.transition = 'opacity .16s ease';
-                trigger.style.opacity = '1';
-            }, EXIT_MS - EXIT_FADE_AT);
+
+        const startMorphExit = () => {
+            if (!trigger.isConnected) {
+                setSnap(null);
+                setFadeExit(true);
+                exitTimer.current = window.setTimeout(() => {
+                    interrupted.current = false;
+                    setMounted(false);
+                    setLeaving(false);
+                    setFadeExit(false);
+                }, FADE_MS);
+                return;
+            }
+            setEntered(false);
+            setLeaving(true);
+            setFadeExit(false);
+            const rest = restingSnapshot(trigger);
+            if (rest) setSnap(rest);
+            interrupted.current = true;
+            if (triggerVisibleRef.current) {
+                fadeTimer.current = window.setTimeout(() => {
+                    if (!trigger.isConnected) return;
+                    trigger.style.transition = 'opacity .16s ease';
+                    trigger.style.opacity = '1';
+                }, EXIT_MS - EXIT_FADE_AT);
+            }
+            exitTimer.current = window.setTimeout(() => {
+                interrupted.current = false;
+                setMounted(false);
+                setLeaving(false);
+            }, EXIT_MS);
+        };
+
+        if (keyboardOpen) {
+            let started = false;
+            let settleTimer: number | null = null;
+            let maxTimer: number | null = null;
+            const cleanupListeners = () => {
+                window.removeEventListener('resize', onViewportChange);
+                window.visualViewport?.removeEventListener('resize', onViewportChange);
+                if (settleTimer !== null) window.clearTimeout(settleTimer);
+                if (maxTimer !== null) window.clearTimeout(maxTimer);
+            };
+            const launch = () => {
+                if (started) return;
+                started = true;
+                cleanupListeners();
+                // Wait one frame after the final viewport resize so fixed FAB
+                // layout has settled before reading restingSnapshot(trigger).
+                requestAnimationFrame(() => startMorphExit());
+            };
+            const onViewportChange = () => {
+                if (settleTimer !== null) window.clearTimeout(settleTimer);
+                settleTimer = window.setTimeout(launch, 50);
+            };
+            window.addEventListener('resize', onViewportChange);
+            window.visualViewport?.addEventListener('resize', onViewportChange);
+            // Fallback if the keyboard was already dismissed or doesn't resize the viewport.
+            maxTimer = window.setTimeout(launch, 220);
+            return () => {
+                started = true;
+                cleanupListeners();
+                if (exitTimer.current) window.clearTimeout(exitTimer.current);
+                if (fadeTimer.current) window.clearTimeout(fadeTimer.current);
+            };
         }
-        exitTimer.current = window.setTimeout(() => {
-            interrupted.current = false;
-            setMounted(false);
-            setLeaving(false);
-        }, EXIT_MS);
+
+        startMorphExit();
         return () => {
             if (exitTimer.current) window.clearTimeout(exitTimer.current);
             if (fadeTimer.current) window.clearTimeout(fadeTimer.current);
