@@ -211,7 +211,7 @@ body.desktop .d-grid{
   align-items:start;
 }
 body.desktop .d-grid.records-grid{
-  grid-template-columns:300px 1fr;
+  grid-template-columns:clamp(236px,34%,300px) minmax(0,1fr);
 }
 body.desktop .d-grid.records-grid > .d-col:first-child .cg{
   flex-wrap:wrap;
@@ -221,7 +221,7 @@ body.desktop .d-grid.records-grid > .d-col:first-child .cg button{
   white-space:nowrap;
 }
 body.desktop .d-grid.exam-grid{
-  grid-template-columns:300px 1fr;
+  grid-template-columns:clamp(236px,34%,300px) minmax(0,1fr);
 }
 /* Pin the left summary/filter column across all landscape viewports so it never
    scrolls away while browsing long record/lab/settings lists on the right. */
@@ -260,10 +260,16 @@ body.desktop .d-split > :first-child::-webkit-scrollbar{
 }
 body.desktop .d-split{
   display:grid;
-  grid-template-columns:330px 1fr;
-  gap:28px;
+  grid-template-columns:clamp(216px,33%,330px) minmax(0,1fr);
+  gap:clamp(14px,2.4vw,28px);
   align-items:start;
   height:100%;
+}
+@media (max-width: 1024px){
+  body.desktop .scroll{
+    padding-left:20px;
+    padding-right:calc(20px + var(--safe-r,0px));
+  }
 }
 .d-col{display:flex;flex-direction:column;gap:12px;min-width:0}
 
