@@ -1056,13 +1056,13 @@ body.desktop .m3e-ct-inner{height:100%}
   body.desktop .d-grid{gap:12px}
   body.desktop .d-col{gap:8px}
   body.desktop .card{padding:12px 14px;border-radius:20px}
-  body.desktop .tile{padding:10px 13px;border-radius:20px}
-  body.desktop .tile.a{border-radius:20px}
-  body.desktop .tile.b{border-radius:28px 10px 28px 10px}
+  body.desktop .tile{min-height:92px!important;padding:9px 12px;border-radius:20px!important}
+  body.desktop .tile.a{border-radius:20px!important}
+  body.desktop .tile.b{border-radius:28px 10px 28px 10px!important}
   body.desktop .tile .n{font-size:28px}
   body.desktop .tile .l{font-size:11.5px}
   body.desktop .tiles{gap:8px}
-  body.desktop .hero{padding:12px 14px;border-radius:22px}
+  body.desktop .hero{min-height:92px!important;padding:10px 14px;border-radius:22px}
   body.desktop .hero .n{font-size:32px}
   body.desktop .hero .n small{font-size:13px}
   body.desktop .hrt-chart-plot{height:152px!important}
