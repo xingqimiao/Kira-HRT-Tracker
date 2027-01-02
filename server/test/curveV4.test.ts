@@ -296,7 +296,7 @@ test('baseline median resists an outlier and stays stable over a long history', 
         const H0 = c.now / HOUR;
         const offsets = [-55, -30, -1].map(t => client.cal.offsetFn?.(H0 + t));
         for (const o of offsets) {
-            assert.ok(Math.abs(o - 32) < 1e-9, `offset should be the median 32, got ${o}`);
+            assert.ok(typeof o === 'number' && Math.abs(o - 32) < 1e-9, `offset should be the median 32, got ${o}`);
         }
 
         let worst = 0;

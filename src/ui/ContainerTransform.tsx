@@ -190,6 +190,25 @@ export function ContainerTransform({
     const triggerVisibleRef = useRef(false);
     const exitTimer = useRef<number | undefined>(undefined);
     const fadeTimer = useRef<number | undefined>(undefined);
+    const lastInputBlurAt = useRef<number>(0);
+
+    // Track when any input inside the panel loses focus: tapping a Save button
+    // blurs the input on pointerdown *before* onClick closes the sheet, so by
+    // the time `open` flips false `document.activeElement` is already the button
+    // while Android's IME is still dismissing.
+    useEffect(() => {
+        if (!mounted) return;
+        const el = panelRef.current;
+        if (!el) return;
+        const onFocusOut = (e: FocusEvent) => {
+            const t = e.target as HTMLElement | null;
+            if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
+                lastInputBlurAt.current = performance.now();
+            }
+        };
+        el.addEventListener('focusout', onFocusOut, true);
+        return () => el.removeEventListener('focusout', onFocusOut, true);
+    }, [mounted]);
     const enterRaf = useRef<number | undefined>(undefined);
     const contentRaf = useRef<number | undefined>(undefined);
     const interrupted = useRef(false);
@@ -353,8 +372,12 @@ export function ContainerTransform({
         if (hadFocusedInput) active?.blur();
         const isMobile = !document.body.classList.contains('desktop');
         const initialH = window.innerHeight;
+        const nativeIme = typeof window.HrtSafeArea?.ime === 'function' ? window.HrtSafeArea.ime() : 0;
+        const recentlyBlurredInput = performance.now() - lastInputBlurAt.current < 450;
         const keyboardOpen = isMobile && (
             hadFocusedInput
+            || recentlyBlurredInput
+            || nativeIme > 0
             || (window.visualViewport != null && window.visualViewport.height < initialH * 0.85)
         );
 
@@ -412,6 +435,8 @@ export function ContainerTransform({
             const cleanupListeners = () => {
                 window.removeEventListener('resize', onViewportChange);
                 window.visualViewport?.removeEventListener('resize', onViewportChange);
+                window.removeEventListener('hrt-ime-progress', onImeEvent);
+                window.removeEventListener('hrt-safe-area-change', onImeEvent);
                 if (settleTimer !== null) window.clearTimeout(settleTimer);
                 if (maxTimer !== null) window.clearTimeout(maxTimer);
             };
@@ -419,18 +444,31 @@ export function ContainerTransform({
                 if (started) return;
                 started = true;
                 cleanupListeners();
-                // Wait one frame after the final viewport resize so fixed FAB
-                // layout has settled before reading restingSnapshot(trigger).
-                requestAnimationFrame(() => startMorphExit());
+                // Wait two frames after the final viewport/IME settle so fixed FAB
+                // layout has fully returned to the bottom of the screen.
+                requestAnimationFrame(() => requestAnimationFrame(() => startMorphExit()));
+            };
+            const scheduleSettle = () => {
+                if (settleTimer !== null) window.clearTimeout(settleTimer);
+                settleTimer = window.setTimeout(launch, 60);
             };
             const onViewportChange = () => {
-                if (settleTimer !== null) window.clearTimeout(settleTimer);
-                settleTimer = window.setTimeout(launch, 50);
+                const curIme = typeof window.HrtSafeArea?.ime === 'function' ? window.HrtSafeArea.ime() : 0;
+                if (curIme <= 0) scheduleSettle();
+            };
+            const onImeEvent = (e: Event) => {
+                const detail = (e as CustomEvent<number>).detail;
+                const curIme = typeof detail === 'number'
+                    ? detail
+                    : (typeof window.HrtSafeArea?.ime === 'function' ? window.HrtSafeArea.ime() : 0);
+                if (curIme <= 0) scheduleSettle();
             };
             window.addEventListener('resize', onViewportChange);
             window.visualViewport?.addEventListener('resize', onViewportChange);
+            window.addEventListener('hrt-ime-progress', onImeEvent);
+            window.addEventListener('hrt-safe-area-change', onImeEvent);
             // Fallback if the keyboard was already dismissed or doesn't resize the viewport.
-            maxTimer = window.setTimeout(launch, 220);
+            maxTimer = window.setTimeout(launch, 380);
             return () => {
                 started = true;
                 cleanupListeners();

@@ -753,8 +753,16 @@ input[type=number] {
         max-width: 1040px; margin: 0 auto;
     }
     .dose-panel .hdr,
-    .dose-panel .tpl-strip { padding-left: 28px; padding-right: 28px; }
-    .dose-panel .dose-body { padding: 4px 28px 104px; }
+    .dose-panel .tpl-strip {
+        padding-left: calc(28px + var(--safe-l, 0px));
+        padding-right: calc(28px + var(--safe-r, 0px));
+    }
+    .dose-panel .hdr {
+        padding-top: max(14px, var(--safe-t, 0px));
+    }
+    .dose-panel .dose-body {
+        padding: 4px calc(28px + var(--safe-r, 0px)) 104px calc(28px + var(--safe-l, 0px));
+    }
     .dose-panel .dose-body > .cg { max-width: 1040px; margin-left: auto; margin-right: auto; }
     .dose-panel .bot-bar {
         left: 50%; right: auto; transform: translateX(-50%);
@@ -766,7 +774,9 @@ input[type=number] {
     .dose-panel .bot-bar { justify-content: center; }
     /* Same gutter as the sheet"s header (28px), so the drill-in page and the page
        under it do not shift their titles sideways when you move between them. */
-    .dose-panel .sub-page { padding: 24px 28px; }
+    .dose-panel .sub-page {
+        padding: calc(24px + var(--safe-t, 0px)) calc(28px + var(--safe-r, 0px)) calc(24px + var(--safe-b, 0px)) calc(28px + var(--safe-l, 0px));
+    }
     .dose-panel .tp-layout {
         display: grid; grid-template-columns: 1.1fr 1fr;
         gap: 20px; align-items: stretch;

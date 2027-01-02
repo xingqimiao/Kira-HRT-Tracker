@@ -19,7 +19,7 @@ import { useBackHandler } from '../utils/native/nativeBack';
 import { DoseTemplate } from '../components/DoseFormModal';
 import { DoseDayGroup } from '../hooks/useAppData';
 import { useScrollParent } from '../hooks/useScrollParent';
-import { FloatingToolbar, FloatingToolbarAction } from '../ui/proto';
+import { FloatingToolbar, FloatingToolbarAction, useMediaQuery } from '../ui/proto';
 import type { ShellFab } from '../ui/PrototypeShell';
 import { rememberTransformSource } from '../ui/ContainerTransform';
 import { isNativeApp } from '../utils/native/platform';
@@ -211,6 +211,9 @@ const History: React.FC<HistoryProps> = ({
     const zone = useDeviceTimeZone();
     const rootRef = React.useRef<HTMLDivElement>(null);
     const scrollParent = useScrollParent(rootRef);
+    const isDesktop = useMediaQuery('(min-width: 760px)');
+    const [rightScrollEl, setRightScrollEl] = useState<HTMLDivElement | null>(null);
+    const listScrollParent = isDesktop ? (rightScrollEl ?? scrollParent) : scrollParent;
     const [editingId, setEditingId] = useState<string | null>(null);
     const [filter, setFilter] = useState<RecordFilter>('all');
     // The filter values are mode-specific: an `aa` selection has no button (and
@@ -241,16 +244,16 @@ const History: React.FC<HistoryProps> = ({
     // Keep Virtuoso's viewport offsetTop honest when the fixed overlay closes,
     // the filter changes, or the backup banner alters the height above it.
     useEffect(() => {
-        if (!scrollParent) return;
+        if (!listScrollParent) return;
         let animId: number;
         const start = performance.now();
         const tick = () => {
-            scrollParent.dispatchEvent(new Event('scroll'));
+            listScrollParent.dispatchEvent(new Event('scroll'));
             if (performance.now() - start < 350) animId = requestAnimationFrame(tick);
         };
         animId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(animId);
-    }, [isQuickAddOpen, filter, rangeFrom, rangeTo, showBackupBanner, scrollParent]);
+    }, [isQuickAddOpen, filter, rangeFrom, rangeTo, showBackupBanner, listScrollParent]);
 
     const timeFiltered = React.useMemo(() => {
         if (!rangeFrom && !rangeTo) return groupedEvents;
@@ -360,8 +363,8 @@ const History: React.FC<HistoryProps> = ({
     const handleQuickSave = (e: DoseEvent) => {
         onSaveEvent(e);
         setIsQuickAddOpen(false);
-        if (scrollParent && scrollParent.scrollTop > 0) {
-            scrollParent.scrollTo({ top: 0, behavior: 'smooth' });
+        if (listScrollParent && listScrollParent.scrollTop > 0) {
+            listScrollParent.scrollTo({ top: 0, behavior: 'smooth' });
         }
     };
 
@@ -600,7 +603,7 @@ const History: React.FC<HistoryProps> = ({
                     ) : null}
                 </div>
 
-                <div className="d-col" style={{ minWidth: 0 }}>
+                <div className="d-col" ref={setRightScrollEl} style={{ minWidth: 0 }}>
                     {groups.length === 0 ? (
                         <div className="card">
                             <div className="empty" style={{ padding: '36px 0' }}>
@@ -610,7 +613,7 @@ const History: React.FC<HistoryProps> = ({
                         </div>
                     ) : (
                         <GroupedVirtuoso
-                            customScrollParent={scrollParent ?? undefined}
+                            customScrollParent={listScrollParent ?? undefined}
                             components={VIRTUOSO_COMPONENTS}
                             groupCounts={groups.map(g => g.events.length)}
                             groupContent={(index) => (

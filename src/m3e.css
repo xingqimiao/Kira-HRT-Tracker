@@ -70,7 +70,7 @@ body.desktop .phone{
   border-radius:0;
   padding:0;
   display:grid;
-  grid-template-columns:96px 1fr;
+  grid-template-columns:calc(96px + var(--safe-l,0px)) 1fr;
 }
 
 html.force-mobile body{
@@ -97,8 +97,9 @@ html.force-mobile .phone{
 body.desktop .scroll{
   position:relative;
   grid-column:2;
-  height:100%;
-  padding:32px 36px 40px;
+  margin-top:var(--safe-t,0px);
+  height:calc(100% - var(--safe-t,0px));
+  padding:0 calc(36px + var(--safe-r,0px)) calc(40px + var(--safe-b,0px)) 36px;
   display:flex;
   flex-direction:column;
 }
@@ -114,6 +115,60 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 body.desktop .pg.long{padding-bottom:40px}
 #p4{flex:1;display:flex;flex-direction:column;min-height:0}
 #p4 .foot{margin-top:auto;padding-top:24px}
+.acct-foot-desktop{display:none}
+body.desktop .acct-foot-desktop{display:block;padding-top:10px;padding-bottom:4px;margin-top:4px!important}
+body.desktop .acct-foot-mobile{display:none}
+/* Dual-pane landscape pages (Home, History, Lab, Settings, Account):
+   lock outer scroll so page headers stay fixed at the top, and give left/right
+   panes completely isolated scroll containers with overscroll-behavior-y: contain
+   so dragging one pane never moves or stretches the other, and non-overflowing
+   left panes (e.g. History stats, compact Settings nav) stay completely locked. */
+body.desktop .scroll:has(.pg > .d-grid),
+body.desktop .scroll:has(.pg > .d-split){
+  overflow:hidden;
+  padding-bottom:0;
+}
+body.desktop .pg:has(> .d-grid),
+body.desktop .pg:has(> .d-split){
+  height:100%;
+  min-height:0;
+  overflow:hidden;
+  padding-bottom:0;
+}
+body.desktop .pg > h1:first-child,
+body.desktop .pg > .hrow:first-child{
+  flex:none;
+  position:sticky;
+  top:0;
+  z-index:5;
+  background:var(--bg);
+  margin:0;
+  padding:18px 0 6px;
+}
+body.desktop .pg > .d-grid,
+body.desktop .pg > .d-split{
+  flex:1;
+  min-height:0;
+  height:100%;
+  align-items:stretch;
+}
+body.desktop .pg > .d-grid > .d-col,
+body.desktop .pg > .d-split > :first-child,
+body.desktop .pg > .d-split > .detail-pane{
+  position:static!important;
+  height:100%;
+  max-height:none!important;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-width:none;
+  padding-bottom:calc(24px + var(--safe-b,0px));
+}
+body.desktop .pg > .d-grid > .d-col::-webkit-scrollbar,
+body.desktop .pg > .d-split > :first-child::-webkit-scrollbar,
+body.desktop .pg > .d-split > .detail-pane::-webkit-scrollbar{
+  display:none;
+}
 @keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 body.desktop .pg.on{animation:fadeIn .18s ease-out}
@@ -159,6 +214,41 @@ body.desktop .d-grid.records-grid{
 }
 body.desktop .d-grid.exam-grid{
   grid-template-columns:300px 1fr;
+}
+/* Pin the left summary/filter column across all landscape viewports so it never
+   scrolls away while browsing long record/lab/settings lists on the right. */
+body.desktop .d-grid.records-grid > .d-col:first-child,
+body.desktop .d-grid.exam-grid > .d-col:first-child{
+  position:sticky;
+  top:64px;
+  align-self:start;
+  max-height:calc(100dvh - 80px - var(--safe-t,0px) - var(--safe-b,0px));
+  overflow-y:auto;
+  scrollbar-width:none;
+}
+body.desktop .d-split > :first-child{
+  position:sticky;
+  top:0;
+  align-self:start;
+  padding-top:18px;
+  max-height:calc(100dvh - var(--safe-t,0px) - var(--safe-b,0px));
+  overflow-y:auto;
+  scrollbar-width:none;
+}
+body.desktop .d-split > .detail-pane{
+  margin-top:18px;
+}
+body.desktop .d-grid.records-grid > .d-col:first-child::-webkit-scrollbar,
+body.desktop .d-grid.exam-grid > .d-col:first-child::-webkit-scrollbar,
+body.desktop .d-split > :first-child::-webkit-scrollbar{
+  display:none;
+}
+@media (min-height: 600px){
+  body.desktop .d-grid:not(.records-grid):not(.exam-grid) > .d-col:first-child{
+    position:sticky;
+    top:64px;
+    align-self:start;
+  }
 }
 body.desktop .d-split{
   display:grid;
@@ -288,8 +378,8 @@ body.desktop .exam-text-desktop{display:flex;flex-direction:column;gap:12px}
 .fab-bar-btn.danger{color:var(--err)}
 body.desktop .fab{
   position:absolute;
-  left:18px;
-  top:22px;
+  left:calc(18px + var(--safe-l,0px));
+  top:calc(20px + var(--safe-t,0px));
   right:auto;
   bottom:auto;
   width:60px;
@@ -318,7 +408,7 @@ body.desktop .fab .fab-txt-wrap{display:none}
 .rail-logo{
   display:none;
   position:absolute;
-  left:18px;top:22px;
+  left:calc(18px + var(--safe-l,0px));top:calc(20px + var(--safe-t,0px));
   width:60px;height:56px;
   border:0;border-radius:18px;
   background:var(--pric);color:var(--onpric);
@@ -582,12 +672,12 @@ body.desktop .nav{
   grid-column:1;
   grid-row:1;
   height:100%;
-  width:96px;
+  width:100%;
   flex-direction:column;
   justify-content:center;
   align-items:center;
   gap:14px;
-  padding:88px 0 24px;
+  padding:calc(88px + var(--safe-t,0px)) 0 calc(24px + var(--safe-b,0px)) var(--safe-l,0px);
   border-right:1px solid rgba(154,141,149,.14);
 }
 .nav button{border:0;background:none;color:var(--var);font:inherit;font-size:12px;font-weight:600;display:grid;justify-items:center;gap:4px;min-width:64px;cursor:pointer}
@@ -914,5 +1004,144 @@ body.desktop .m3e-ct-inner{height:100%}
   [data-m],[data-m].mo,.li,.cg button,.chip,.card,.tile,.btn,.sheet,.snack,.fmi,.m3e-swap{transition:none!important;transform:none!important}
   .pg.on,.m3e-rise,.m3e-swap{animation:none}
   ::view-transition-old(root),::view-transition-new(root){animation:none}
+}
+
+/* Compact-height phone landscape (width >= 760px, height <= 540px).
+   Full-bleed left rail reaches y=0 behind the status bar; right scroll pane
+   starts cleanly below --safe-t; Material 3 compact density scales typography,
+   hero tiles, chart height, list rows, and settings panes so every screen
+   reads like a refined tablet layout without CSS zoom coordinate bugs. */
+@media (max-height: 540px){
+  body.desktop .phone{
+    grid-template-columns:calc(70px + var(--safe-l,0px)) 1fr;
+  }
+  body.desktop .fab,
+  body.desktop .rail-logo{
+    left:calc(14px + var(--safe-l,0px));
+    top:calc(6px + var(--safe-t,0px));
+    width:42px;
+    height:42px;
+    border-radius:13px;
+  }
+  body.desktop .fab.fab-bar-morph,
+  body.desktop .fab.fab-bar-morph.bar-open{
+    width:42px;
+    height:42px;
+    border-radius:13px;
+  }
+  body.desktop .rail-logo svg.i{width:20px;height:20px}
+  body.desktop .nav{
+    justify-content:flex-start;
+    gap:3px;
+    padding:calc(54px + var(--safe-t,0px)) 0 calc(8px + var(--safe-b,0px)) var(--safe-l,0px);
+    overflow-y:auto;
+    scrollbar-width:none;
+  }
+  body.desktop .nav::-webkit-scrollbar{display:none}
+  body.desktop .nav button{font-size:10px;gap:2px;min-width:50px}
+  body.desktop .nav .p{width:44px;height:22px;border-radius:11px}
+  body.desktop .nav button.on .p{width:48px}
+  body.desktop .nav svg.i{width:17px;height:17px}
+  body.desktop .scroll{
+    padding:0 calc(16px + var(--safe-r,0px)) calc(14px + var(--safe-b,0px)) 16px;
+  }
+  body.desktop .pg > h1:first-child,
+  body.desktop .pg > .hrow:first-child{
+    padding:6px 0 6px;
+  }
+  body.desktop h1{font-size:20px;margin:0}
+  body.desktop .sub{font-size:11.5px}
+  body.desktop .lab{font-size:12px;margin:6px 4px 2px}
+  body.desktop .pg{gap:8px}
+  body.desktop .d-grid{gap:12px}
+  body.desktop .d-col{gap:8px}
+  body.desktop .card{padding:12px 14px;border-radius:20px}
+  body.desktop .tile{padding:10px 13px;border-radius:20px}
+  body.desktop .tile.a{border-radius:20px}
+  body.desktop .tile.b{border-radius:28px 10px 28px 10px}
+  body.desktop .tile .n{font-size:28px}
+  body.desktop .tile .l{font-size:11.5px}
+  body.desktop .tiles{gap:8px}
+  body.desktop .hero{padding:12px 14px;border-radius:22px}
+  body.desktop .hero .n{font-size:32px}
+  body.desktop .hero .n small{font-size:13px}
+  body.desktop .hrt-chart-plot{height:152px!important}
+  body.desktop .li{min-height:50px;padding:8px 12px;gap:10px;align-items:center}
+  body.desktop .list.bigic .li{min-height:52px}
+  body.desktop .li .lead{width:36px;height:36px;display:grid;place-items:center;flex:none}
+  body.desktop .li .ic,
+  body.desktop .list.bigic .ic{width:36px;height:36px}
+  body.desktop .li .ic svg.i,
+  body.desktop .list.bigic .ic svg.i{width:18px;height:18px}
+  body.desktop .li .t b{font-size:13.5px}
+  body.desktop .li .t .s{font-size:11px}
+  body.desktop .btn{height:34px;min-width:72px;padding:0 13px;font-size:12px}
+  body.desktop .cg button{padding:5px 9px;font-size:11.5px}
+  body.desktop .chip{font-size:11px;padding:3px 8px}
+  body.desktop .d-grid.records-grid,
+  body.desktop .d-grid.exam-grid{
+    grid-template-columns:244px 1fr;
+  }
+  body.desktop .d-split{
+    grid-template-columns:196px 1fr;
+    gap:14px;
+  }
+  body.desktop .d-split > :first-child{
+    top:0;
+    padding-top:6px;
+    gap:6px;
+    max-height:calc(100dvh - var(--safe-t,0px) - var(--safe-b,0px));
+  }
+  body.desktop .d-split > :first-child .li{
+    min-height:40px;
+    padding:6px 10px;
+    gap:8px;
+  }
+  body.desktop .d-split > :first-child .li .ic{
+    width:28px;
+    height:28px;
+  }
+  body.desktop .d-split > :first-child .li .ic svg.i{
+    width:15px;
+    height:15px;
+  }
+  body.desktop .d-split > :first-child .li .t b{
+    font-size:13px;
+  }
+  body.desktop .d-split > :first-child .li .t .s{
+    display:none;
+  }
+  body.desktop .d-split > .detail-pane{
+    margin-top:6px;
+  }
+  body.desktop .detail-pane{
+    padding:14px 16px;
+    border-radius:22px;
+  }
+  body.desktop .detail-pane h2{font-size:18px;margin-bottom:8px}
+  body.desktop .d-grid.records-grid > .d-col:first-child,
+  body.desktop .d-grid.exam-grid > .d-col:first-child{
+    top:46px;
+    gap:8px;
+    max-height:calc(100dvh - 54px - var(--safe-t,0px) - var(--safe-b,0px));
+  }
+  body.desktop .d-grid.records-grid > .d-col:first-child .card{
+    padding:10px 12px;
+    border-radius:18px;
+    gap:6px!important;
+  }
+  body.desktop .d-grid.records-grid > .d-col:first-child .cg button{
+    padding:5px 7px;
+    font-size:11.5px;
+  }
+  body.desktop .sheet{
+    width:min(520px,calc(100vw - 24px - var(--safe-l,0px) - var(--safe-r,0px)));
+    max-height:calc(100dvh - 16px - var(--safe-t,0px) - var(--safe-b,0px));
+    padding:12px 18px 18px;
+    border-radius:24px;
+  }
+  body.desktop .sheet.wide{
+    width:min(680px,calc(100vw - 24px - var(--safe-l,0px) - var(--safe-r,0px)));
+  }
 }
 

@@ -31,6 +31,8 @@ import java.net.URL
 class MainActivity : TauriActivity() {
   private var topInset = 0f
   private var bottomInset = 0f
+  private var leftInset = 0f
+  private var rightInset = 0f
   /**
    * The soft keyboard's height **beyond the system bars**, in dp.
    *
@@ -128,6 +130,8 @@ class MainActivity : TauriActivity() {
   inner class SafeArea {
     @JavascriptInterface fun top(): Float = topInset
     @JavascriptInterface fun bottom(): Float = bottomInset
+    @JavascriptInterface fun left(): Float = leftInset
+    @JavascriptInterface fun right(): Float = rightInset
     /** The keyboard's height in dp; 0 when it is closed. See [imeBottomInset]. */
     @JavascriptInterface fun ime(): Float = imeBottomInset
     @JavascriptInterface fun model(): String = Build.MODEL ?: ""
@@ -706,6 +710,8 @@ class MainActivity : TauriActivity() {
       val density = resources.displayMetrics.density
       topInset = bars.top / density
       bottomInset = bars.bottom / density
+      leftInset = bars.left / density
+      rightInset = bars.right / density
       // The keyboard's height *beyond the bars* — see [imeBottomInset]. The bars
       // reach the page through `--android-safe-bottom` and must not be counted
       // twice, and on a device where the IME covers the bar the two regions

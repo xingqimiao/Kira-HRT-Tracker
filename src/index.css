@@ -1007,12 +1007,22 @@ body {
 :root {
     --app-safe-top: 0px;
     --app-safe-bottom: 0px;
+    --app-safe-left: 0px;
+    --app-safe-right: 0px;
     --app-ime-bottom: 0px;
+    /* Reference --android-safe-* directly on :root (where initAndroidSafeArea writes them)
+       because CSS custom properties resolve where declared, not on descendant overrides. */
+    --safe-t: max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px));
+    --safe-b: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px));
+    --safe-l: max(env(safe-area-inset-left, 0px), var(--android-safe-left, 0px));
+    --safe-r: max(env(safe-area-inset-right, 0px), var(--android-safe-right, 0px));
 }
 
 body.native-app {
     --app-safe-top: var(--android-safe-top, 0px);
     --app-safe-bottom: var(--android-safe-bottom, 0px);
+    --app-safe-left: var(--android-safe-left, 0px);
+    --app-safe-right: var(--android-safe-right, 0px);
     --app-ime-bottom: var(--android-ime-bottom, 0px);
 }
 

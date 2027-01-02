@@ -1,6 +1,9 @@
 type AndroidSafeArea = {
     top(): number;
     bottom(): number;
+    /** Landscape cutout / side-bar insets in dp; optional for backwards compatibility with older APKs. */
+    left?(): number;
+    right?(): number;
     /**
      * The soft keyboard's height in dp, 0 when closed.
      *
@@ -47,6 +50,8 @@ export function initAndroidSafeArea(): void {
         if (!bridge) return;
         setPx('--android-safe-top', bridge.top());
         setPx('--android-safe-bottom', bridge.bottom());
+        if (typeof bridge.left === 'function') setPx('--android-safe-left', bridge.left());
+        if (typeof bridge.right === 'function') setPx('--android-safe-right', bridge.right());
         // Only when the bridge has it; an older APK does not, and leaving the
         // property unset is the correct "no keyboard" reading.
         if (typeof bridge.ime === 'function') setPx('--android-ime-bottom', bridge.ime());

@@ -71,8 +71,12 @@ for (const [what, present] of [
 }
 
 const sameOrigin = process.env.HRT_SAME_ORIGIN === '1';
-// Vite inlines the value as a literal in the env object it substitutes.
-const hasOrigin = /VITE_API_ORIGIN:\s*["'`]https?:\/\//.test(bundle);
+const expectedOrigin = process.env.VITE_API_ORIGIN?.trim() || '';
+// Vite 8.4.6+ may constant-fold `import.meta.env.VITE_API_ORIGIN` directly into
+// the string literal instead of emitting a `VITE_API_ORIGIN: "..."` object property.
+const hasOrigin =
+  /VITE_API_ORIGIN:\s*["'`]https?:\/\//.test(bundle) ||
+  (/^https?:\/\//.test(expectedOrigin) && bundle.includes(expectedOrigin));
 
 if (sameOrigin && hasOrigin) {
   console.error(
