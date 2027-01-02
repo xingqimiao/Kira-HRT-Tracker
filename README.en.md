@@ -49,7 +49,7 @@ Built by **[KiraEqual](https://kiramyao.com)** ([About page](https://hrt.kiramya
 > - **Web / PWA**: Open [hrt.kiramyao.com](https://hrt.kiramyao.com) directly in any browser (offline-capable PWA); also hosts the Android APK and update manifest.
 > - **Android (GitHub Releases)**: Download the standard APK from [Latest Release](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/latest) (includes FCM catch-up & in-app updater, release notes, and SHA-256).
 > - **F-Droid channel**: No Firebase, no self-updater — updates managed by the store (submission in review). Both Android builds share the same signing key and can install over each other.
-> - **Self-hosting (Docker Compose v2)**: [Download self-host bundle](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.7.4/kira-hrt-self-host-2.7.4.tar.gz) for Linux `amd64` / `arm64` — see [Self-hosting](#self-hosting) below.
+> - **Self-hosting (Docker Compose v2)**: [Download self-host bundle](https://github.com/xingqimiao/Kira-HRT-Tracker/releases/download/self-host-v2.7.5/kira-hrt-self-host-2.7.5.tar.gz) for Linux `amd64` / `arm64` — see [Self-hosting](#self-hosting) below.
 
 For a user-focused guide and FAQ, see the [About page](https://hrt.kiramyao.com/about/en/) (repo copy: [`docs/about.en.md`](docs/about.en.md)).
 
@@ -234,7 +234,7 @@ export VITE_API_ORIGIN=https://api.example.com/hrt
 npm run build:android
 node_modules/.bin/tauri android build --apk --target aarch64
 # Store channel (no FCM / no self-updater):
-# HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.7.4-fdroid"}'
+# HRT_NO_FCM=1 VITE_NO_SELF_UPDATE=1 --config '{"version":"2.7.5-fdroid"}'
 ```
 
 </details>

@@ -174,7 +174,8 @@ const ResultList: React.FC<{
     t: (key: string) => string;
     onOpen: (res: LabResult) => void;
     scrollParent: HTMLElement | null;
-}> = ({ rows, lang, t, onOpen, scrollParent }) => {
+    scrollKey: string;
+}> = ({ rows, lang, t, onOpen, scrollParent, scrollKey }) => {
     const zone = useDeviceTimeZone();
     const dayLabel = useMemo(() => createDayLabelFormatter(lang, zone), [lang, zone]);
     const sections = useMemo(() => {
@@ -224,6 +225,7 @@ const ResultList: React.FC<{
             <div className="list bigic">
                 {scrollParent ? (
                     <Virtuoso
+                        key={scrollKey}
                         customScrollParent={scrollParent}
                         data={sections}
                         computeItemKey={(_, section) => section.key}
@@ -615,7 +617,7 @@ const Lab: React.FC<LabProps> = ({
                                 </>
                             ) : (
                                 <>
-                                    <ResultList rows={labRows} lang={lang} t={t} onOpen={openLabResult} scrollParent={listScrollParent} />
+                                    <ResultList rows={labRows} lang={lang} t={t} onOpen={openLabResult} scrollParent={listScrollParent} scrollKey={isDesktop ? 'desk' : 'mob'} />
                                     <div className="hrow" style={{ justifyContent: 'flex-end' }}>
                                         <button type="button" onClick={onClearLabResults} className="btn x" style={{ color: 'var(--err)' }}>
                                             {t('lab.clear_all')}

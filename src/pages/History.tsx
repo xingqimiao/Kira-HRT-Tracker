@@ -613,6 +613,7 @@ const History: React.FC<HistoryProps> = ({
                         </div>
                     ) : (
                         <GroupedVirtuoso
+                            key={isDesktop ? 'desk' : 'mob'}
                             customScrollParent={listScrollParent ?? undefined}
                             components={VIRTUOSO_COMPONENTS}
                             groupCounts={groups.map(g => g.events.length)}

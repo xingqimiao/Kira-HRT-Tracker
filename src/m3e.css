@@ -159,6 +159,7 @@ body.desktop .pg > .d-split > .detail-pane{
   height:100%;
   max-height:none!important;
   min-height:0;
+  overflow-x:hidden;
   overflow-y:auto;
   overscroll-behavior-y:contain;
   scrollbar-width:none;
@@ -211,6 +212,13 @@ body.desktop .d-grid{
 }
 body.desktop .d-grid.records-grid{
   grid-template-columns:300px 1fr;
+}
+body.desktop .d-grid.records-grid > .d-col:first-child .cg{
+  flex-wrap:wrap;
+  max-width:100%;
+}
+body.desktop .d-grid.records-grid > .d-col:first-child .cg button{
+  white-space:nowrap;
 }
 body.desktop .d-grid.exam-grid{
   grid-template-columns:300px 1fr;
@@ -376,6 +384,7 @@ body.desktop .exam-text-desktop{display:flex;flex-direction:column;gap:12px}
 .fab-bar-btn:active:not(:disabled){background:rgba(255,255,255,.12)}
 .fab-bar-btn:disabled{opacity:.4;cursor:default}
 .fab-bar-btn.danger{color:var(--err)}
+body:not(.desktop) .fab{width:auto}
 body.desktop .fab{
   position:absolute;
   left:calc(18px + var(--safe-l,0px));
